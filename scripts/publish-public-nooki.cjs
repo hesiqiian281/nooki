@@ -198,6 +198,20 @@ function transformPublicPackageJson(rawText) {
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
 
+function transformPublicPackageLock(rawText) {
+  try {
+    const lock = JSON.parse(rawText);
+    lock.name = 'nooki';
+    if (lock.packages && lock.packages['']) {
+      lock.packages[''].name = 'nooki';
+      lock.packages[''].license = 'MIT';
+    }
+    return `${JSON.stringify(lock, null, 2)}\n`;
+  } catch {
+    return rawText;
+  }
+}
+
 function transformThirdPartyNotices(rawText) {
   return rawText
     .replace('# 第三方许可通知（鲸鱼娘工作台）', '# 第三方许可通知（栖隅 · Nooki）')
@@ -217,9 +231,13 @@ function main() {
   const stageDir = keepStage
     ? path.resolve(opts.stageOnlyDir)
     : fs.mkdtempSync(path.join(os.tmpdir(), 'nooki-public-export-'));
+  const existingGit = keepStage && fs.existsSync(path.join(stageDir, '.git'));
   if (keepStage) {
-    fs.rmSync(stageDir, { recursive: true, force: true });
     fs.mkdirSync(stageDir, { recursive: true });
+    for (const entry of fs.readdirSync(stageDir)) {
+      if (entry === '.git') continue;
+      fs.rmSync(path.join(stageDir, entry), { recursive: true, force: true });
+    }
   }
   try {
     for (const rel of files) {
@@ -229,6 +247,8 @@ function main() {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       if (rel === 'package.json') {
         fs.writeFileSync(dest, transformPublicPackageJson(fs.readFileSync(src, 'utf8')), 'utf8');
+      } else if (rel === 'package-lock.json') {
+        fs.writeFileSync(dest, transformPublicPackageLock(fs.readFileSync(src, 'utf8')), 'utf8');
       } else if (rel === 'THIRD-PARTY-NOTICES.md') {
         fs.writeFileSync(dest, transformThirdPartyNotices(fs.readFileSync(src, 'utf8')), 'utf8');
       } else {
@@ -262,7 +282,10 @@ function main() {
       return;
     }
 
-    git(stageDir, ['init', '-b', 'main']);
+    if (!existingGit) {
+      git(stageDir, ['init', '-b', 'main']);
+      git(stageDir, ['remote', 'add', 'origin', opts.repoUrl]);
+    }
     // Inherit git user.name / user.email from main repo if configured
     for (const key of ['user.name', 'user.email']) {
       try {
@@ -270,12 +293,15 @@ function main() {
         if (val) git(stageDir, ['config', key, val]);
       } catch { /* ignore */ }
     }
-    git(stageDir, ['remote', 'add', 'origin', opts.repoUrl]);
 
     if (keepStage) {
       git(stageDir, ['add', '-A']);
-      git(stageDir, ['commit', '-m', commitMsg]);
-      process.stdout.write(`PUBLIC_COMMIT_READY dir=${stageDir} repo=${opts.repoUrl}\n`);
+      const st = git(stageDir, ['status', '--porcelain']).trim();
+      if (st) git(stageDir, ['commit', '-m', commitMsg]);
+      if (opts.tag) {
+        git(stageDir, ['tag', '-f', opts.tag]);
+      }
+      process.stdout.write(`PUBLIC_COMMIT_READY dir=${stageDir} repo=${opts.repoUrl} tag=${opts.tag || ''}\n`);
       return;
     }
 

@@ -161,6 +161,7 @@
       ]
     },
     "nsis": {
+      "artifactName": "Nooki-Setup-${version}-x64.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
