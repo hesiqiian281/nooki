@@ -1,0 +1,5 @@
+'use strict';
+const {test}=require('node:test');const assert=require('node:assert/strict');const {install}=require('./trial-ipc-policy');
+test('default untouched',()=>{const ipc={handle(){}};const original=ipc.handle;assert.equal(install(ipc,{}),false);assert.equal(ipc.handle,original);});
+test('unknown and dangerous denied without executing',async()=>{const handlers=new Map();const ipc={handle:(name,fn)=>handlers.set(name,fn)};install(ipc,{WHALE_FULL_WORKBENCH_TRIAL:'1'});let calls=0;for(const name of ['uia:invoke','computer:start','napcat:managed-start','background:submit','app:open-external','app:save-preferences','chat:speak','chat:download-attachment','new:unsafe']){ipc.handle(name,()=>{calls++;});assert.equal((await handlers.get(name)()).trial_blocked,true);}assert.equal(calls,0);});
+test('safe forwards original frame and payload',async()=>{const handlers=new Map();const ipc={handle:(name,fn)=>handlers.set(name,fn)};install(ipc,{WHALE_FULL_WORKBENCH_TRIAL:'1'});const event={sender:'frame'},payload={text:'hello'};ipc.handle('chat:send',(e,p)=>({e,p}));assert.deepEqual(await handlers.get('chat:send')(event,payload),{e:event,p:payload});});

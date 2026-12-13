@@ -1,0 +1,701 @@
+--- /dev/null
++++ b/desktop/dsh-directory-facts.js
+@@ -0,0 +1,18 @@
++'use strict';
++// Bounded local facts. Names are data, never paths, commands or model inputs.
++const MAX_NAMES=100, MAX_CHARS=12000;
++function safeFacts(v){
++ if(!v||Object.keys(v).sort().join(',')!=='count,entries,total,truncated'
++  ||!Number.isSafeInteger(v.count)||!Number.isSafeInteger(v.total)||v.count<0||v.total<v.count||v.total>10000
++  ||!Array.isArray(v.entries)||v.entries.length>MAX_NAMES||v.entries.length>v.total
++  ||typeof v.truncated!=='boolean'||v.truncated!==(v.entries.length<v.total))return null;
++ const seen=new Set(),entries=[];let chars=0;
++ for(const e of v.entries){
++  if(!e||Object.keys(e).sort().join(',')!=='kind,name'||typeof e.name!=='string'||!e.name.length||e.name.length>255
++   ||/[\u0000-\u001f\u007f/\\:]/.test(e.name)||['.','..'].includes(e.name)
++   ||!['file','directory','link','other'].includes(e.kind)||seen.has(e.name.toLowerCase())||(chars+=e.name.length)>MAX_CHARS)return null;
++  seen.add(e.name.toLowerCase());entries.push(Object.freeze({name:e.name,kind:e.kind}));
++ }
++ return Object.freeze({count:v.count,total:v.total,entries:Object.freeze(entries),truncated:v.truncated});
++}
++module.exports={safeFacts,MAX_NAMES,MAX_CHARS};
+--- /dev/null
++++ b/desktop/dsh-directory-list.js
+@@ -0,0 +1,28 @@
++'use strict';
++const {safeFacts,MAX_NAMES,MAX_CHARS}=require('./dsh-directory-facts');
++function capture(target,canonical,io){
++ const actual=canonical(target,io),s=io.lstatSync(actual);
++ if(!s.isDirectory()||s.isSymbolicLink()||!Number.isFinite(s.ino)||!Number.isFinite(s.dev))throw Error('directory_identity');
++ return Object.freeze({target:actual,ino:s.ino,dev:s.dev,birth:s.birthtimeMs});
++}
++function verify(identity,canonical,io){
++ const current=capture(identity.target,canonical,io);
++ if(current.target!==identity.target||current.ino!==identity.ino||current.dev!==identity.dev||current.birth!==identity.birth)throw Error('directory_changed');
++}
++async function list(identity,{canonical,io,permit,signal}){
++ const check=()=>{if(signal?.aborted||!permit.check())throw Error('task_cancelled');};
++ check();verify(identity,canonical,io);
++ const dir=await io.promises.opendir(identity.target);let total=0,count=0,chars=0;const entries=[];
++ try{for await(const e of dir){
++  check();if(++total>10000)throw Error('directory_limit');
++  const kind=e.isSymbolicLink()?'link':e.isFile()?'file':e.isDirectory()?'directory':'other';
++  if(kind==='file')count++;
++  if(entries.length<MAX_NAMES&&chars+e.name.length<=MAX_CHARS){entries.push({name:e.name,kind});chars+=e.name.length;}
++ }}finally{try{await dir.close();}catch{/* iterator closes */}}
++ check();verify(identity,canonical,io);
++ entries.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
++ const facts=safeFacts({count,total,entries,truncated:entries.length<total});
++ if(!facts)throw Error('directory_names_invalid');
++ return facts;
++}
++module.exports={capture,verify,list};
+--- /dev/null
++++ b/desktop/dsh-readonly-errors.js
+@@ -0,0 +1,19 @@
++'use strict';
++const MESSAGES=Object.freeze({
++ dsh_official_model_not_configured:'受限检查模型通道未就绪：需要原官方 DeepSeek / deepseek-flash 配置。这与本机 DSH 服务连接状态分开；未执行读取。',
++ dsh_not_configured:'受限检查模型通道未完成配置，未执行读取；请检查角色与模型设置。',
++ source_changed:'原请求或角色已变化，未继续检查。',
++ directory_changed:'所选目录身份已变化，未采用结果。',directory_link_denied:'所选目录包含链接或重定向，未读取。',
++ directory_invalid:'请选择本机明确的文件夹；不接受网络位置或模型提供的路径。',
++ directory_limit:'目录当前层超过10000项，本次结果未采用。',
++ dsh_version_changed:'本机 DSH 版本与原只读执行器锁定版本不同，未启动执行。',
++ dsh_runtime_pin_changed:'本机 DSH 文件与已审查指纹不同，未启动执行。',
++ dsh_spawn_failed:'本机 DSH 执行进程未能启动；未确认完成。',
++ dsh_disconnected:'DSH 执行通道断开；结果未确认，请先核对记录，不要重复提交。',
++ dsh_timeout:'DSH 执行通道响应超时；结果未确认，没有自动重试。',
++ dsh_model_failed:'受限检查的模型请求失败；可能已发生调用与费用，未自动重试。',
++ dsh_cleanup_uncertain:'DSH 或在途模型调用尚未确认结算，请保留窗口并核对记录。',
++ task_cancelled:'已停止后续处理；此前读取或调用可能已经发生，请核对记录。'
++});
++function failure(error,started){const code=Object.hasOwn(MESSAGES,error?.message)?error.message:'readonly_failed';return{ok:false,code,status:started?'unknown':'failed',error:MESSAGES[code]||'只读检查未确认完成，未修改文件；请先核对任务记录和连接状态，没有自动重试。'};}
++module.exports={failure,MESSAGES};
+--- a/desktop/preload.js
++++ b/desktop/preload.js
+@@ -26,11 +26,26 @@
+ 
+ // R28 work events carry a public allowlist, never raw model reasoning or host paths.
+ const R28_WORK_PHASES = new Set(['awaiting_approval','approved','starting','model_request','model_returned','reading','read_completed','completed','cancelled','failed','unknown']);
++function r46DirectoryFacts(v) {
++  // Sandboxed preload must validate independently without a local-module require.
++  if(!v||Object.keys(v).sort().join(',')!=='count,entries,total,truncated'
++    ||!Number.isSafeInteger(v.count)||!Number.isSafeInteger(v.total)||v.count<0||v.total<v.count||v.total>10000
++    ||!Array.isArray(v.entries)||v.entries.length>100||v.entries.length>v.total
++    ||typeof v.truncated!=='boolean'||v.truncated!==(v.entries.length<v.total))return null;
++  const entries=[],seen=new Set();let chars=0;
++  for(const e of v.entries){
++    if(!e||Object.keys(e).sort().join(',')!=='kind,name'||typeof e.name!=='string'||!e.name.length||e.name.length>255
++      ||/[\u0000-\u001f\u007f/\\:]/.test(e.name)||['.','..'].includes(e.name)
++      ||!['file','directory','link','other'].includes(e.kind)||seen.has(e.name.toLowerCase())||(chars+=e.name.length)>12000)return null;
++    seen.add(e.name.toLowerCase());entries.push(Object.freeze({name:e.name,kind:e.kind}));
++  }
++  return Object.freeze({count:v.count,total:v.total,entries:Object.freeze(entries),truncated:v.truncated});
++}
+ function r28WorkProgress(value) {
+   if (!value || !/^p_[a-f0-9]{8}$/.test(value.personaId || '')
+       || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value.id || '')
+       || !/^[A-Za-z0-9_-]{1,100}$/.test(value.requestId || '')
+-      || !['qq_process','directory_count'].includes(value.operation) || !R28_WORK_PHASES.has(value.status)
++      || !['qq_process','directory_count','directory_list'].includes(value.operation) || !R28_WORK_PHASES.has(value.status)
+       || !Number.isInteger(value.calls) || value.calls < 0 || value.calls > 2 || !Array.isArray(value.events)
+       || value.events.length > 20) return null;
+   const events = [];
+@@ -50,6 +65,9 @@
+     } else if (value.operation === 'directory_count' && Number.isSafeInteger(facts?.count) && facts.count >= 0 && facts.count <= 10000) {
+       safe = { count: facts.count };
+       narrative = '原生选择目录当前层共有 ' + facts.count + ' 个普通文件。未检查子目录，不包含文件名或内容。';
++    } else if(value.operation==='directory_list') {
++      safe=r46DirectoryFacts(facts);if(!safe)return null;
++      narrative=`所选目录当前层共 ${safe.total} 项，其中 ${safe.count} 个普通文件；本机显示 ${safe.entries.length} 个名称${safe.truncated?'（节选）':''}。未读内容、未递归；名称仅在本次检查显示。`;
+     } else return null;
+     result.result = Object.freeze({ facts: Object.freeze(safe), narrative: '本鲸查到了：' + narrative, verified: true });
+   }
+--- a/desktop/r24-readonly-task.js
++++ b/desktop/r24-readonly-task.js
+@@ -7,6 +7,7 @@
+   if (typeof text !== 'string' || text.length > 500 || /[\n"'“”‘’`]|不要|别|假如|如果|他说|她说|举例|比如|删除|修改|打开QQ|启动QQ/.test(text)) return null;
+   if (/^(?:请|帮我|请帮我)?(?:看看|检查|查看|查一下).*(?:QQ|qq).*(?:开了|开着|运行|启动了)/.test(text)) return 'qq';
+   if (/^(?:请|帮我|请帮我)?(?:看看|检查|查看|统计|数一下).*(?:文件夹|目录).*(?:多少|数量|几个)/.test(text)) return 'count';
++  if (/^(?:请|帮我|请帮我)?(?:列出|列一下|查看|显示).*(?:文件夹|目录).*(?:内容|文件|清单|列表)/.test(text)) return 'list';
+   return null;
+ }
+ function canonicalDirectory(target, io = fs) {
+@@ -35,24 +36,29 @@
+     if (stopped) return { ok: false, error: "退出处理中，不再接收任务。" };
+     if (busy) return { ok: false, error: '上一个只读检查还没结束。' };
+     busy = true;
++    const operation=kind==='qq'?'qq_process':kind==='list'?'directory_list':'directory_count';
+     const currentGeneration = generation;
+     const progress=deps.r28WorkProgress;
+-    const handle=progress?.begin({personaId:payload.personaId,requestId:payload.requestId,operation:kind==='qq'?'qq_process':'directory_count'});
++    const handle=progress?.begin({personaId:payload.personaId,requestId:payload.requestId,operation});
+     currentTask=handle ? Object.freeze({taskId:handle.id,personaId:payload.personaId,requestId:payload.requestId}) : null;
+     const finishActivity=deps.r28BeginActivity?.(payload.personaId);
+-    let approvedForProgress=false,bridgeStarted=false,progressCompleted=false;
++    let approvedForProgress=false,bridgeStarted=false,progressCompleted=false,modelFailure=null;
+     const win = deps.mainWindow;
+-    const valid = () => (!adapters.isRequestValid || adapters.isRequestValid(payload)) && !stopped && currentGeneration === generation && win && !win.isDestroyed() && deps.mainWindow === win && win.isVisible?.() !== false;
++    const valid = () => (!adapters.isRequestValid || adapters.isRequestValid(payload)) && !stopped && currentGeneration === generation && win && !win.isDestroyed() && deps.mainWindow === win && win.isVisible?.() !== false && (kind!=='list'||deps.systemScreenLocked===false);
+     try {
+       if (!valid()) throw Error('window_closed');
+       let target = 'QQ.exe 进程';
+-      if (kind === 'count') {
+-        const selected = await deps.dialog.showOpenDialog(win, { title: '请选择这次要统计的文件夹（只数当前层文件）', properties: ['openDirectory'] });
++      let directoryIdentity,localListing;
++      const directoryList=require('./dsh-directory-list');
++      if (kind === 'count' || kind === 'list') {
++        const selected = await deps.dialog.showOpenDialog(win, { title: kind==='list'?'请选择这次要列举的明确文件夹（仅当前层）':'请选择这次要统计的文件夹（只数当前层文件）', properties: ['openDirectory'] });
+         if (selected.canceled || selected.filePaths.length !== 1) return { ok: false, error: '已取消，没有读取文件夹。' };
+         target = canonicalDirectory(selected.filePaths[0], io);
++        if(kind==='list')directoryIdentity=directoryList.capture(target,canonicalDirectory,io);
+       }
+       if (!valid()) throw Error('window_closed');
+-      const approved = await deps.dialog.showMessageBox(win, { type: 'question', title: '批准本次只读检查', message: `只读检查：${target}`, detail: '仅本次。本机读取后，仅把 QQ.exe 是否存在的布尔结果或当前层普通文件数量发送给官方 DeepSeek（api.deepseek.com），用于 DSH 完成检查并汇报。文件名、文件路径和内容不发送。不修改文件、不操作 QQ。目录只统计当前层普通文件，不读内容、不递归，最多 10000 项。经 DSH 任务调用本机只读工具。模型通道未配置时不执行。官方 DeepSeek / deepseek-flash / MAX / 每次100000输出上限；最多2次请求、零自动重试、2分钟、共享预算¥5.8。单次保守预留¥2.897152，成功按usage结算，未知失败保留风险。这不是实际每条收费。', buttons: ['取消', '批准检查'], defaultId: 0, cancelId: 0 });
++      const listingNotice=kind==='list'?'本次还会在本机检查进度中列出所选目录当前层名称与类型，最多100个名称/12000字；超出明确标为节选。名称仅显示于当前本机结果，不写入模型请求或聊天/任务存档；关闭或重载后仅保留数量回执。链接只标记、不跟随。':'';
++      const approved = await deps.dialog.showMessageBox(win, { type: 'question', title: '批准本次只读检查', message: `只读检查：${target}`, detail: listingNotice+'仅本次。本机读取后，仅把 QQ.exe 是否存在的布尔结果或当前层普通文件数量发送给官方 DeepSeek（api.deepseek.com），用于 DSH 完成检查并汇报。文件名、文件路径和内容不发送。不修改文件、不操作 QQ。目录只检查当前层，不读内容、不递归，最多 10000 项。经 DSH 任务调用本机只读工具。模型通道未配置时不执行。官方 DeepSeek / deepseek-flash / MAX / 每次100000输出上限；最多2次请求、零自动重试、2分钟、共享预算¥5.8。单次保守预留¥2.897152，成功按usage结算，未知失败保留风险。这不是实际每条收费。', buttons: ['取消', '批准检查'], defaultId: 0, cancelId: 0 });
+       if (approved.response !== 1 || !valid()) return { ok: false, error: '已取消，没有执行检查。' };
+       approvedForProgress=true;progress?.advance(handle,'approved');
+       const bridgeOptions = deps.readonlyDshOptions;
+@@ -60,6 +66,10 @@
+       const executeTool = async ({ signal, permit: toolPermit }) => {
+       if (signal?.aborted || !toolPermit.check()) throw Error("task_cancelled");
+       if (kind === 'qq') return { running: await qq() };
++      else if(kind==='list'){
++        localListing=await directoryList.list(directoryIdentity,{canonical:canonicalDirectory,io,permit:toolPermit,signal});
++        return {count:localListing.count}; // Existing DSH wire remains count-only.
++      }
+       else {
+         canonicalDirectory(target, io);
+         const directory = await io.promises.opendir(target);
+@@ -75,7 +85,7 @@
+       const deadline = Date.now() + 120000;
+       const permit = { check: () => valid() && Date.now() < deadline };
+       const options = typeof bridgeOptions.forTask === 'function' ? await bridgeOptions.forTask(taskId, kind, deadline, {...payload,r28ProgressHandle:handle}) : bridgeOptions;
+-      const bridge = new ReadonlyBridge({ ...options, modelCall: options.modelCall, executeTool, onProgress:event=>{
++      const bridge = new ReadonlyBridge({ ...options, modelCall: async (...args)=>{try{return await options.modelCall(...args);}catch(error){modelFailure=error;throw error;}}, executeTool, onProgress:event=>{
+         const phase=({executor_started:'starting',reading:'reading',read_completed:'read_completed'})[event?.phase];
+         if(phase)progress?.advance(handle,phase);
+       } });
+@@ -84,11 +94,12 @@
+       try { bridgeStarted=true; result = await bridge.run({ id: taskId, deadline, operation: kind === 'qq' ? 'qq_process' : 'directory_count' }, { id: kind === 'qq' ? 'approved_qq' : 'approved_directory' }, permit); }
+       finally { try { await bridge.close(); activeBridge = null; } catch (error) { cleanupUncertain = true; throw error; } finally { saved = await options.dispose?.(result?.facts); } }
+       if (!valid()) throw Error('window_closed');
++      if(kind==='list' && (!localListing||result?.facts?.count!==localListing.count))throw Error('unverified_tool_result');
+       const text = kind === 'qq' ? (result.facts.running ? '本鲸看到了 QQ.exe 正在运行 但不代表已经登录' : '没找到 QQ.exe 进程 其他 QQ 版本未检查') : `本鲸数了 当前这一层有 ${result.facts.count} 个普通文件 不含子文件夹里的文件`;
+-      const completed = { ok: true, text: saved?.text || text, created_at: saved?.created_at || Date.now()/1000, message_id: saved?.message_id || crypto.randomUUID(), user_message_id:saved?.user_message_id, work_receipt: { executor: 'DSH ACP + 主机只读工具', operation: kind === 'qq' ? 'qq_process' : 'directory_count', facts: result.facts, target, events: ['approved', 'read_completed', 'completed'], persisted: false }, memory_notice: 'trial:readonly' };
++      const completed = { ok: true, text: saved?.text || text, created_at: saved?.created_at || Date.now()/1000, message_id: saved?.message_id || crypto.randomUUID(), user_message_id:saved?.user_message_id, work_receipt: { executor: 'DSH ACP + 主机只读工具', operation, facts: kind==='list'?localListing:result.facts, target, events: ['approved', 'read_completed', 'completed'], persisted: false }, memory_notice: 'trial:readonly' };
+       if(handle && !progress.complete(handle,completed))throw Error('public_receipt_mismatch');
+       progressCompleted=true;return completed;
+-    } catch { return { ok: false, error: '只读检查没有完成，未修改文件。请检查目标是否仍存在或范围是否过大。' }; }
++    } catch(error) { return require('./dsh-readonly-errors').failure(error?.message==='dsh_cleanup_uncertain'?error:modelFailure||error,bridgeStarted); }
+     finally { if(currentTask?.taskId===handle?.id)currentTask=null; if(handle && !progressCompleted)progress.advance(handle,bridgeStarted?'unknown':approvedForProgress?'failed':'cancelled');finishActivity?.();busy = false; }
+   };
+   const invoke = payload => { const run = handle(payload); pending = run; return run.finally(() => { if (pending === run) pending = null; }); };
+--- a/desktop/r24-work-host.js
++++ b/desktop/r24-work-host.js
+@@ -5,9 +5,9 @@
+  const post=(route,body)=>deps.requestApi('/app/api/dsh-readonly/'+route,{method:'POST',timeoutMs:130000,headers:{'x-dsh-host-token':require('./r24-host-secret').token},body:JSON.stringify(body)});
+  const local=Object.create(deps);
+  Object.defineProperty(local,'readonlyDshOptions',{get:()=>({modelCall(){throw Error('unbound');},async forTask(taskId,kind,deadline,input){
+-  const operation=kind==='qq'?'qq_process':'directory_count',target_id=kind==='qq'?'approved_qq':'approved_directory';
++  const operation=kind==='qq'?'qq_process':kind==='list'?'directory_list':'directory_count',target_id=kind==='qq'?'approved_qq':'approved_directory';
+   const grant=await post('begin',{task_id:taskId,operation,target_id,expires_at:deadline/1000,budget_cny:5.8,context:{persona_id:input.personaId||"",user_text:input.text,request_id:input.requestId,natural_source_required:input.naturalSourceRequired === true}});
+-  if(!grant?.ok||!grant.token)throw Error('dsh_not_configured');
++  if(!grant?.ok||!grant.token)throw Error(grant?.error==='dsh_official_model_not_configured'?'dsh_official_model_not_configured':grant?.error==='source_changed'?'source_changed':'dsh_not_configured');
+   const config=JSON.parse(fs.readFileSync(path.join(__dirname,'r24-dsh-runtime.json'),'utf8'));
+   const home=path.join(deps.appDataDir,'dsh-readonly',taskId);
+   const reasoning=createReasoningBroker({taskId,sessionId:taskId,transport:async payload=>{deps.r28WorkProgress?.advance(input.r28ProgressHandle,'model_request');const raw=await post('model',{token:grant.token,payload});if(raw?.error)throw Error('dsh_model_failed');deps.r28WorkProgress?.advance(input.r28ProgressHandle,'model_returned');return raw;}});
+--- a/desktop/r26-dsh-chat-bridge.js
++++ b/desktop/r26-dsh-chat-bridge.js
+@@ -1,7 +1,7 @@
+ 'use strict';
+ const crypto = require('node:crypto');
+ const { create: createRouter, source: safeSource } = require('./r26-dsh-router');
+-const OPS = new Set(['qq_process', 'directory_count']);
++const OPS = new Set(['qq_process', 'directory_count', 'directory_list']);
+ function create({ createLegacy, currentPersonaId, legacyIntent, now = Date.now } = {}) {
+   if (typeof createLegacy !== 'function' || typeof currentPersonaId !== 'function' || typeof legacyIntent !== 'function') throw Error('host_adapters_required');
+   let current = null, snapshot = null, active = false, stopped = false, cleanup = Promise.resolve(), cleanupUncertain = false;
+@@ -65,7 +65,12 @@
+     active = true;
+     try {
+       const result = await router.dispatch(item.ticket, legacy);
+-      if (!result.ok) return fail(({cancelled:'cancelled',rejected:'expired',failed:'unknown',invalid_receipt:'unknown',not_completed:'unknown'})[result.status] || 'unknown', result.status !== 'rejected');
++      if (!result.ok) {
++        const denied=fail(({cancelled:'cancelled',rejected:'expired',failed:'unknown',invalid_receipt:'unknown',not_completed:'unknown'})[result.status] || 'unknown', result.status !== 'rejected');
++        const message=require('./dsh-readonly-errors').MESSAGES[result.code];
++        if(message)denied.capability.detail=message;
++        return denied;
++      }
+       if (summaries.size >= 128) summaries.delete(summaries.keys().next().value);
+       summaries.set(input.proposalId, Object.freeze({summaryContext:result.receipt.summaryContext,progress:result.receipt.progress,expires:item.expires}));
+       return {ok:true,capability:{proposalId:input.proposalId,personaId:item.personaId,title:'电脑检查',
+--- a/desktop/r26-dsh-result.js
++++ b/desktop/r26-dsh-result.js
+@@ -8,6 +8,7 @@
+ function facts(operation, value) {
+   if (operation === 'qq_process' && value && typeof value.running === 'boolean') return Object.freeze({ running: value.running });
+   if (operation === 'directory_count' && value && Number.isSafeInteger(value.count) && value.count >= 0 && value.count <= 10000) return Object.freeze({ count: value.count });
++  if(operation==='directory_list')return require('./dsh-directory-facts').safeFacts(value);
+   return null;
+ }
+ function receipt(result) {
+@@ -17,7 +18,7 @@
+       || raw.events.some(e => e === 'cancelled' || e === 'failed')) return null;
+   const statement = raw.operation === 'qq_process'
+     ? (safe.running ? 'QQ.exe 进程存在。不能据此推断已登录、在线或消息可发。' : '未找到 QQ.exe 进程。其他 QQ 版本未检查。')
+-    : `原生选择目录当前层共有 ${safe.count} 个普通文件。未检查子目录，不包含文件名或内容。`;
++    : raw.operation==='directory_list'?`所选目录当前层共 ${safe.total} 项，其中 ${safe.count} 个普通文件；本机显示 ${safe.entries.length} 个名称${safe.truncated?'（节选）':''}。名称详见本次检查进度；未读取内容、未递归或跟随链接。`:`原生选择目录当前层共有 ${safe.count} 个普通文件。未检查子目录，不包含文件名或内容。`;
+   return Object.freeze({ operation: raw.operation, facts: safe, progress: progress(raw.events),
+     narrative: statement, summaryContext: '【主机核验的本次DSH结果，只可转述下列事实，不补出执行细节或后续动作】' + statement,
+     chatHistory: 'final_facts_only', persistReasoning: false });
+--- a/desktop/r26-dsh-router.js
++++ b/desktop/r26-dsh-router.js
+@@ -2,9 +2,9 @@
+ // Model proposals select from two established operations. They are never permits.
+ const crypto = require('node:crypto');
+ const { receipt: verifiedReceipt } = require('./r26-dsh-result');
+-const OPS = Object.freeze({ qq_process: 'qq', directory_count: 'count' });
++const OPS = Object.freeze({ qq_process: 'qq', directory_count: 'count', directory_list:'list' });
+ const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+-const CAPABILITIES = '需要本机检查时可提案 {"tool":"dsh.readonly","operation":"qq_process"} 或 {"tool":"dsh.readonly","operation":"directory_count"}。仅检查QQ.exe是否运行或用户原生选择目录的当前层普通文件数量；不能登录、启动QQ、读取文件内容或递归目录。主机会另行请求批准，提案不代表执行。没有必要时正常聊天，不提案。';
++const CAPABILITIES = '需要本机检查时可提案 {"tool":"dsh.readonly","operation":"qq_process"}、{"tool":"dsh.readonly","operation":"directory_count"} 或 {"tool":"dsh.readonly","operation":"directory_list"}。仅检查QQ.exe进程，或用户原生选择精确目录的当前层数量/名称；列举名称仅显示在本机本次检查进度，最多100项，超出标节选，不发模型。不能登录、启动QQ、读取文件内容或递归；不接受模型路径或命令。主机会另行批准，提案不代表执行。没有必要时正常聊天，不提案。';
+ function source(value) {
+   if (!value || value.channel !== 'desktop' || value.actor !== 'local-user'
+       || !/^p_[a-f0-9]{8}$/.test(value.personaId || '')
+@@ -47,7 +47,7 @@
+     const record = tickets.get(ticket);
+     return record && record.state === 'proposed' && current(record)
+       ? { operation: record.operation, approvalRequired: true, externalProvider: 'api.deepseek.com',
+-        scope: record.operation === 'qq_process' ? 'QQ.exe 是否存在；不是登录状态' : '原生选择目录；当前层普通文件数；不读内容、不递归' } : null;
++        scope: record.operation === 'qq_process' ? 'QQ.exe 是否存在；不是登录状态' : record.operation==='directory_list'?'原生选择明确目录；本机列举当前层名称/类型（最多100项）；名称不发模型、不读内容、不递归':'原生选择目录；当前层普通文件数；不读内容、不递归' } : null;
+   }
+   function resolveIntent(payload) {
+     const record = payloads.get(payload);
+@@ -69,7 +69,7 @@
+     try {
+       const result = await legacyInvoke(payload);
+       if (!current(record)) return { ok: false, status: 'cancelled' };
+-      if (result?.ok !== true) return { ok: false, status: 'not_completed' };
++      if (result?.ok !== true) return { ok: false, status: 'not_completed',...(typeof result?.code==='string'?{code:result.code}:{}) };
+       const evidence = verifiedReceipt(result);
+       if (!evidence || evidence.operation !== record.operation) return { ok: false, status: 'invalid_receipt' };
+       const ids = {};
+--- a/desktop/r27-daily-ipc.js
++++ b/desktop/r27-daily-ipc.js
+@@ -9,7 +9,19 @@
+  if(raw?.mode!=='automatic'||raw.processOnly!==true||!reasons.has(raw.lastReason)||!['entered','providerStarted','httpStarted','completed'].every(k=>Number.isSafeInteger(raw[k])&&raw[k]>=0))return null;
+  return {mode:'automatic',processOnly:true,entered:raw.entered,providerStarted:raw.providerStarted,httpStarted:raw.httpStarted,completed:raw.completed,lastReason:raw.lastReason};
+ }
+-function settings(raw,pid){const p=raw?.policy,voice=reminderStatus(raw?.reminderNarration);return raw?.ok===true && raw.personaId===pid && p && typeof p.enabled==='boolean' && Number.isSafeInteger(p.epoch) && p.epoch>=0 ? {ok:true,settings:{personaId:pid,enabled:p.enabled,epoch:p.epoch,runtimeAuthorized:raw.generation?.runtime_permit===true,sharedOwner:p.sharedOwner===true,...(p.sharedOwner===true?{commonPolicy:Object.fromEntries(['quiet_start','quiet_end','cooldown','idle','max_per_day'].map(k=>[k,p[k]]))}:{}),...(voice?{reminderNarration:voice}:{})}}:error();}
++function diagnosticStatus(v){
++ const reasons=new Set(['not_authorized','disabled','quiet_hours','resting','chatting','recent_chat','inflight','cooldown','daily_limit','event_capacity','no_destination','ready','closed','schedule_busy','global_budget','model_not_configured']);
++ if(!v||!reasons.has(v.reason)||!Number.isFinite(v.checkedAt)||v.checkedAt<0
++  ||!['disabled','not_authorized','online','disconnected'].includes(v.qqState)
++  ||!['stale','hidden','unfocused','busy','present'].includes(v.desktopState)
++  ||!Number.isSafeInteger(v.todayCount)||v.todayCount<0||!Number.isFinite(v.nextAt))return null;
++ const last=v.lastEvent;
++ if(last && (!['generating','queued','sending','declined','discarded','unknown','expired','delivered','presented'].includes(last.status)
++  ||!['desktop','qq_private'].includes(last.destination)||!Number.isFinite(last.created)))return null;
++ return {reason:v.reason,checkedAt:v.checkedAt,nextAt:v.nextAt,todayCount:v.todayCount,qqState:v.qqState,desktopState:v.desktopState,
++  lastEvent:last?{status:last.status,destination:last.destination,created:last.created}:null};
++}
++function settings(raw,pid){const p=raw?.policy,voice=reminderStatus(raw?.reminderNarration),diagnostics=diagnosticStatus(p?.diagnostics);return raw?.ok===true && raw.personaId===pid && p && typeof p.enabled==='boolean' && Number.isSafeInteger(p.epoch) && p.epoch>=0 ? {ok:true,settings:{personaId:pid,enabled:p.enabled,epoch:p.epoch,runtimeAuthorized:raw.generation?.runtime_permit===true,sharedOwner:p.sharedOwner===true,...(p.sharedOwner===true?{commonPolicy:Object.fromEntries(['quiet_start','quiet_end','cooldown','idle','max_per_day'].map(k=>[k,p[k]]))}:{}),...(diagnostics?{diagnostics}:{}),...(voice?{reminderNarration:voice}:{})}}:error();}
+ function registerIpc(ipcMain,deps){
+  const io=deps.fs || fs,dialog=deps.dialog;
+  const trusted=e=>deps.isTrustedMainFrame(e);
+--- a/desktop/r28-work-progress.js
++++ b/desktop/r28-work-progress.js
+@@ -13,7 +13,7 @@
+   function publish(row){onEvent(project(row));}
+   function begin(source) {
+     if(!source||!PID.test(source.personaId||'')||!RID.test(source.requestId||'')
+-        ||!['qq_process','directory_count'].includes(source.operation)||currentPersona()!==source.personaId)return null;
++        ||!['qq_process','directory_count','directory_list'].includes(source.operation)||currentPersona()!==source.personaId)return null;
+     if(records.size>=128)for(const [id,row]of records){if(END.has(row.status)){records.delete(id);break;}}
+     if(records.size>=128)return null;
+     const row={id:crypto.randomUUID(),personaId:source.personaId,requestId:source.requestId,
+--- a/engine/core/desktop_proactive_outbox.py
++++ b/engine/core/desktop_proactive_outbox.py
+@@ -142,6 +142,37 @@
+                 'sharedOwner':True,'max_per_day':s['max_per_day'],'last_activity':row['last_activity']},False
+         return self._change(principal,op)
+ 
++    @staticmethod
++    def _shared_reason(row,s,*,now,local_hour,day,desktop_present,qq_authorized,sleeping,chatting):
++        # Same decision function for admission and the read-only settings view.
++        if not row['enabled']:return 'disabled'
++        start,end=row['quiet_start'],row['quiet_end']
++        if (start<=local_hour<end if start<end else local_hour>=start or local_hour<end):return 'quiet_hours'
++        if sleeping:return 'resting'
++        if chatting:return 'chatting'
++        if now-row['last_activity']<row['idle']:return 'recent_chat'
++        event=s.get('attempt')
++        if event and event['status'] in {'generating','queued','sending'} and now<event['expires']:return 'inflight'
++        if now-s['last_attempt']<row['cooldown']:return 'cooldown'
++        if s['day']==day and s['count']>=s['max_per_day']:return 'daily_limit'
++        if len(s['events'])>=2048:return 'event_capacity'
++        if not desktop_present and not qq_authorized:return 'no_destination'
++        return 'ready'
++
++    def shared_diagnostics(self,principal,binding,*,now,local_hour,day,desktop_present,qq_authorized,sleeping=False,chatting=False):
++        now=_stamp(now)
++        def op(row):
++            s=row.get('shared')
++            if not s or s.get('binding')!=binding:return {'reason':'not_authorized'},False
++            self._allowed(row,now,local_hour,sleeping,chatting)  # Validate trusted host types.
++            reason=self._shared_reason(row,s,now=now,local_hour=local_hour,day=day,
++                desktop_present=desktop_present,qq_authorized=qq_authorized,sleeping=sleeping,chatting=chatting)
++            latest=s['events'][-1] if s['events'] else None
++            return {'reason':reason,'checkedAt':now,'nextAt':max(row['last_activity']+row['idle'],s['last_attempt']+row['cooldown']),
++                'todayCount':s['count'] if s['day']==day else 0,
++                'lastEvent':{k:latest[k] for k in ('status','created','destination')} if latest else None},False
++        return self._change(principal,op)
++
+     def shared_configure(self,principal,binding,*,enabled,policy=None):
+         """Same original management operation; policy never grants QQ send rights."""
+         keys={'quiet_start','quiet_end','cooldown','idle','max_per_day'}
+@@ -179,13 +210,12 @@
+                 attempt.update(status=outcome,text=None);row['pending']=None;changed=True
+                 for record in s['events']:
+                     if record['event_id']==attempt['event_id']:record.update(status=outcome,settled=now)
+-            if not self._allowed(row,now,local_hour,sleeping,chatting):return {'status':'suppressed'},changed
+-            if attempt and attempt['status'] in {'generating','queued','sending'}:return {'status':'inflight'},changed
+-            if now-s['last_attempt']<row['cooldown']:return {'status':'cooldown_or_changed'},changed
++            self._allowed(row,now,local_hour,sleeping,chatting)
++            reason=self._shared_reason(row,s,now=now,local_hour=local_hour,day=day,
++                desktop_present=desktop_present,qq_authorized=qq_authorized,sleeping=sleeping,chatting=chatting)
++            if reason!='ready':return {'status':{'inflight':'inflight','cooldown':'cooldown_or_changed'}.get(reason,'suppressed'),'reason':reason},changed
+             if s['day']!=day:s.update(day=day,count=0);changed=True
+-            if s['count']>=s['max_per_day'] or len(s['events'])>=2048:return {'status':'suppressed'},changed
+             destination='desktop' if desktop_present else 'qq_private' if qq_authorized else None
+-            if destination is None:return {'status':'suppressed'},changed
+             event={'event_id':uuid.uuid4().hex,'epoch':row['epoch'],'destination':destination,'created':now,
+                 'expires':now+120,'status':'generating','session':self.session_id,'text':None,'context':context}
+             s.update(attempt=event,last_attempt=now)
+--- a/engine/core/desktop_reply_protocol.py
++++ b/engine/core/desktop_reply_protocol.py
+@@ -141,7 +141,7 @@
+         try:
+             for k,v in args.items():mi._text(v,limits[k],field='raw',json_whitespace=True)
+         except mi.IntentError:fail('action_invalid')
+-        if tool=='dsh.inspect' and args['kind']not in {'qq_process','directory_count'}:fail('action_invalid')
++        if tool=='dsh.inspect' and args['kind']not in {'qq_process','directory_count','directory_list'}:fail('action_invalid')
+     if sticker is not None:
+         if type(catalog)is not stickers.Catalog:fail('sticker_unavailable')
+         normalized=stickers.normalize_structured(reply,sticker,catalog)
+--- a/engine/core/dsh.py
++++ b/engine/core/dsh.py
+@@ -723,9 +723,15 @@
+                     return (True, "在线") if ok else (False, "接口报错")
+                 return False, "HTTP " + str(resp.status_code)
+         return False, "接口不匹配（DSH 版本变了？）"
++    except httpx.TimeoutException:
++        return False, "DSH 服务响应超时；没有提交任务"
++    except httpx.ConnectError:
++        return False, "DSH 服务连接失败（服务未监听或地址不可达）；没有提交任务"
++    except (ValueError,TypeError):
++        return False, "DSH 探活回执格式不匹配；未确认连接，没有提交任务"
+     except Exception as e:
+-        logger.debug("探测 DSH 失败: {}", e)
+-        return False, "连不上"
++        logger.debug("探测 DSH 失败: {}", type(e).__name__)
++        return False, "DSH 探活未确认；请核对服务与鉴权状态，没有提交任务"
+ 
+ 
+ _sessions: dict = {}
+--- a/engine/core/natural_capability_router.py
++++ b/engine/core/natural_capability_router.py
+@@ -128,7 +128,7 @@
+         _deny('arguments_invalid')
+     if tool == 'memory.search' and not _text(args['query'], 300):
+         _deny('arguments_invalid')
+-    if tool == 'dsh.inspect' and (type(args['kind']) is not str or args['kind'] not in {'qq_process', 'directory_count'}):
++    if tool == 'dsh.inspect' and (type(args['kind']) is not str or args['kind'] not in {'qq_process', 'directory_count', 'directory_list'}):
+         _deny('arguments_invalid')
+     return obj
+ 
+@@ -286,10 +286,10 @@
+             return {'status': 'unknown', 'operation_id': operation}
+ 
+ 
+-MARKER_INSTRUCTION = """本轮可用能力（不增加模型调用）：reminder.create({when:用户时间原话,text:提醒事项})；reminder.list({})；memory.search({query:检索词})；dsh.inspect({kind:qq_process或directory_count})。
++MARKER_INSTRUCTION = """本轮可用能力（不增加模型调用）：reminder.create({when:用户时间原话,text:提醒事项})；reminder.list({})；memory.search({query:检索词})；dsh.inspect({kind:qq_process或directory_count或directory_list})。
+ 自然判断当前用户意图，不靠关键词。普通聊天、引用、转述、假设、玩笑、否定请求不提案；时间/事项不明确先问清。
+ 如确需能力，只在正常reply字符串末尾放一个 <whale_action>{"tool":"能力名","args":{}}</whale_action>；不改变当前外层JSON/记忆协议，不另输出JSON对象。
+-标记只能含tool和args，不写用户、scope、角色、ID、权限、confirmed或reasoning，每轮最多一个。dsh只允许固定两类只读检查，不接受路径/命令。
++标记只能含tool和args，不写用户、scope、角色、ID、权限、confirmed或reasoning，每轮最多一个。dsh只允许QQ进程、目录数量、目录当前层名称列举三类只读检查；目录必须由用户在本机原生选择并批准，不接受模型路径/命令；不读取内容、不递归。
+ 提案不是执行或完成；主机审批和业务回执前，不承诺已经建立提醒、届时会发、已经查询或检查完成。"""
+ _MARKER = re.compile(r'<whale_action>(.*?)</whale_action>', re.S)
+ 
+@@ -297,7 +297,7 @@
+ def structured_instruction():
+     return ('\n【本轮结构能力】只在外层action放{"tool":"能力名","args":{}}或null；不放进reply，不嵌套字符串JSON。'
+             '可用reminder.create({when:用户时间原话,text:事项})、reminder.list({})、memory.search({query:检索词})、'
+-            'dsh.inspect({kind:qq_process或directory_count})，每轮最多一个。'
++            'dsh.inspect({kind:qq_process或directory_count或directory_list})，每轮最多一个。目录通过本机原生选择并批准；列举只显示当前层名称，不读内容、不递归。'
+             '普通聊天、引用、转述、假设、玩笑、否定不是授权；时间或事项不清先问清。'
+             '不得添加用户、scope、角色、权限、confirmed、路径或命令。主机核对当前来源与权限；没有真实回执不能称完成。')
+ 
+--- a/engine/core/r24_dsh.py
++++ b/engine/core/r24_dsh.py
+@@ -27,7 +27,7 @@
+     expires = body.get('expires_at')
+     if (not isinstance(task,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',task)
+         or task in SEEN or len(SEEN)>=1000
+-        or body.get('operation') not in ('qq_process','directory_count')
++        or body.get('operation') not in ('qq_process','directory_count','directory_list')
+         or not isinstance(target,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',target)
+         or type(expires) not in (float,int) or not time.time()<expires<=time.time()+125):
+         raise BrokerDenied('task_invalid')
+@@ -85,8 +85,9 @@
+         if len(broker.rows)!=2 or any(r['status']!='settled' for r in broker.rows): raise BrokerDenied('work_not_complete')
+         if operation=='qq_process' and isinstance(facts,dict) and set(facts)=={'running'} and type(facts['running']) is bool:
+             summary='检查完成：QQ 正在运行。' if facts['running'] else '检查完成：没有发现 QQ 正在运行。'
+-        elif operation=='directory_count' and isinstance(facts,dict) and set(facts)=={'count'} and type(facts['count']) is int and 0<=facts['count']<=10000:
++        elif operation in {'directory_count','directory_list'} and isinstance(facts,dict) and set(facts)=={'count'} and type(facts['count']) is int and 0<=facts['count']<=10000:
+             summary=f"检查完成：所选目录当前层有 {facts['count']} 个文件。"
++            if operation=='directory_list':summary+='名称仅在本机本次检查进度中显示，未发送给模型或写入聊天/任务存档；未读取内容、未递归。'
+         else: raise BrokerDenied('facts_invalid')
+         from .r24_work_history import append_verified
+         receipt=append_verified(context['persona_id'],context['user_text'],summary,context['request_id'])
+@@ -124,10 +125,11 @@
+                         raise
+                     return result
+                 return await (model(body) if action=='model' else finish(body))
+-            except Exception:
++            except Exception as exc:
+                 from . import shared_dsh_tasks
+                 if isinstance(body,dict):await shared_dsh_tasks.readonly_finish(body.get('token'),'unknown')
+-                return JSONResponse({'ok':False,'error':'dsh_task_denied_or_failed'},status_code=400)
++                code=str(exc) if isinstance(exc,BrokerDenied) and str(exc) in {'dsh_official_model_not_configured','source_changed','task_invalid','context_invalid','configuration_changed_or_cancelled','usage_invalid','work_not_complete','facts_invalid'} else 'dsh_task_denied_or_failed'
++                return JSONResponse({'ok':False,'error':code},status_code=400)
+         return route
+     for action in ('begin','model','finish'):
+         app.add_api_route('/app/api/dsh-readonly/'+action,handler(action),methods=['POST'])
+--- a/engine/core/shared_proactive.py
++++ b/engine/core/shared_proactive.py
+@@ -62,7 +62,35 @@
+ 
+ def policy(host,identity):
+     owner=_ensure(host,identity)
+-    return host.proactive.shared_policy(owner['principal'],owner['binding']) if owner else None
++    if not owner:return None
++    result=host.proactive.shared_policy(owner['principal'],owner['binding'])
++    result['diagnostics']=diagnostics(host,identity,owner)
++    return result
++
++def diagnostics(host,identity,owner=None):
++    """Host state only: no generation, probe, history bodies or new journal."""
++    owner=owner or _ensure(host,identity)
++    if not owner:return {'reason':'not_authorized'}
++    now=host.clock();plugin=_plugin();users,_=plugin.roster()
++    qq=('disabled' if not plugin.is_enabled() else 'not_authorized' if owner['uid'] not in users
++        else 'online' if _qq_target(owner) is not None else 'disconnected')
++    v=host.view
++    desktop=('stale' if v.get('personaId')!=identity.persona_id or not 0<=now-v.get('seen',0)<=30
++        else 'hidden' if not v.get('visible') else 'unfocused' if not v.get('focused')
++        else 'busy' if v.get('chatting') else 'present')
++    state=host.proactive.shared_diagnostics(owner['principal'],owner['binding'],now=now,
++        local_hour=time.localtime(now).tm_hour,day=time.strftime('%Y-%m-%d',time.localtime(now)),
++        desktop_present=desktop=='present',qq_authorized=qq=='online',
++        sleeping=host.resting(identity) is not False,chatting=bool(v.get('chatting')))
++    if state['reason']=='ready':
++        from . import config,usage
++        if getattr(host,'_shared_closed',False):state['reason']='closed'
++        elif plugin.schedule.is_busy(plugin._data['schedules'].get(owner['uid']) or {}):state['reason']='schedule_busy'
++        elif plugin.life.is_resting_now(persona=plugin.life.persona_for_scope('private:'+owner['uid'])):state['reason']='resting'
++        elif usage.over_budget():state['reason']='global_budget'
++        elif not config.API_KEY or not config.MODEL:state['reason']='model_not_configured'
++    state.update(qqState=qq,desktopState=desktop)
++    return state
+ 
+ def configure(host,identity,enabled,policy=None):
+     if type(enabled)is not bool:raise ValueError('invalid shared switch')
+@@ -87,7 +115,10 @@
+     if not owner:return {'status':'not_authorized'}
+     if getattr(host,'_shared_closed',False):return {'status':'suppressed'}
+     plugin=_plugin();p=owner['principal'];binding=owner['binding'];now=host.clock()
+-    if host.resting(identity) is not False or not plugin._allowed('user',owner['uid'],shared=True):return {'status':'suppressed'}
++    check=diagnostics(host,identity,owner)
++    if check['reason']=='global_budget':return {'status':'unknown','reason':'global_budget'}  # Retain original no-HTTP status contract.
++    if check['reason'] not in {'ready','inflight','cooldown'}:return {'status':'suppressed','reason':check['reason']}
++    if host.resting(identity) is not False or not plugin._allowed('user',owner['uid'],shared=True):return {'status':'suppressed','reason':'schedule_busy'}
+     bot=_qq_target(owner);desktop=present(host,identity);pinned=context(identity)
+     event=host.proactive.shared_claim(p,binding,now=now,local_hour=time.localtime(now).tm_hour,
+         day=time.strftime('%Y-%m-%d',time.localtime(now)),desktop_present=desktop,qq_authorized=bot is not None,
+@@ -101,6 +132,7 @@
+                 or host.resolve_identity(identity.persona_id).card!=identity.card
+                 or not host.proactive.shared_guard(p,binding,event_id,now=host.clock())
+                 or host.resting(identity) is not False
++                or diagnostics(host,identity,owner)['reason']!='inflight'
+                 or not plugin._allowed('user',owner['uid'],shared=True)):raise Suppressed('changed')
+         if event['destination']=='desktop' and not present(host,identity):raise Suppressed('desktop_presence_changed')
+         if event['destination']=='qq_private' and _qq_target(owner) is not bot:raise Suppressed('qq_permission_changed')
+--- a/engine/plugins/proactive.py
++++ b/engine/plugins/proactive.py
+@@ -221,14 +221,16 @@
+ def _allowed(kind: str, tid: str, *, shared=False) -> bool:
+     if not shared and _r28_linked_desktop_busy(kind, tid):
+         return False
+-    if _quiet_now():
++    # The linked owner has ONE quiet/idle policy in the original shared outbox.
++    # Legacy values remain intact for groups and other private identities.
++    if not shared and _quiet_now():
+         logger.debug("冒泡跳过：静默时段 {}", config.PROACTIVE_QUIET)
+         return False
+     key = kind + ":" + tid
+     # 刚聊过就别打扰
+     try:
+         last = dialog.last_active("private:" + tid if kind == "user" else "group:" + tid)
+-        if last and time.time() - last < config.PROACTIVE_SKIP_AFTER_CHAT_MIN * 60:
++        if not shared and last and time.time() - last < config.PROACTIVE_SKIP_AFTER_CHAT_MIN * 60:
+             logger.debug("冒泡跳过：{} 刚聊过（{} 分钟内）", key, int(config.PROACTIVE_SKIP_AFTER_CHAT_MIN))
+             return False
+     except Exception:  # noqa: BLE001
+@@ -721,6 +723,12 @@
+ def snapshot() -> dict:
+     now = time.time()
+     users, groups = roster()
++    shared_owners=[];shared_users=[]
++    for uid in users:
++        try:
++            linked=_shared_identity('user',uid)
++            if linked is not None:shared_owners.append(linked.persona_id);shared_users.append(uid)
++        except Exception:pass
+     rows = [
+         ["总开关", "开" if is_enabled() else "关"],
+         ["静默时段", config.PROACTIVE_QUIET + ("（现在静默中）" if _quiet_now() else "")],
+@@ -738,7 +746,13 @@
+         ]])
+     if groups:
+         lists.append(["群名单", [g + "｜" + _left_minutes(now, next_at("group:" + g)) for g in groups]])
+-    return {"rows": rows, "lists": lists}
++    if shared_owners:
++        rows[1][0]='群聊 / 其他私聊静默'
++        rows[2][0]='其他私聊随机间隔'
++        rows.insert(0,['本人同角色','QQ与桌面只使用应用设置内的共用节奏；下列旧静默/随机间隔不叠加。'])
++        lists=[(title,[line if not any(line.startswith(uid+'｜') for uid in shared_users)
++            else line.split('｜')[0]+'｜本人共用节奏，见应用设置（旧排期保留但不参与执行）' for line in items]) for title,items in lists]
++    return {"rows": rows, "lists": lists,'sharedOwners':shared_owners}
+ 
+ 
+ @FEATURE.on_message
+--- a/engine/webadmin/index.html
++++ b/engine/webadmin/index.html
+@@ -3646,6 +3646,15 @@
+ 
+   // 状态快照
+   const st = p.state||{};
++  if(p.feature==='dsh'||p.feature==='teleagent')card.appendChild(el('p',{class:'msg',html:'本页状态是本机智能体服务连接，不代表桌面受限检查模型已经配置。连接失败、审批拒绝与未支持的能力会分别报告。要只读列文件夹，请在桌面聊天发送“列出文件夹内容”，再原生选择精确目录并批准；不支持任意命令或自动猜目录。'}));
++  if(p.feature==='proactive'){
++    card.appendChild(el('div',{class:'bar'},[el('button',{class:'btn',html:'本人 QQ + 桌面：打开共用主动设置',onclick:()=>{
++      if(window.parent!==window)window.parent.postMessage({type:'whale-open-proactive'},location.origin);
++      else toast('请在桌面工作台打开“应用设置 → 主动消息”；同一入口调整本人双端节奏。',true);
++    }})]));
++    card.appendChild(el('p',{class:'msg',html:'本人同角色的开关、静默、次数与间隔统一在应用设置。下列 QQ 名单/总开关仍控制外发授权；群聊及未绑定的其他私聊保持原独立规则。旧值原位保留，不覆盖或迁移。'}));
++    p={...p,settings:(p.settings||[]).map(f=>({...f,hint:({PROACTIVE_ENABLED:'QQ 外发总开关（不改变桌面共用偏好）',PROACTIVE_QUIET:'群聊 / 其他私聊静默（本人共用不使用）',PROACTIVE_MIN_MINUTES:'其他私聊最短随机间隔（本人共用不使用）',PROACTIVE_MAX_MINUTES:'其他私聊最长随机间隔（本人共用不使用）'})[f.key]||f.hint}))};
++  }
+   (st.rows||[]).forEach(([k,v])=>card.appendChild(el('div',{class:'kv'},[
+     el('b',{html:plain(k)}), el('span',{html:plain(v)})])));
+   (st.lists||[]).forEach(([title,items])=>{
+--- a/ui/app.js
++++ b/ui/app.js
+@@ -1262,6 +1262,11 @@
+   if (!state.baseUrl || event.origin !== new URL(state.baseUrl).origin
+       || event.source !== $('console-frame').contentWindow) return;
+   if (event.data?.type === 'whale-management-dirty') state.consoleDirty = event.data.dirty === true;
++  if (event.data?.type === 'whale-open-proactive') {
++    setPage('settings');
++    document.getElementById('proactive-settings')?.scrollIntoView({block:'start'});
++    void window.whaleR27Daily?.refreshSettings();
++  }
+   if (event.data?.type === 'whale-management-changed') {
+     state.relationshipNeedsRefresh = true;
+     if (state.page === 'chat' && !state.busy && !state.relationBusy) void loadHistory();
+@@ -3115,6 +3120,8 @@
+ const r24Cancel=document.createElement('button');r24Cancel.type='button';r24Cancel.textContent='停止只读任务';r24Cancel.className='text-button';
+ r24Cancel.onclick=async()=>{r24Cancel.disabled=true;try{const result=await window.whaleApp.cancelReadonlyWork();showToast(result?.ok?'只读任务已停止':result?.error||'未确认停止');}finally{r24Cancel.disabled=false;}};
+ document.getElementById('chat-mode')?.parentElement?.append(r24Cancel);
++const r46DirectoryHint=document.createElement('span');r46DirectoryHint.className='hint';r46DirectoryHint.textContent='只读列文件夹：发送“列出文件夹内容”，再选择精确目录并批准；不读内容、不递归。';
++document.getElementById('chat-mode')?.parentElement?.append(r46DirectoryHint);
+ window.WhaleCapabilities?.setPersonaResolver(() => state.personaId);
+ 
+ // R37: the native main process owns inbox polling, including tray/background.
+--- a/ui/r27-daily-ui.js
++++ b/ui/r27-daily-ui.js
+@@ -9,6 +9,14 @@
+   let persona='',generation=0,enabled=false,epoch=null,ready=false,configBusy=false,runtimeAuthorized=false,sharedOwner=false;
+   const stickers=new Map(),revoked=new Set(),cards=new Set(),seen=new Set(),controls=new Set(),blockedEpochs=new Map(),overviews=new Set();
+   const node=(tag,value='')=>{const e=document.createElement(tag);e.textContent=value;return e;};
++  const reasons={disabled:'共用主动开关关闭',quiet_hours:'当前在共用静默时段',resting:'角色正在休息',chatting:'当前正在聊天或处理任务',recent_chat:'任一端刚聊过，等待共用空闲时间',inflight:'已有一次主动事件正在处理',cooldown:'距离上次判断尚未达到共用间隔',daily_limit:'今天已达到共用次数',event_capacity:'事件记录已满，未继续调用',no_destination:'桌面未在场，QQ也没有可用授权连接',ready:'条件允许；下次检查仍可判断不发',closed:'服务正在关闭',schedule_busy:'本人QQ作息为忙碌时段',global_budget:'当前模型全局预算已用完',model_not_configured:'当前模型尚未配置',not_authorized:'本人同角色绑定尚未确认'};
++  function decisionText(d){
++    if(!d || !reasons[d.reason])return '尚无本次主机判定，点击刷新判定；不代表已经发送。';
++    const qq={online:'已连接',disconnected:'断线',disabled:'外发总开关关闭',not_authorized:'未授权名单'};
++    const desk={present:'在场',stale:'观察已过期或角色不同',hidden:'窗口隐藏',unfocused:'窗口未聚焦或锁屏状态未确认',busy:'忙碌'};
++    const last={generating:'生成中',queued:'等待桌面入史',sending:'等待QQ回执',declined:'本次判断不发',discarded:'条件变化已丢弃',unknown:'结果未知，不会重发',expired:'已过期',delivered:'QQ已确认发送（不代表已读）',presented:'桌面已入史（不代表已读）'};
++    return '主机判定 '+new Date(d.checkedAt*1000).toLocaleString()+'：'+reasons[d.reason]+'。桌面：'+(desk[d.desktopState]||'未知')+'；QQ：'+(qq[d.qqState]||'未知')+'。今天已计 '+d.todayCount+' 次。'+(d.lastEvent?'最近事件：'+(last[d.lastEvent.status]||'未知')+'。':'尚无主动事件。');
++  }
+   function remove(e){if(typeof e.remove==='function')e.remove();else e.replaceChildren();}
+   function clearCards(){for(const c of cards)remove(c);cards.clear();}
+   function paint(note=''){for(const c of controls){c.pace.hidden=!sharedOwner;if(sharedOwner)c.limitation.textContent='与本人同角色QQ共用一次事件；当前模型与全局预算生效，QQ仍需原外发授权。';c.toggle.checked=enabled;c.toggle.disabled=configBusy || !PID.test(persona);
+@@ -28,6 +36,7 @@
+     try{const r=await host.getProactiveSettings(pid);if(g!==generation || persona!==pid || !validSettings(r,pid))return false;
+       enabled=r.settings.enabled;runtimeAuthorized=r.settings.runtimeAuthorized===true;sharedOwner=r.settings.sharedOwner===true;epoch=r.settings.epoch;
+       if(sharedOwner && r.settings.commonPolicy)for(const c of controls)for(const [k,input]of Object.entries(c.fields))input.value=String(r.settings.commonPolicy[k]/(['cooldown','idle'].includes(k)?60:1));
++      for(const c of controls)c.decision.textContent=sharedOwner?decisionText(r.settings.diagnostics):'';
+       ready=epoch>(blockedEpochs.get(pid) ?? -1);paint();return ready;
+     }catch{return false;}
+   }
+@@ -52,13 +61,15 @@
+     }catch{return false;}
+   }
+   function mountSettings(container,settings={}){
+-    const box=node('section'),title=node('strong','主动消息'),label=node('label','允许主机在空闲时呈现主动消息'),toggle=node('input'),status=node('p');toggle.type='checkbox';toggle.checked=false;
++    const box=node('section'),title=node('strong','主动消息（本人同角色 QQ 与桌面共用）'),label=node('label','允许主机在空闲时呈现主动消息'),toggle=node('input'),status=node('p');box.id='proactive-settings';toggle.type='checkbox';toggle.checked=false;
+     const limitation=node('p',executionState?'主动消息需单独批准付费范围；重开不会自动恢复调用。仅当前角色和桌面，不发送QQ。':'尚未接模型自动内容生成；这里只呈现主机合法候选，不发送 QQ。');
+     const testButton=node('button','本地链路自测（非自动发言）'),testResult=node('p');testButton.type='button';
+     const resources=node('div'),resourceStatus=node('p','本地资源预览不是角色自动发言'),catalog=node('div'),preview=node('div');
+     const listButton=node('button','查看本地资源'),importButton=node('button','导入一张本地图片');listButton.type=importButton.type='button';let resourceBusy=false;
+     resources.append(resourceStatus,listButton,importButton,catalog,preview);if(settings.hideResources===true){resources.hidden=true;listButton.disabled=importButton.disabled=true;}
+     label.append(toggle);box.append(title,label,status,limitation,testButton,testResult,resources);
++    const decision=node('p'),refreshDecision=node('button','刷新判定（不调用模型、不发送）');refreshDecision.type='button';
++    refreshDecision.addEventListener('click',()=>{void refreshSettings();});box.append(decision,refreshDecision);
+     let session=null;if(executionState){session=node('button','批准本次主动生成范围');session.type='button';session.addEventListener('click',()=>{if(!session.disabled)void configure(true);});box.append(session);}
+     const pace=node('details'),paceTitle=node('summary','主动消息节奏'),paceStatus=node('p');
+     const fields={};pace.append(paceTitle);
+@@ -72,7 +83,7 @@
+       paceStatus.textContent=await configure(enabled,chosen)?'已保存到共用主动设置；不改变QQ外发授权。':'设置未确认，请检查范围后刷新。';
+     });
+     pace.hidden=true;
+-    container.append(box);controls.add({box,toggle,status,limitation,resources,catalog,preview,resourceStatus,testResult,session,pace,fields});
++    container.append(box);controls.add({box,toggle,status,limitation,resources,catalog,preview,resourceStatus,testResult,session,pace,fields,decision});
+     async function showAsset(assetId,pid,g){if(g!==generation || pid!==persona)return;preview.replaceChildren();const image=await renderSticker(preview,{asset_id:assetId,personaId:pid,messageId:'resource_preview_'+(++previewSequence)});if(g===generation && pid===persona)resourceStatus.textContent=image ? (assetId==='whale_app_icon'?'内置应用图标预览，不是角色表情包':'已显示本地图片资源'):'资源未能安全显示';}
+     listButton.addEventListener('click',async()=>{if(resourceBusy || !PID.test(persona))return;const pid=persona,g=generation;resourceBusy=true;listButton.disabled=importButton.disabled=true;catalog.replaceChildren();
+       try{const r=await host.getStickerCatalog(pid);if(g!==generation || pid!==persona)return;if(r?.ok!==true || !Array.isArray(r.items)){resourceStatus.textContent='资源列表读取失败';return;}
+--- a/ui/r28-work-progress-ui.js
++++ b/ui/r28-work-progress-ui.js
+@@ -4,7 +4,7 @@
+  const cards=new Map();
+  const node=(tag,text='')=>{const e=document.createElement(tag);e.textContent=text;return e;};
+  function render(value){
+-  if(!value||value.personaId!==persona()||!/^p_[a-f0-9]{8}$/.test(value.personaId)||!/^[a-f0-9-]{36}$/.test(value.id||'')||!Object.hasOwn(LABELS,value.status)||!['qq_process','directory_count'].includes(value.operation))return;
++   if(!value||value.personaId!==persona()||!/^p_[a-f0-9]{8}$/.test(value.personaId)||!/^[a-f0-9-]{36}$/.test(value.id||'')||!Object.hasOwn(LABELS,value.status)||!['qq_process','directory_count','directory_list'].includes(value.operation))return;
+   const target=container();if(!target)return;
+   let card=cards.get(value.id);
+   if(!card){const box=node('section'),state=node('p'),details=node('details'),summary=node('summary','查看DSH公开进度、调用摘要与结果'),body=node('div'),stop=node('button','停止只读任务');
+@@ -16,6 +16,12 @@
+   card.body.append(node('p',`官方DeepSeek · MAX · 模型通道尝试 ${calls}/2 次 · 零自动重试；扣费以供应商记录为准`));
+   const list=node('ol');for(const e of (Array.isArray(value.events)?value.events:[]).slice(-20)){if(LABELS[e?.phase])list.append(node('li',LABELS[e.phase]));}card.body.append(list);
+   if(value.status==='completed'&&value.result?.verified===true&&typeof value.result.narrative==='string')card.body.append(node('p',value.result.narrative.slice(0,500)));
++   if(value.status==='completed'&&value.result?.verified===true&&value.operation==='directory_list'){
++    const facts=value.result.facts,list=node('ul'),kinds={file:'文件',directory:'文件夹',link:'链接（未跟随）',other:'其他'};
++    for(const item of (facts?.entries||[]).slice(0,100))list.append(node('li',String(item.name)+' ['+(kinds[item.kind]||'未知')+']'));
++    card.body.append(node('p',facts?.truncated?'以下是节选；未列出的项目未显示。':'以下为本次读取的当前层项目。'),list);
++    card.details.open=true;
++   }
+   else if(value.status==='unknown')card.body.append(node('p','可能已经发生模型调用/读取和费用。结果未核实，未自动补发。'));
+  }
+  function clear(){for(const c of cards.values()){if(c.box.remove)c.box.remove();else c.box.replaceChildren();}cards.clear();}

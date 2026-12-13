@@ -1,0 +1,56 @@
+{
+  "_note": "Synthetic display data for --display-preflight-json. Shape = what scripts/replay-native.ps1 -Action display-preflight prints. Two displays whose scale ratios differ (144 dpi = 150% and 96 dpi = 100%) is the only layout cross_display can produce its evidence on; change either dpi to 144 to see exit 19.",
+  "action": "display_preflight",
+  "ok": true,
+  "enumerated": true,
+  "displayCount": 2,
+  "primary": "\\\\.\\DISPLAY1",
+  "dpiSource": "GetDpiForMonitor",
+  "dpiMode": "pmv2",
+  "displays": [
+    {
+      "index": 1,
+      "deviceName": "\\\\.\\DISPLAY1",
+      "primary": true,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 2560,
+        "height": 1440
+      },
+      "workingArea": {
+        "x": 0,
+        "y": 0,
+        "width": 2560,
+        "height": 1400
+      },
+      "dpi": 144,
+      "dpiReadable": true,
+      "dpiSource": "ok",
+      "scale": 1.5
+    },
+    {
+      "index": 2,
+      "deviceName": "\\\\.\\DISPLAY2",
+      "primary": false,
+      "bounds": {
+        "x": 2560,
+        "y": 0,
+        "width": 1920,
+        "height": 1080
+      },
+      "workingArea": {
+        "x": 2560,
+        "y": 0,
+        "width": 1920,
+        "height": 1040
+      },
+      "dpi": 96,
+      "dpiReadable": true,
+      "dpiSource": "ok",
+      "scale": 1
+    }
+  ],
+  "reason": "ok",
+  "error": ""
+}

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NL-PH1-R20 N1/MAX 隔离试用</title>
+  <link rel="stylesheet" href="n1-trial.css">
+</head>
+<body>
+  <header><div><h1>鲸鱼娘 <span>N1 / MAX</span></h1><p id="version">独立桌面试用 · 正在核对后端</p></div><button id="quit" type="button">退出试用</button></header>
+  <main>
+    <details class="setup" open id="setup"><summary>本次会话的模型凭据 <span id="key-status">未填写</span></summary>
+      <p>官方 DeepSeek · deepseek-flash · 思考 MAX · 零自动重试。只在你按“发送”后调用。</p>
+      <form id="key-form"><label for="key">官方 API key</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="手动填写；只在内存保留到退出"><button type="submit">用于本次会话</button><button id="forget-key" type="button">移除凭据</button></form>
+      <p class="muted">不读取R19配置，不保存key。每条整体输出上限100000 token（含思考），由官方按实际用量计费；这里不继承旧实验预算。</p>
+    </details>
+    <section id="messages" aria-label="N1试用对话" aria-live="polite"><div class="empty" id="empty"><h2>从一句日常分享开始</h2><p>这是独立的新对话。旧人设、Clean历史和QQ连接均未导入。</p><p>也可以直接认真提问，或接着聊完再自然道别。</p></div></section>
+    <div id="notice" role="status"></div>
+    <form id="composer"><label class="sr-only" for="input">给鲸鱼娘的消息</label><textarea id="input" rows="3" maxlength="8000" placeholder="在这里聊天。Enter发送，Shift+Enter换行。" disabled></textarea><button id="send" type="submit" disabled>发送</button></form>
+    <footer>仅本窗口文字聊天 · 试用历史单独保存 · 无QQ、搜索、长期记忆或电脑操作
+      <details><summary>查看固定人设与试用边界</summary><p>使用实验原版1463字N1全文。共用A规则未改，桌面动作/来源边界保留；不含旧结构卡、旧卡样例或DSH句。本窗口不是实验QQ请求的逐字复刻。</p><pre id="persona"></pre></details>
+    </footer>
+  </main>
+  <script src="chat-presentation.js"></script><script src="n1-trial.js"></script>
+</body>
+</html>

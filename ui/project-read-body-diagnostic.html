@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>自有副本正文只读</title>
+<link rel="stylesheet" href="project-read-owned.css">
+<main><h1>自有副本正文只读</h1><p>仅使用本次生成的样例。先核对元数据，再单独确认读取正文；两次确认共用原任务60秒、30动作，不续期。</p>
+<p>不会修改文件、执行项目、回传模型或接入正式Agent。当前不支持真实目录。</p>
+<div class="toolbar"><button id="begin">核对本次样例</button><button id="confirm" disabled>确认读取正文</button><button id="clear">清除并回收</button><button id="cancel">停止</button></div>
+<p id="status" role="status">正在连接独立主机…</p><pre id="facts"></pre>
+<section><h2>目录</h2><button id="root" disabled>根目录</button><button id="more" disabled>下一页</button><ul id="entries"></ul></section>
+<section><h2>字面搜索</h2><input id="query" maxlength="64" value="鲸鱼娘"><button id="search" disabled>搜索</button><button id="searchMore" disabled>更多匹配</button><pre id="matches"></pre></section>
+<section><h2>分段阅读</h2><p id="filename">尚未选择文件</p><button id="next" disabled>读取下一段</button><pre id="text"></pre></section>
+</main><script src="project-read-body-diagnostic.js"></script></html>

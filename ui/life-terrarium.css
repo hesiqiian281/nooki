@@ -1,0 +1,2934 @@
+/* ── 左侧栏内嵌 260x130 迷你像素生态瓶 ──────────────── */
+.life-terrarium-card {
+  margin: 8px 10px 6px;
+  padding: 8px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.16s var(--ease-out), background 0.16s var(--ease-out), transform 0.16s var(--ease-out);
+}
+
+.life-terrarium-card:hover {
+  border-color: var(--accent-line);
+  transform: translateY(-1px);
+}
+
+body.life-town-mode .life-terrarium-card {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.life-terrarium-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+
+.life-terrarium-loc {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.life-terrarium-weather {
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+
+.life-terrarium-stage {
+  position: relative;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+  line-height: 0;
+}
+
+.life-terrarium-enter-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding: 2px 6px;
+  border-radius: var(--r-pill);
+  background: rgba(13, 14, 17, 0.72);
+  color: #f8fafc;
+  font-size: 10px;
+  line-height: 1.3;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  pointer-events: none;
+}
+
+.life-terrarium-card:hover .life-terrarium-enter-badge,
+body.life-town-mode .life-terrarium-enter-badge {
+  opacity: 1;
+}
+
+.life-pixel-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.life-terrarium-bubble {
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+  color: var(--text-2);
+  padding: 3px 6px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 全屏双场景小镇模式 + 右侧伴随聊天侧栏 ──────────────── */
+body.life-town-mode .page-stage {
+  flex-direction: row;
+  align-items: stretch;
+  min-height: 0;
+  min-width: 0;
+}
+
+.life-town-stage {
+  display: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  position: relative;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+body.life-town-mode .life-town-stage:not([hidden]) {
+  display: flex;
+}
+
+body.life-town-mode #page-chat.active {
+  flex: 0 0 var(--town-chat-w, 388px);
+  width: var(--town-chat-w, 388px);
+  max-width: 44vw;
+  min-width: 310px;
+  margin: 0;
+  padding: 0;
+  border-left: 1px solid var(--line);
+  background: var(--bg-app);
+  --gutter: 14px;
+}
+
+body.life-town-mode.life-town-chat-collapsed #page-chat.active {
+  display: none;
+}
+
+body.life-town-mode #page-chat .chat-head {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 12px;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+body.life-town-mode #page-chat #chat-subtitle,
+body.life-town-mode #page-chat #composer-hint,
+body.life-town-mode #page-chat #background-task-hint {
+  display: none;
+}
+
+body.life-town-mode #page-chat .mode-select {
+  font-size: var(--fs-micro);
+  gap: 4px;
+}
+
+body.life-town-mode #page-chat .composer-wrap {
+  padding: 6px 12px 10px;
+}
+
+body.life-town-mode #page-chat .message-list {
+  padding: 10px 12px;
+}
+
+/* ── 小镇顶部 HUD ──────────────── */
+.life-town-hud {
+  flex: none;
+  min-height: 46px;
+  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-side);
+}
+
+.life-town-hud-left,
+.life-town-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.life-town-scene-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  gap: 2px;
+}
+
+.life-town-scene-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.life-town-scene-btn:hover {
+  color: var(--text);
+}
+
+.life-town-scene-btn.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.life-town-badge {
+  font-size: var(--fs-micro);
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+}
+
+.life-town-weather-btn {
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.life-town-weather-btn:hover {
+  border-color: var(--accent-line);
+  color: var(--text);
+  background: var(--accent-soft);
+}
+
+.life-weather-search-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.life-weather-search-row input {
+  flex: 1 1 auto;
+}
+
+.life-world-mode-pill {
+  font-size: var(--fs-micro);
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* ── 画风主题弹窗 ──────────────── */
+.life-town-theme-wrap {
+  position: relative;
+}
+
+.life-town-theme-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 272px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.life-town-popover-head,
+.life-town-theme-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-caption);
+}
+
+.life-town-theme-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.life-town-theme-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-town-theme-item:hover {
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
+.life-town-theme-item.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ── 主画布视口（铺满无黑边！）& 悬浮提示 / 弹窗 ──────────────── */
+.life-town-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 0;
+  overflow: hidden;
+  background: #1c1d24;
+}
+
+.life-town-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  border: 0;
+  border-radius: 0;
+  background: #1c1d24;
+  cursor: default;
+}
+
+.life-town-controls-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: rgba(15, 18, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+  font-size: 11px;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.life-town-minimap-wrap {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 24;
+  padding: 6px;
+  border-radius: var(--r-md);
+  background: rgba(15, 18, 26, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  backdrop-filter: blur(6px);
+}
+
+.life-town-minimap-wrap[hidden] {
+  display: none;
+}
+
+.life-town-minimap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.life-town-minimap-toggle {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+}
+
+.life-town-minimap-toggle:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.life-town-minimap {
+  display: block;
+  width: 148px;
+  height: auto;
+  max-height: 118px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  cursor: crosshair;
+}
+
+.life-town-minimap-wrap.is-collapsed .life-town-minimap {
+  display: none;
+}
+
+.life-town-coins {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  font-weight: 600;
+}
+
+.life-town-modal {
+  position: absolute;
+  inset: 16px;
+  margin: auto;
+  max-width: 720px;
+  max-height: calc(100% - 32px);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.life-town-modal-sm {
+  max-width: 460px;
+  max-height: 360px;
+}
+
+.life-town-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-side);
+}
+
+.life-town-modal-head strong {
+  display: block;
+  font-size: var(--fs-ui);
+}
+
+.life-town-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.life-town-modal-foot {
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--bg-side);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-shop-grid,
+.life-mod-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 820px) {
+  .life-shop-grid,
+  .life-mod-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.life-shop-col,
+.life-mod-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.life-shop-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.life-shop-card {
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.life-shop-card-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.life-shop-card-info strong {
+  font-size: var(--fs-caption);
+  color: var(--text);
+}
+
+.life-shop-card-info small {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  line-height: 1.4;
+}
+
+.life-modal-input,
+.life-mod-form input,
+.life-mod-form select,
+.life-mod-ai-box textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--bg-app);
+  color: var(--text);
+  font-size: var(--fs-caption);
+}
+
+.life-mod-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.life-mod-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.life-mod-row {
+  display: flex;
+  gap: 8px;
+}
+
+.life-mod-ai-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.life-focus-active-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  text-align: center;
+}
+
+.life-focus-active-box[hidden] {
+  display: none;
+}
+
+.life-focus-timer {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.life-polaroid-preview {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  margin: 0 auto;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-pop);
+  image-rendering: pixelated;
+}
+
+.life-polaroid-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.life-polaroid-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.life-polaroid-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 2px;
+  image-rendering: pixelated;
+}
+
+.life-polaroid-card strong {
+  font-size: var(--fs-micro);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.life-polaroid-card small {
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.life-town-tooltip {
+  position: absolute;
+  pointer-events: none;
+  z-index: 30;
+  padding: 5px 9px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--accent-line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+  box-shadow: var(--shadow-pop);
+  white-space: nowrap;
+}
+
+.life-town-popover {
+  position: absolute;
+  z-index: 40;
+  min-width: 184px;
+  max-width: 240px;
+  padding: 8px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.life-town-popover-title {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text);
+  padding: 2px 4px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.life-town-popover-sub {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  line-height: 1.4;
+  padding: 0 4px 3px;
+}
+
+.life-town-ticker {
+  flex: none;
+  padding: 7px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--bg-side);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-caption);
+  min-width: 0;
+}
+
+.life-town-ticker-loc {
+  flex: none;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.life-town-ticker-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 小镇手账与物件抽屉（与 agent-drawer / surf-drawer 互斥共享 --drawer-w） ── */
+body.life-world-drawer-open .page-stage {
+  padding-right: var(--drawer-w);
+}
+
+.life-world-drawer {
+  position: fixed;
+  top: var(--bar-h);
+  right: 0;
+  bottom: 0;
+  width: var(--drawer-w);
+  height: calc(100vh - var(--bar-h));
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-side);
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  z-index: 60;
+  overflow: hidden;
+  transform: translateX(100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.22s var(--ease-out), opacity 0.16s ease;
+  will-change: transform, opacity;
+}
+
+.life-world-drawer[hidden] {
+  display: none !important;
+}
+
+.life-world-drawer.is-open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.life-world-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.life-world-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.life-world-title-wrap strong {
+  font-size: var(--fs-ui);
+  color: var(--text);
+}
+
+.life-world-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.life-world-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.life-world-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-world-sec-label {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.life-drives-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.life-drive-card {
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.life-drive-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+
+.life-drive-track {
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.life-drive-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transition: width 0.25s var(--ease-out);
+}
+
+.life-drive-fill.is-warn {
+  background: var(--warn);
+}
+
+.life-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.life-shelf-list,
+.life-arcs-drafts,
+.life-timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.life-shelf-chip {
+  padding: 6px 9px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--fs-caption);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.life-shelf-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.life-shelf-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-caption);
+}
+
+.life-shelf-form-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.life-shelf-form-row input {
+  flex: 1 1 auto;
+}
+
+.life-timeline-row {
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.life-timeline-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+.life-timeline-text {
+  font-size: var(--fs-caption);
+  line-height: 1.5;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.life-timeline-link {
+  align-self: flex-start;
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: var(--fs-micro);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.life-timeline-link:hover {
+  text-decoration: underline;
+}
+
+.life-world-footer {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ── 山谷自由领地 · 沙盒建造模式悬浮工具条 ──────────────── */
+.life-sandbox-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 5px 8px;
+  border-radius: var(--r-md);
+  background: rgba(15, 20, 30, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: var(--shadow-pop);
+  backdrop-filter: blur(6px);
+}
+
+.life-sandbox-bar[hidden],
+.life-sandbox-palette[hidden] {
+  display: none;
+}
+
+.life-sandbox-toggle-btn {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.life-sandbox-toggle-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.life-sandbox-palette {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.life-sb-tool {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.life-sb-tool:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.life-sb-tool.is-active {
+  background: rgba(52, 211, 153, 0.24);
+  border-color: #34d399;
+  color: #ecfdf5;
+  font-weight: 600;
+}
+
+.life-sb-select {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: var(--r-sm);
+  max-width: 145px;
+}
+
+.life-sb-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 0 2px;
+}
+
+/* ── 方案 C 双视角：生态瓶视角 / 提灯萤光旅人串门 ──────────────── */
+.life-town-visit-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.life-town-follow-btn.is-active {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.life-town-follow-btn[hidden] {
+  display: none;
+}
+
+.life-town-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 42px;
+  transform: translateX(-50%);
+  z-index: 32;
+  max-width: min(420px, calc(100% - 32px));
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(186, 230, 253, 0.34);
+  color: #f8fafc;
+  font-size: var(--fs-caption);
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+}
+
+.life-town-toast[hidden] {
+  display: none;
+}
+
+/* ── 单次导演「街角群像茶话会」直播与插话条 ──────────────── */
+.life-theater-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  z-index: 30;
+  width: min(500px, calc(100% - 340px));
+  min-width: 280px;
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  background: rgba(15, 21, 32, 0.90);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  color: #f8fafc;
+  box-shadow: var(--shadow-pop);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.life-theater-bar[hidden] {
+  display: none;
+}
+
+.life-theater-bar-head,
+.life-theater-bar-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-theater-tag {
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  color: #fde68a;
+}
+
+.life-theater-progress {
+  margin-left: auto;
+  font-size: var(--fs-micro);
+  color: #94a3b8;
+}
+
+.life-theater-dismiss-btn {
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.life-theater-dismiss-btn:hover {
+  color: #f8fafc;
+}
+
+.life-theater-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--fs-caption);
+  line-height: 1.48;
+}
+
+.life-theater-speaker {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: rgba(56, 189, 248, 0.20);
+  border: 1px solid rgba(125, 211, 252, 0.38);
+  color: #e0f2fe;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+}
+
+.life-theater-text {
+  color: #f8fafc;
+  word-break: break-word;
+}
+
+.life-theater-hook {
+  font-size: var(--fs-micro);
+  color: #cbd5e1;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.life-neighbor-prop-preview {
+  width: 28px;
+  height: 28px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+/* ── Step 3 精品室内弹窗：Qwen 2 步特调台 & Claude 三大拟真书架 ──────────────── */
+.life-teashop-body,
+.life-library-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.life-choice-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.life-choice-chip {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  padding: 5px 10px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.life-choice-chip:hover {
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
+.life-choice-chip.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.life-tea-result-box {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.life-tea-result-box[hidden] {
+  display: none;
+}
+
+.life-tea-result-box p {
+  margin: 0;
+  font-size: var(--fs-caption);
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.life-library-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 14px 0;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.life-library-tab {
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.life-library-tab.is-active {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--accent-line);
+  font-weight: 600;
+}
+
+.life-lib-card {
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.life-lib-card strong {
+  font-size: var(--fs-caption);
+  color: var(--text);
+}
+
+.life-lib-card small,
+.life-lib-card p {
+  margin: 0;
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.life-lib-beats {
+  margin-top: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--accent-line);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* ==========================================================================
+   小镇专属皮肤系统 + 四角悬浮轻 HUD（首发：暖胡桃木手账风 walnut）
+   后续新增「深海夜蓝玻璃风」只需补一组 [data-town-skin="deepsea"] 变量
+   ========================================================================== */
+
+[data-town-skin="walnut"] {
+  --town-wood-deep: #241710;
+  --town-wood-mid: #3a261b;
+  --town-wood-light: #5c3e2b;
+  --town-wood-trim: #785238;
+  --town-wood-glass: rgba(41, 27, 19, 0.88);
+  --town-wood-glass-strong: rgba(34, 22, 15, 0.94);
+  --town-brass: #d9a452;
+  --town-brass-bright: #f2cf8b;
+  --town-brass-soft: rgba(217, 164, 82, 0.2);
+  --town-brass-line: rgba(224, 178, 102, 0.48);
+  --town-brass-ink: #26160c;
+  --town-paper: #f6ecd7;
+  --town-paper-2: #ecdec0;
+  --town-paper-input: #fcf7eb;
+  --town-paper-line: #cbb38a;
+  --town-ink: #352317;
+  --town-ink-2: #654832;
+  --town-ink-3: #8b6c50;
+  --town-cream: #f8eed9;
+  --town-cream-2: #d6c09e;
+  --town-cream-muted: #b59a74;
+  --town-leaf: #569c6d;
+  --town-leaf-soft: rgba(86, 156, 109, 0.22);
+  --town-shadow-hud: 0 8px 22px rgba(14, 8, 4, 0.44), inset 0 1px 0 rgba(255, 229, 178, 0.16);
+  --town-shadow-modal: 0 18px 46px rgba(12, 7, 3, 0.58), inset 0 1px 0 rgba(255, 232, 188, 0.22);
+}
+
+/* ── 左侧栏 260×130 生态瓶卡片：胡桃木小窗框 ──────────────── */
+.life-terrarium-card[data-town-skin] {
+  background: linear-gradient(180deg, var(--town-wood-mid), var(--town-wood-deep));
+  border: 1px solid var(--town-wood-trim);
+  box-shadow: 0 6px 16px rgba(10, 6, 3, 0.34), inset 0 1px 0 rgba(255, 228, 178, 0.14);
+}
+
+.life-terrarium-card[data-town-skin]:hover {
+  border-color: var(--town-brass);
+  box-shadow: 0 8px 20px rgba(10, 6, 3, 0.44), 0 0 0 1px var(--town-brass-soft);
+}
+
+body.life-town-mode .life-terrarium-card[data-town-skin] {
+  border-color: var(--town-brass);
+  background: linear-gradient(180deg, #473021, var(--town-wood-deep));
+  box-shadow: 0 0 0 1px var(--town-brass-line), 0 8px 22px rgba(10, 6, 3, 0.46);
+}
+
+.life-terrarium-card[data-town-skin] .life-terrarium-loc {
+  color: var(--town-cream);
+}
+
+.life-terrarium-card[data-town-skin] .life-terrarium-weather {
+  background: rgba(255, 232, 188, 0.1);
+  border-color: var(--town-brass-line);
+  color: var(--town-brass-bright);
+}
+
+.life-terrarium-card[data-town-skin] .life-terrarium-stage {
+  border: 1px solid var(--town-brass-line);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.life-terrarium-card[data-town-skin] .life-terrarium-enter-badge {
+  background: var(--town-wood-glass-strong);
+  border: 1px solid var(--town-brass-line);
+  color: var(--town-brass-bright);
+}
+
+.life-terrarium-card[data-town-skin] .life-terrarium-bubble {
+  background: rgba(18, 11, 7, 0.42);
+  border: 1px solid rgba(224, 178, 102, 0.18);
+  color: var(--town-cream-2);
+}
+
+/* ── 全屏画布舞台：释放 100% 视野 + 四角悬浮轻 HUD ──────────────── */
+.life-town-stage[data-town-skin] {
+  background: #1a1410;
+}
+
+.life-town-stage[data-town-skin] .life-town-viewport {
+  background: #1a1410;
+}
+
+.life-town-stage[data-town-skin] .life-town-canvas {
+  background: #1a1410;
+}
+
+.life-town-stage[data-town-skin] .life-town-hud {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 35;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
+  pointer-events: none;
+}
+
+.life-town-stage[data-town-skin] .life-town-hud-left {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.life-town-stage[data-town-skin] .life-town-status-strip,
+.life-town-stage[data-town-skin] .life-town-scene-switch,
+.life-town-stage[data-town-skin] .life-town-hud-actions {
+  pointer-events: auto;
+  background: var(--town-wood-glass);
+  border: 1px solid var(--town-brass-line);
+  box-shadow: var(--town-shadow-hud);
+  backdrop-filter: blur(8px);
+}
+
+.life-town-stage[data-town-skin] .life-town-status-strip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 12px;
+}
+
+.life-town-stage[data-town-skin] .life-town-badge {
+  background: rgba(255, 238, 204, 0.08);
+  border: 1px solid rgba(224, 178, 102, 0.24);
+  color: var(--town-cream);
+  font-size: var(--fs-micro);
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+}
+
+.life-town-stage[data-town-skin] .life-town-clock {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--town-brass-bright);
+}
+
+.life-town-stage[data-town-skin] .life-town-weather-btn:hover {
+  background: var(--town-brass-soft);
+  border-color: var(--town-brass);
+  color: var(--town-cream);
+}
+
+.life-town-stage[data-town-skin] .life-town-coins {
+  color: #fde3a7;
+  border-color: rgba(242, 207, 139, 0.45);
+  background: rgba(217, 164, 82, 0.18);
+}
+
+.life-town-stage[data-town-skin] .life-world-mode-pill {
+  background: var(--town-leaf-soft);
+  border: 1px solid rgba(122, 198, 146, 0.46);
+  color: #d6f5df;
+  font-size: var(--fs-micro);
+  padding: 2px 8px;
+}
+
+/* ── 左上角场景切换木牌 ──────────────── */
+.life-town-stage[data-town-skin] .life-town-scene-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  border-radius: 12px;
+  gap: 2px;
+}
+
+.life-town-stage[data-town-skin] .life-town-scene-btn {
+  color: var(--town-cream-2);
+  font-size: var(--fs-micro);
+  padding: 4px 9px;
+  border-radius: 8px;
+}
+
+.life-town-stage[data-town-skin] .life-town-scene-btn:hover {
+  background: rgba(255, 232, 188, 0.1);
+  color: var(--town-cream);
+}
+
+.life-town-stage[data-town-skin] .life-town-scene-btn.active {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  color: var(--town-brass-ink);
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(18, 10, 4, 0.35);
+}
+
+/* ── 右上角紧凑操作舱 + 百宝箱下拉菜单 ──────────────── */
+.life-town-stage[data-town-skin] .life-town-hud-actions {
+  flex: none;
+  padding: 4px 6px;
+  border-radius: 12px;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+
+.life-town-stage[data-town-skin] .life-town-hud-actions .surf-mini-btn,
+.life-town-stage[data-town-skin] .life-town-hud-actions .window-button,
+.life-town-stage[data-town-skin] .life-town-dock .surf-mini-btn {
+  height: auto;
+  min-height: 26px;
+  line-height: 1.3;
+  background: rgba(255, 236, 200, 0.08);
+  border: 1px solid rgba(224, 178, 102, 0.28);
+  color: var(--town-cream);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.life-town-stage[data-town-skin] .life-town-hud-actions .surf-mini-btn:hover,
+.life-town-stage[data-town-skin] .life-town-hud-actions .window-button:hover,
+.life-town-stage[data-town-skin] .life-town-dock .surf-mini-btn:hover {
+  background: rgba(217, 164, 82, 0.22);
+  border-color: var(--town-brass);
+  color: #fff8ea;
+}
+
+.life-town-stage[data-town-skin] .life-town-hud-actions .surf-mini-btn.is-primary {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  border-color: #f6dc9f;
+  color: var(--town-brass-ink);
+  font-weight: 700;
+}
+
+.life-town-stage[data-town-skin] .life-town-hud-actions .surf-mini-btn.is-primary:hover {
+  filter: brightness(1.06);
+}
+
+.life-town-toolbox-wrap {
+  position: relative;
+}
+
+.life-town-toolbox-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 224px;
+  padding: 7px;
+  border-radius: 12px;
+  background: var(--town-wood-glass-strong);
+  border: 1px solid var(--town-brass-line);
+  box-shadow: var(--town-shadow-modal);
+  backdrop-filter: blur(10px);
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.life-town-toolbox-popover[hidden] {
+  display: none;
+}
+
+.life-town-toolbox-head {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--town-brass-bright);
+  padding: 2px 6px 5px;
+  border-bottom: 1px solid rgba(224, 178, 102, 0.22);
+  margin-bottom: 2px;
+}
+
+.life-town-toolbox-item {
+  width: 100%;
+  border: 1px solid transparent;
+  background: rgba(255, 236, 200, 0.05);
+  color: var(--town-cream);
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.life-town-toolbox-item small {
+  font-size: 10px;
+  color: var(--town-cream-muted);
+}
+
+.life-town-toolbox-item:hover {
+  background: rgba(217, 164, 82, 0.2);
+  border-color: var(--town-brass-line);
+}
+
+.life-town-toolbox-item:hover small {
+  color: var(--town-brass-bright);
+}
+
+.life-town-toolbox-sep {
+  height: 1px;
+  background: rgba(224, 178, 102, 0.22);
+  margin: 2px 4px;
+}
+
+.life-town-stage[data-town-skin] .life-town-theme-popover {
+  top: calc(100% + 8px);
+  right: 0;
+  border-radius: 12px;
+  background: var(--town-wood-glass-strong);
+  border: 1px solid var(--town-brass-line);
+  color: var(--town-cream);
+  box-shadow: var(--town-shadow-modal);
+  backdrop-filter: blur(10px);
+}
+
+.life-town-stage[data-town-skin] .life-town-theme-item {
+  background: rgba(255, 236, 200, 0.06);
+  border-color: rgba(224, 178, 102, 0.2);
+  color: var(--town-cream-2);
+}
+
+.life-town-stage[data-town-skin] .life-town-theme-item:hover {
+  border-color: var(--town-brass);
+  color: var(--town-cream);
+}
+
+.life-town-stage[data-town-skin] .life-town-theme-item.is-selected {
+  background: var(--town-brass-soft);
+  border-color: var(--town-brass);
+  color: var(--town-brass-bright);
+}
+
+/* ── 左下角轻游戏动作 Dock + 按需操作提示 ──────────────── */
+.life-town-dock {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 12px;
+  background: var(--town-wood-glass);
+  border: 1px solid var(--town-brass-line);
+  box-shadow: var(--town-shadow-hud);
+  backdrop-filter: blur(8px);
+}
+
+.life-dock-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(224, 178, 102, 0.28);
+  margin: 0 2px;
+}
+
+.life-town-stage[data-town-skin] .life-town-visit-btn.is-active {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  border-color: #f6dc9f;
+  color: var(--town-brass-ink);
+  font-weight: 700;
+}
+
+.life-town-stage[data-town-skin] .life-town-follow-btn.is-active {
+  background: var(--town-leaf-soft);
+  border-color: rgba(122, 198, 146, 0.56);
+  color: #dcfce7;
+}
+
+.life-town-stage[data-town-skin] .life-town-controls-hint {
+  left: 12px;
+  bottom: 56px;
+  max-width: min(520px, calc(100% - 190px));
+  background: var(--town-wood-glass-strong);
+  border: 1px solid var(--town-brass-line);
+  color: var(--town-cream-2);
+  box-shadow: var(--town-shadow-hud);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.life-town-stage[data-town-skin] .life-town-controls-hint.is-build-mode,
+.life-town-stage[data-town-skin] .life-town-controls-hint:has(+ .life-town-dock:hover) {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ── 沙盒建造悬浮条（避开左上角 HUD） ──────────────── */
+.life-town-stage[data-town-skin] .life-sandbox-bar {
+  top: 86px;
+  background: var(--town-wood-glass-strong);
+  border: 1px solid var(--town-brass-line);
+  border-radius: 12px;
+  box-shadow: var(--town-shadow-hud);
+}
+
+.life-town-stage[data-town-skin] .life-sandbox-toggle-btn {
+  background: rgba(255, 236, 200, 0.1);
+  border-color: var(--town-brass-line);
+  color: var(--town-cream);
+}
+
+.life-town-stage[data-town-skin] .life-sandbox-toggle-btn.is-active {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  border-color: #f6dc9f;
+  color: var(--town-brass-ink);
+}
+
+.life-town-stage[data-town-skin] .life-sb-tool {
+  background: rgba(255, 236, 200, 0.06);
+  border-color: rgba(224, 178, 102, 0.24);
+  color: var(--town-cream-2);
+}
+
+.life-town-stage[data-town-skin] .life-sb-tool:hover {
+  background: rgba(217, 164, 82, 0.2);
+  color: var(--town-cream);
+}
+
+.life-town-stage[data-town-skin] .life-sb-tool.is-active {
+  background: var(--town-leaf-soft);
+  border-color: #7ac692;
+  color: #ecfdf5;
+}
+
+.life-town-stage[data-town-skin] .life-sb-select {
+  background: var(--town-wood-deep);
+  border-color: var(--town-brass-line);
+  color: var(--town-cream);
+}
+
+/* ── 右下角复古黄铜框小地图 ──────────────── */
+.life-town-stage[data-town-skin] .life-town-minimap-wrap {
+  right: 12px;
+  bottom: 12px;
+  border-radius: 12px;
+  background: var(--town-wood-glass-strong);
+  border: 2px solid var(--town-wood-trim);
+  box-shadow: var(--town-shadow-hud), 0 0 0 1px var(--town-brass-line);
+}
+
+.life-town-stage[data-town-skin] .life-town-minimap-head {
+  color: var(--town-brass-bright);
+}
+
+.life-town-stage[data-town-skin] .life-town-minimap-toggle {
+  background: rgba(255, 236, 200, 0.1);
+  border-color: var(--town-brass-line);
+  color: var(--town-cream);
+}
+
+.life-town-stage[data-town-skin] .life-town-minimap {
+  border-color: rgba(224, 178, 102, 0.36);
+}
+
+/* ── 茶话会 RPG 剧场对话盒 & Toast ──────────────── */
+.life-town-stage[data-town-skin] .life-theater-bar {
+  bottom: 62px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(54, 36, 25, 0.94), rgba(34, 22, 15, 0.96));
+  border: 2px solid var(--town-wood-trim);
+  box-shadow: var(--town-shadow-modal), inset 0 0 0 1px var(--town-brass-line);
+  color: var(--town-cream);
+}
+
+.life-town-stage[data-town-skin] .life-theater-tag {
+  color: var(--town-brass-bright);
+}
+
+.life-town-stage[data-town-skin] .life-theater-progress,
+.life-town-stage[data-town-skin] .life-theater-hook {
+  color: var(--town-cream-2);
+}
+
+.life-town-stage[data-town-skin] .life-theater-speaker {
+  background: var(--town-brass-soft);
+  border-color: var(--town-brass-line);
+  color: var(--town-brass-bright);
+}
+
+.life-town-stage[data-town-skin] .life-theater-text {
+  color: #fff8ea;
+}
+
+.life-town-stage[data-town-skin] .life-theater-bar .surf-mini-btn.is-primary {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  border-color: #f6dc9f;
+  color: var(--town-brass-ink);
+  font-weight: 700;
+}
+
+.life-town-stage[data-town-skin] .life-town-toast {
+  bottom: 62px;
+  background: var(--town-wood-glass-strong);
+  border: 1px solid var(--town-brass);
+  color: var(--town-cream);
+  box-shadow: var(--town-shadow-hud);
+}
+
+/* ── Tooltip & 画布右键/点击小弹窗 ──────────────── */
+.life-town-stage[data-town-skin] .life-town-tooltip {
+  background: var(--town-wood-glass-strong);
+  border: 1px solid var(--town-brass-line);
+  color: var(--town-cream);
+  box-shadow: var(--town-shadow-hud);
+}
+
+.life-town-stage[data-town-skin] .life-town-popover {
+  min-width: 210px;
+  max-width: 280px;
+  padding: 10px;
+  gap: 6px;
+  border-radius: 12px;
+  background: var(--town-paper);
+  border: 2px solid var(--town-wood-light);
+  color: var(--town-ink);
+  box-shadow: var(--town-shadow-modal);
+}
+
+.life-town-stage[data-town-skin] .life-town-popover-title {
+  color: var(--town-ink);
+  line-height: 1.4;
+  border-bottom-color: var(--town-paper-line);
+}
+
+.life-town-stage[data-town-skin] .life-town-popover-sub {
+  color: var(--town-ink-2);
+  line-height: 1.45;
+}
+
+.life-town-stage[data-town-skin] .life-town-popover button {
+  height: auto;
+  min-height: 30px;
+  padding: 6px 10px;
+  line-height: 1.4;
+  white-space: normal;
+  text-align: center;
+  background: var(--town-paper-2);
+  border: 1px solid var(--town-paper-line);
+  color: var(--town-ink);
+  border-radius: 8px;
+}
+
+.life-town-stage[data-town-skin] .life-town-popover button:hover {
+  background: #e2cfa9;
+  border-color: var(--town-wood-light);
+}
+
+.life-town-stage[data-town-skin] .life-town-popover button.is-primary {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  border-color: #b88132;
+  color: var(--town-brass-ink);
+  font-weight: 700;
+}
+
+.life-town-stage[data-town-skin] .life-town-popover button.is-primary:hover {
+  filter: brightness(1.05);
+}
+
+/* ── 底部胡桃木实时播报条 ──────────────── */
+.life-town-stage[data-town-skin] .life-town-ticker {
+  padding: 5px 14px;
+  background: linear-gradient(180deg, var(--town-wood-mid), var(--town-wood-deep));
+  border-top: 1px solid var(--town-brass-line);
+  color: var(--town-cream-2);
+}
+
+.life-town-stage[data-town-skin] .life-town-ticker-loc {
+  color: var(--town-brass-bright);
+}
+
+.life-town-stage[data-town-skin] .life-town-ticker-text {
+  color: var(--town-cream-2);
+}
+
+.life-town-stage[data-town-skin] .life-town-ticker .surf-mini-btn {
+  flex: none;
+  white-space: nowrap;
+  height: auto;
+  min-height: 24px;
+  line-height: 1.3;
+  background: rgba(255, 236, 200, 0.08);
+  border: 1px solid var(--town-brass-line);
+  color: var(--town-cream);
+  border-radius: 7px;
+  padding: 3px 10px;
+  font-size: var(--fs-micro);
+}
+
+.life-town-stage[data-town-skin] .life-town-ticker .life-timeline-link {
+  flex: none;
+  white-space: nowrap;
+  color: var(--town-brass-bright);
+}
+
+.life-town-stage[data-town-skin] .life-town-ticker .surf-mini-btn:hover {
+  background: var(--town-brass-soft);
+}
+
+/* ── 拟物手账弹窗（奶茶台 / 图书馆 / 商店 / Mod / 天气 / 花房 / 拍立得） ── */
+.life-town-stage[data-town-skin] .life-town-modal {
+  border-radius: 16px;
+  border: 2px solid var(--town-wood-trim);
+  background: var(--town-paper);
+  color: var(--town-ink);
+  box-shadow: var(--town-shadow-modal);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-head {
+  background: linear-gradient(180deg, #452e20, var(--town-wood-deep));
+  border-bottom: 1px solid var(--town-brass-line);
+  color: var(--town-cream);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-head strong {
+  color: var(--town-brass-bright);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-head .muted {
+  color: var(--town-cream-2);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-head .agent-icon-btn {
+  color: var(--town-cream);
+  border-color: rgba(224, 178, 102, 0.34);
+  background: rgba(255, 236, 200, 0.08);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-head .agent-icon-btn:hover {
+  background: var(--town-brass-soft);
+  border-color: var(--town-brass);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-body {
+  background:
+    radial-gradient(circle at top right, rgba(217, 164, 82, 0.12), transparent 46%),
+    var(--town-paper);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-body .muted,
+.life-town-stage[data-town-skin] .life-town-modal-body .life-world-sec-label {
+  color: var(--town-ink-2);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-foot {
+  background: linear-gradient(180deg, var(--town-wood-mid), var(--town-wood-deep));
+  border-top: 1px solid var(--town-brass-line);
+  color: var(--town-cream-2);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-foot .muted {
+  color: var(--town-cream-2);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-foot .surf-mini-btn {
+  height: auto;
+  min-height: 26px;
+  line-height: 1.35;
+  padding: 4px 10px;
+  background: rgba(255, 236, 200, 0.1);
+  border: 1px solid var(--town-brass-line);
+  color: var(--town-cream);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-foot .surf-mini-btn:hover {
+  background: var(--town-brass-soft);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-foot .surf-mini-btn.is-primary,
+.life-town-stage[data-town-skin] .life-town-modal-body .surf-mini-btn.is-primary,
+.life-town-stage[data-town-skin] .life-town-modal-body .primary-button {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  border: 1px solid #b88132;
+  color: var(--town-brass-ink);
+  font-weight: 700;
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-body .surf-mini-btn {
+  height: auto;
+  min-height: 26px;
+  line-height: 1.35;
+  padding: 4px 10px;
+  background: var(--town-paper-2);
+  border: 1px solid var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-town-modal-body .surf-mini-btn:hover {
+  background: #e2cfa8;
+  border-color: var(--town-wood-light);
+}
+
+.life-town-stage[data-town-skin] .life-choice-chip {
+  background: var(--town-paper-2);
+  border: 1px solid var(--town-paper-line);
+  color: var(--town-ink-2);
+}
+
+.life-town-stage[data-town-skin] .life-choice-chip:hover {
+  border-color: var(--town-wood-light);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-choice-chip.is-selected {
+  background: linear-gradient(180deg, #523726, #3a2519);
+  border-color: var(--town-brass);
+  color: var(--town-brass-bright);
+  box-shadow: 0 2px 6px rgba(53, 35, 23, 0.24);
+}
+
+.life-town-stage[data-town-skin] .life-tea-result-box,
+.life-town-stage[data-town-skin] .life-mod-ai-box,
+.life-town-stage[data-town-skin] .life-focus-active-box {
+  background: #efe2c6;
+  border: 1px solid #c59b59;
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-tea-result-box p,
+.life-town-stage[data-town-skin] .life-focus-timer {
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-library-tabs {
+  background: #362318;
+  border-bottom: 1px solid var(--town-paper-line);
+}
+
+.life-town-stage[data-town-skin] .life-library-tab {
+  background: rgba(255, 236, 200, 0.1);
+  border-color: rgba(224, 178, 102, 0.3);
+  color: var(--town-cream-2);
+}
+
+.life-town-stage[data-town-skin] .life-library-tab.is-active {
+  background: var(--town-paper);
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-shop-card,
+.life-town-stage[data-town-skin] .life-lib-card,
+.life-town-stage[data-town-skin] .life-polaroid-card {
+  background: var(--town-paper-2);
+  border: 1px solid var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-shop-card-info strong,
+.life-town-stage[data-town-skin] .life-lib-card strong,
+.life-town-stage[data-town-skin] .life-polaroid-card strong {
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-shop-card-info small,
+.life-town-stage[data-town-skin] .life-lib-card small,
+.life-town-stage[data-town-skin] .life-lib-card p,
+.life-town-stage[data-town-skin] .life-polaroid-card small {
+  color: var(--town-ink-2);
+}
+
+.life-town-stage[data-town-skin] .life-lib-beats {
+  border-left-color: #c28e3f;
+}
+
+.life-town-stage[data-town-skin] .life-modal-input,
+.life-town-stage[data-town-skin] .life-mod-form input,
+.life-town-stage[data-town-skin] .life-mod-form select,
+.life-town-stage[data-town-skin] .life-mod-ai-box textarea,
+.life-town-stage[data-town-skin] .life-mod-form textarea {
+  background: var(--town-paper-input);
+  border: 1px solid var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-mod-form label {
+  color: var(--town-ink-2);
+}
+
+/* ── 右侧小镇手账抽屉（胡桃木封皮 + 羊皮纸内页） ──────────────── */
+.life-world-drawer[data-town-skin] {
+  background: var(--town-paper);
+  border-left: 2px solid var(--town-wood-trim);
+  border-top: 1px solid var(--town-brass-line);
+  color: var(--town-ink);
+  box-shadow: -14px 0 36px rgba(12, 7, 3, 0.45);
+}
+
+.life-world-drawer[data-town-skin] .life-world-head,
+.life-world-drawer[data-town-skin] .life-world-footer {
+  background: linear-gradient(180deg, var(--town-wood-mid), var(--town-wood-deep));
+  border-color: var(--town-brass-line);
+  color: var(--town-cream);
+}
+
+.life-world-drawer[data-town-skin] .life-world-title-wrap strong {
+  color: var(--town-brass-bright);
+}
+
+.life-world-drawer[data-town-skin] .life-world-head .muted,
+.life-world-drawer[data-town-skin] .life-world-footer .muted {
+  color: var(--town-cream-2);
+}
+
+.life-world-drawer[data-town-skin] .life-world-head .agent-icon-btn,
+.life-world-drawer[data-town-skin] .life-world-footer .window-button {
+  background: rgba(255, 236, 200, 0.1);
+  border-color: var(--town-brass-line);
+  color: var(--town-cream);
+}
+
+.life-world-drawer[data-town-skin] .life-world-sec-label,
+.life-world-drawer[data-town-skin] .life-drive-meta {
+  color: var(--town-ink-2);
+}
+
+.life-world-drawer[data-town-skin] .life-drive-card,
+.life-world-drawer[data-town-skin] .life-shelf-chip,
+.life-world-drawer[data-town-skin] .life-timeline-row {
+  background: var(--town-paper-2);
+  border: 1px solid var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-drive-track {
+  background: #d9c59e;
+}
+
+.life-world-drawer[data-town-skin] .life-drive-fill {
+  background: var(--town-leaf);
+}
+
+.life-world-drawer[data-town-skin] .life-drive-fill.is-warn {
+  background: #c8832b;
+}
+
+.life-world-drawer[data-town-skin] .life-timeline-meta {
+  color: var(--town-ink-3);
+}
+
+.life-world-drawer[data-town-skin] .life-timeline-text {
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-timeline-link {
+  color: #9b5c1a;
+}
+
+.life-world-drawer[data-town-skin] .life-shelf-form input {
+  background: var(--town-paper-input);
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-world-body .surf-mini-btn {
+  height: auto;
+  min-height: 26px;
+  line-height: 1.35;
+  padding: 4px 10px;
+  background: var(--town-paper-2);
+  border: 1px solid var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-world-body .surf-mini-btn.is-primary {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  border-color: #b88132;
+  color: var(--town-brass-ink);
+  font-weight: 700;
+}
+
+/* ── 小镇看板三页签（手账 / 住民档案 / Mod 管理） ──────────────── */
+.life-board-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.22);
+}
+
+.life-board-tab {
+  flex: 1 1 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  padding: 5px 8px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.life-board-tab.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.life-board-pane[hidden] {
+  display: none;
+}
+
+.life-residents-list,
+.life-board-mods-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.life-resident-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.24);
+}
+
+.life-resident-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-resident-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.life-resident-title-group strong {
+  font-size: var(--fs-body);
+}
+
+.life-resident-title-group small {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+.life-resident-live {
+  font-size: var(--fs-micro);
+  padding: 3px 7px;
+  border-radius: var(--r-pill);
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.30);
+  color: #bae6fd;
+  align-self: flex-start;
+}
+
+.life-resident-meta {
+  font-size: var(--fs-micro);
+  line-height: 1.48;
+  color: var(--ink);
+  margin: 0;
+}
+
+.life-resident-sub {
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+  color: var(--muted);
+  margin: 0;
+}
+
+.life-resident-note-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.life-resident-note-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font-size: var(--fs-micro);
+  padding: 4px 8px;
+}
+
+.life-shop-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.life-mod-badge-off {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  font-size: 10px;
+  background: rgba(148, 163, 184, 0.20);
+  color: var(--muted);
+}
+
+.surf-mini-btn.is-danger {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #f87171;
+}
+
+.life-world-drawer[data-town-skin] .life-board-tabs {
+  background: var(--town-paper-2);
+  border-bottom-color: var(--town-paper-line);
+}
+
+.life-world-drawer[data-town-skin] .life-board-tab {
+  border-color: var(--town-paper-line);
+  color: var(--town-ink-muted);
+}
+
+.life-world-drawer[data-town-skin] .life-board-tab.is-active {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  border-color: #b88132;
+  color: var(--town-brass-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-resident-card {
+  background: var(--town-paper-2);
+  border-color: var(--town-paper-line);
+}
+
+.life-world-drawer[data-town-skin] .life-resident-meta {
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-resident-sub {
+  color: var(--town-ink-muted);
+}
+
+.life-world-drawer[data-town-skin] .life-resident-live {
+  background: rgba(180, 118, 42, 0.14);
+  border-color: rgba(180, 118, 42, 0.34);
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-resident-note-row input {
+  background: var(--town-paper-input);
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .surf-mini-btn.is-danger {
+  border-color: rgba(185, 28, 28, 0.42);
+  color: #b91c1c;
+}
+
+/* ── 小镇实时状态总览卡 & 住民立体状态/熟悉度/内心OS ─────────────── */
+.life-board-town-status {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.life-board-status-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-micro);
+}
+
+.life-board-status-top strong {
+  font-size: var(--fs-caption);
+}
+
+.life-board-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.life-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--ink);
+}
+
+.life-status-pill.is-live {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.36);
+  color: #a7f3d0;
+}
+
+.life-status-pill.is-accent {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.38);
+  color: #fde68a;
+}
+
+.life-resident-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.life-resident-mood {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+}
+
+.life-resident-thought {
+  margin: 0;
+  padding: 6px 8px;
+  border-left: 2px solid rgba(56, 189, 248, 0.55);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: rgba(56, 189, 248, 0.08);
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.life-resident-bond {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.life-resident-bond-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.life-resident-memories {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.life-resident-memory-item {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  padding-left: 8px;
+  border-left: 2px solid rgba(148, 163, 184, 0.32);
+}
+
+.life-resident-details {
+  border-top: 1px dashed var(--line);
+  padding-top: 5px;
+  margin-top: 2px;
+}
+
+.life-resident-details summary {
+  cursor: pointer;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  user-select: none;
+}
+
+.life-resident-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.life-world-drawer[data-town-skin] .life-board-town-status {
+  background: var(--town-paper-2);
+  border-bottom-color: var(--town-paper-line);
+}
+
+.life-world-drawer[data-town-skin] .life-status-pill {
+  background: rgba(120, 86, 48, 0.10);
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-status-pill.is-live {
+  background: rgba(22, 163, 74, 0.12);
+  border-color: rgba(22, 163, 74, 0.34);
+  color: #166534;
+}
+
+.life-world-drawer[data-town-skin] .life-status-pill.is-accent {
+  background: rgba(180, 118, 42, 0.16);
+  border-color: rgba(180, 118, 42, 0.38);
+  color: #7c4a12;
+}
+
+.life-world-drawer[data-town-skin] .life-resident-mood {
+  background: rgba(180, 118, 42, 0.15);
+  border-color: rgba(180, 118, 42, 0.36);
+  color: #7c4a12;
+}
+
+.life-world-drawer[data-town-skin] .life-resident-thought {
+  background: rgba(180, 118, 42, 0.08);
+  border-left-color: #b88132;
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-resident-bond-head,
+.life-world-drawer[data-town-skin] .life-resident-memory-item,
+.life-world-drawer[data-town-skin] .life-resident-details summary {
+  color: var(--town-ink-muted);
+}
+
+.life-world-drawer[data-town-skin] .life-resident-details {
+  border-top-color: var(--town-paper-line);
+}
+
+/* ── 第三批（A 线）：三页签 Mod 创意工坊样式 ──────────────────────── */
+.life-mod-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.18);
+}
+
+.life-mod-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.life-mod-tab.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.life-mod-tab-count {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.life-mod-pane[hidden] {
+  display: none;
+}
+
+.life-mod-errors-box {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.10);
+  color: #fca5a5;
+  font-size: var(--fs-micro);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.life-mod-errors-box[hidden] {
+  display: none;
+}
+
+.life-mod-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 780px) {
+  .life-mod-gallery-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.life-mod-gallery-card {
+  padding: 11px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-mod-gallery-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-mod-gallery-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.life-mod-tag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.life-mod-preview-card {
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.life-mod-preview-bubble {
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: #fffdf7;
+  color: #2b211a;
+  border: 1px solid #d4b895;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  max-width: 100%;
+  text-align: center;
+}
+
+.life-mod-preview-stage {
+  width: 96px;
+  height: 76px;
+  border-radius: var(--r-sm);
+  border: 1px dashed var(--line);
+  background: radial-gradient(circle at 50% 62%, rgba(74, 222, 128, 0.24), rgba(22, 101, 52, 0.14));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.life-mod-preview-sprite {
+  max-width: 84px;
+  max-height: 68px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.life-mod-preview-badge {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.life-mod-preview-meta {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.life-mod-preview-meta strong {
+  font-size: var(--fs-caption);
+}
+
+.life-mod-preview-meta small {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+.life-mod-sprite-upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.life-mod-upload-label {
+  cursor: pointer;
+}
+
+.life-mod-preview-result {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(56, 189, 248, 0.40);
+  background: rgba(56, 189, 248, 0.10);
+  font-size: var(--fs-micro);
+  line-height: 1.48;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.life-mod-preview-result.is-error {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.10);
+  color: #fca5a5;
+}
+
+.life-mod-preview-result[hidden] {
+  display: none;
+}
+
+.life-mod-advanced {
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+  padding: 6px 9px;
+}
+
+.life-mod-advanced summary {
+  cursor: pointer;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  user-select: none;
+}
+
+.life-mod-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.life-mod-advanced-body textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--bg-app);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.life-mod-json-preview {
+  margin: 0;
+  padding: 8px;
+  max-height: 140px;
+  overflow: auto;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.35);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.life-town-stage[data-town-skin] .life-mod-tabs {
+  background: var(--town-paper-2);
+  border-bottom-color: var(--town-paper-line);
+}
+
+.life-town-stage[data-town-skin] .life-mod-tab {
+  border-color: var(--town-paper-line);
+  color: var(--town-ink-muted);
+}
+
+.life-town-stage[data-town-skin] .life-mod-tab.is-active {
+  background: linear-gradient(180deg, var(--town-brass-bright), var(--town-brass));
+  border-color: #b88132;
+  color: var(--town-brass-ink);
+}
+
+.life-town-stage[data-town-skin] .life-mod-gallery-card,
+.life-town-stage[data-town-skin] .life-mod-preview-card {
+  background: var(--town-paper-2);
+  border-color: var(--town-paper-line);
+}
+
+.life-town-stage[data-town-skin] .life-mod-errors-box {
+  color: #991b1b;
+}
+
+.life-town-stage[data-town-skin] .life-mod-json-preview {
+  background: var(--town-paper-input);
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+/* ── 第四批（C 线）：看板地标实源与只读 MCP 插座卡片 ──────────────── */
+.life-board-mcp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.life-mcp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.24);
+}
+
+.life-mcp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-mcp-card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.life-mcp-card-title strong {
+  font-size: var(--fs-caption);
+}
+
+.life-mcp-card-title small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.life-mcp-preview {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink);
+  padding: 5px 8px;
+  border-radius: var(--r-sm);
+  background: rgba(56, 189, 248, 0.08);
+  border-left: 2px solid rgba(56, 189, 248, 0.45);
+}
+
+.life-mcp-preview.is-degraded {
+  background: rgba(245, 158, 11, 0.12);
+  border-left-color: rgba(245, 158, 11, 0.65);
+}
+
+.life-mcp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.life-mcp-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.life-mcp-form input,
+.life-mcp-form select {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 7px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.life-world-drawer[data-town-skin] .life-mcp-card {
+  background: var(--town-paper-2);
+  border-color: var(--town-paper-line);
+}
+
+.life-world-drawer[data-town-skin] .life-mcp-card-title small,
+.life-world-drawer[data-town-skin] .life-mcp-form label {
+  color: var(--town-ink-muted);
+}
+
+.life-world-drawer[data-town-skin] .life-mcp-preview {
+  background: rgba(180, 118, 42, 0.08);
+  border-left-color: #b88132;
+  color: var(--town-ink);
+}
+
+.life-world-drawer[data-town-skin] .life-mcp-form input,
+.life-world-drawer[data-town-skin] .life-mcp-form select {
+  background: var(--town-paper-input);
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+

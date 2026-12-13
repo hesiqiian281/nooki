@@ -1,0 +1,193 @@
+[data-daily-dsh-candidate] :is(
+  .sidebar > .nav-label, .sidebar > .nav, #persona-sidebar, .sidebar-bottom > .nav-item:not(#daily-dsh-settings),
+  #bot-status, #qq-status, #open-pet-top, #toggle-theme, #refresh-state,
+  #open-memory, .mode-select, .chat-tools, #chat-screen-panel, .composer-tools,
+  .computer-input-mode, #resize-chat-input, .welcome .suggestions,
+  .page:not(#page-chat)
+) {
+  display: none;
+}
+
+#daily-dsh-sidebar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+#daily-dsh-history-title {
+  margin: 0;
+  font-size: inherit;
+}
+
+#daily-dsh-history {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+}
+
+#daily-dsh-history button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#daily-dsh-history button[aria-current="true"] {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+
+#daily-dsh-history button[data-status="active"] {
+  opacity: 1;
+  cursor: default;
+}
+
+:is(#daily-dsh-model-panel, #daily-dsh-session-options) {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+#daily-dsh-session-options label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+:is(#daily-dsh-model, #daily-dsh-session-model, #daily-dsh-session-effort) {
+  max-width: 100%;
+}
+
+#daily-dsh-model-panel > button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+[data-daily-dsh-candidate] .composer-footer {
+  flex-wrap: wrap;
+}
+
+:is(#daily-dsh-profile, #daily-dsh-profile-path, #daily-dsh-status, #daily-dsh-history-empty) {
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+
+#daily-dsh-settings-dialog {
+  width: min(550px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  padding: 18px 20px;
+}
+
+#daily-dsh-settings-dialog::backdrop {
+  background: var(--overlay);
+}
+
+#daily-dsh-settings-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+#daily-dsh-settings-dialog h2 {
+  margin: 4px 0 12px;
+}
+
+#daily-dsh-native-plugins {
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+
+#daily-dsh-host-plugin-status {
+  margin-top: 14px;
+}
+
+#daily-dsh-host-plugin-status h3 {
+  margin: 0 0 6px;
+  font-size: 1em;
+}
+
+#daily-dsh-host-plugin-list {
+  max-height: 12rem;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+#daily-dsh-host-plugin-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+:is(.daily-dsh-turn-process, .daily-dsh-turn-status) {
+  align-self: flex-start;
+  max-width: min(100%, 35rem);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.daily-dsh-turn-process summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.daily-dsh-process-list {
+  max-height: 150px;
+  margin: 4px 0;
+  padding-inline-start: 22px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.daily-dsh-tool-result {
+  display: block;
+  margin-block-start: 0.2em;
+  padding-inline-start: 0.75em;
+}
+
+[data-daily-dsh-candidate] #message-list .bubble {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.daily-dsh-code-block {
+  max-width: 100%;
+  margin: 0.5em 0;
+  padding: 0.5em 0.75em;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 6px;
+  overflow: auto;
+  overflow-wrap: normal;
+  white-space: pre;
+  tab-size: 4;
+}
+
+[data-daily-dsh-candidate] #message-list [data-unconfirmed] .bubble {
+  border-style: dashed;
+}
+
+/* 分层：同一页面分别服务旧版外壳与 DSH 日用通道。 */
+html:not([data-daily-dsh-candidate]) :is(#daily-dsh-sidebar, #daily-dsh-settings, #daily-dsh-quit, #daily-dsh-status, #daily-dsh-session-options, #daily-dsh-cancel, #daily-dsh-settings-dialog) { display: none; }
+html[data-daily-dsh-candidate] #computer-assist-status { display: none; }
+

@@ -1,0 +1,86 @@
+{
+  "state": {
+    "ok": true,
+    "personaId": "p_12345678",
+    "policy": {
+      "enabled": false,
+      "epoch": 0,
+      "quiet_start": 22,
+      "quiet_end": 8,
+      "cooldown": 7200,
+      "idle": 1800
+    },
+    "candidate_provider": "not_connected",
+    "note": "主动内容生成尚未接入；自测不调用模型或发送QQ"
+  },
+  "config": {
+    "ok": true,
+    "personaId": "p_12345678",
+    "policy": {
+      "enabled": true,
+      "epoch": 1,
+      "quiet_start": 22,
+      "quiet_end": 8,
+      "cooldown": 7200,
+      "idle": 1800
+    },
+    "candidate_provider": "not_connected",
+    "note": "主动内容生成尚未接入；自测不调用模型或发送QQ"
+  },
+  "activity": {
+    "ok": true,
+    "personaId": "p_12345678",
+    "policy": {
+      "enabled": true,
+      "epoch": 2,
+      "quiet_start": 22,
+      "quiet_end": 8,
+      "cooldown": 7200,
+      "idle": 1800
+    },
+    "candidate_provider": "not_connected",
+    "note": "主动内容生成尚未接入；自测不调用模型或发送QQ",
+    "status": "activity_recorded"
+  },
+  "pending": {
+    "ok": true,
+    "items": [
+      {
+        "event_id": "6b723521e72546a9b07fee82ca974763",
+        "epoch": 2,
+        "text": "合成合同样例",
+        "created": 1794459600.0,
+        "expires": 1794459900.0,
+        "status": "queued"
+      }
+    ]
+  },
+  "ack": {
+    "ok": true,
+    "eventId": "6b723521e72546a9b07fee82ca974763",
+    "status": "presented"
+  },
+  "preview": {
+    "ok": true,
+    "kind": "local_test",
+    "text": "本地资源链路预览/自测：没有调用模型、没有主动冒泡、没有发送QQ。"
+  },
+  "import": {
+    "ok": true,
+    "asset_id": "u_298ba03b77f2579dcf497c383a11488d"
+  },
+  "assets": {
+    "ok": true,
+    "items": [
+      {
+        "asset_id": "u_298ba03b77f2579dcf497c383a11488d",
+        "label": "本角色已导入图片"
+      }
+    ]
+  },
+  "asset": {
+    "asset_id": "u_298ba03b77f2579dcf497c383a11488d",
+    "mime": "image/png",
+    "base64": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAEklEQVR4nGNkaGCAACYojcwCAA54AIZp6Rr0AAAAAElFTkSuQmCC"
+  }
+}

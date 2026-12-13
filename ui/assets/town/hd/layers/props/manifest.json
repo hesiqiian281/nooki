@@ -1,0 +1,169 @@
+{
+  "library": "shared_outdoor_props",
+  "artPxPerTile": 32,
+  "count": 18,
+  "props": [
+    {
+      "id": "easel_lighthouse",
+      "category": "prop",
+      "file": "assets/town/hd/layers/props/easel_lighthouse.png",
+      "artW": 46,
+      "artH": 76,
+      "worldW": 23.0,
+      "worldH": 38.0
+    },
+    {
+      "id": "park_bench",
+      "category": "prop",
+      "file": "assets/town/hd/layers/props/park_bench.png",
+      "artW": 80,
+      "artH": 54,
+      "worldW": 40.0,
+      "worldH": 27.0
+    },
+    {
+      "id": "coastal_signpost",
+      "category": "prop",
+      "file": "assets/town/hd/layers/props/coastal_signpost.png",
+      "artW": 46,
+      "artH": 72,
+      "worldW": 23.0,
+      "worldH": 36.0
+    },
+    {
+      "id": "garden_lantern",
+      "category": "light",
+      "file": "assets/town/hd/layers/props/garden_lantern.png",
+      "artW": 23,
+      "artH": 72,
+      "worldW": 11.5,
+      "worldH": 36.0
+    },
+    {
+      "id": "fishing_basket",
+      "category": "prop",
+      "file": "assets/town/hd/layers/props/fishing_basket.png",
+      "artW": 68,
+      "artH": 45,
+      "worldW": 34.0,
+      "worldH": 22.5
+    },
+    {
+      "id": "camping_lantern_book",
+      "category": "light",
+      "file": "assets/town/hd/layers/props/camping_lantern_book.png",
+      "artW": 46,
+      "artH": 54,
+      "worldW": 23.0,
+      "worldH": 27.0
+    },
+    {
+      "id": "camp_chair",
+      "category": "prop",
+      "file": "assets/town/hd/layers/props/camp_chair.png",
+      "artW": 44,
+      "artH": 62,
+      "worldW": 22.0,
+      "worldH": 31.0
+    },
+    {
+      "id": "coastal_mailbox",
+      "category": "prop",
+      "file": "assets/town/hd/layers/props/coastal_mailbox.png",
+      "artW": 39,
+      "artH": 62,
+      "worldW": 19.5,
+      "worldH": 31.0
+    },
+    {
+      "id": "guitar_stump",
+      "category": "prop",
+      "file": "assets/town/hd/layers/props/guitar_stump.png",
+      "artW": 56,
+      "artH": 65,
+      "worldW": 28.0,
+      "worldH": 32.5
+    },
+    {
+      "id": "hydrangea_barrel",
+      "category": "plant",
+      "file": "assets/town/hd/layers/props/hydrangea_barrel.png",
+      "artW": 45,
+      "artH": 50,
+      "worldW": 22.5,
+      "worldH": 25.0
+    },
+    {
+      "id": "wildflower_pot",
+      "category": "plant",
+      "file": "assets/town/hd/layers/props/wildflower_pot.png",
+      "artW": 37,
+      "artH": 46,
+      "worldW": 18.5,
+      "worldH": 23.0
+    },
+    {
+      "id": "low_fence",
+      "category": "prop",
+      "file": "assets/town/hd/layers/props/low_fence.png",
+      "artW": 72,
+      "artH": 48,
+      "worldW": 36.0,
+      "worldH": 24.0
+    },
+    {
+      "id": "blossom_shrub",
+      "category": "plant",
+      "file": "assets/town/hd/layers/props/blossom_shrub.png",
+      "artW": 54,
+      "artH": 48,
+      "worldW": 27.0,
+      "worldH": 24.0
+    },
+    {
+      "id": "coastal_rocks_flowers",
+      "category": "plant",
+      "file": "assets/town/hd/layers/props/coastal_rocks_flowers.png",
+      "artW": 66,
+      "artH": 52,
+      "worldW": 33.0,
+      "worldH": 26.0
+    },
+    {
+      "id": "mushroom_stump",
+      "category": "plant",
+      "file": "assets/town/hd/layers/props/mushroom_stump.png",
+      "artW": 50,
+      "artH": 38,
+      "worldW": 25.0,
+      "worldH": 19.0
+    },
+    {
+      "id": "beach_shells",
+      "category": "ground_decor",
+      "file": "assets/town/hd/layers/props/beach_shells.png",
+      "artW": 56,
+      "artH": 36,
+      "worldW": 28.0,
+      "worldH": 18.0
+    },
+    {
+      "id": "stepping_stones",
+      "category": "ground_decor",
+      "file": "assets/town/hd/layers/props/stepping_stones.png",
+      "artW": 65,
+      "artH": 48,
+      "worldW": 32.5,
+      "worldH": 24.0
+    },
+    {
+      "id": "wildflower_tuft",
+      "category": "ground_decor",
+      "file": "assets/town/hd/layers/props/wildflower_tuft.png",
+      "artW": 44,
+      "artH": 37,
+      "worldW": 22.0,
+      "worldH": 18.5
+    }
+  ]
+}

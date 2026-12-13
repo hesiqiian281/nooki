@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "prepare": {
+    "name": "web_prepare_site_submit",
+    "description": "普通字段全部填写并重新观察后，请求主机准备一次精确事务。参数必须为空；去向、方法和正文由主机从真实表单核验。只返回有限准备状态，不批准、不发送、不代表业务完成。失败或不确定立即停止，不重试。",
+    "parameters": {"type": "object", "additionalProperties": false, "required": [], "properties": {}},
+    "receiptKind": "site_transaction_prepared",
+    "resultKey": "sitePreparation",
+    "contentCategory": "bounded-site-preparation-status"
+  }
+}

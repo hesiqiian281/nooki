@@ -1,0 +1,18 @@
+nonebot2[websockets]>=2.3.0
+websockets>=14
+nonebot-adapter-onebot>=2.4.0
+fastapi>=0.100.0
+uvicorn>=0.22.0
+httpx>=0.27.0
+defusedxml>=0.7.1
+python-dotenv>=1.0.0
+edge-tts>=7.0.0
+pillow>=10.0.0
+# 控制台「扫码登录」把 NapCat 给的登录链接画成二维码（纯 Python，无依赖）
+segno>=1.6.0
+# 开发用：tools/check_all.py 的静态检查（只跑机器人可以不装）
+ruff>=0.6.0
+faster-whisper
+# 「问Agent」（TeleAgent 桥接）：它的签名密钥只存在于**进程环境变量**里，
+# 只能靠 psutil 去读别的进程的环境（没有它就只剩「手填密钥」一条路）
+psutil>=5.9.0

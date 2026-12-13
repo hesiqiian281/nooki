@@ -1,0 +1,39 @@
+/* Console semantic aliases mapped cleanly to tokens.css (shared across desktop & embedded console). */
+:root {
+  color-scheme: dark;
+  --mono: var(--font-mono);
+  --bg: var(--bg-app);
+  --line-2: var(--line-strong);
+  --fg: var(--text);
+  --fg-2: var(--text-2);
+  --fg-3: var(--text-3);
+  --t-title: var(--fs-display);
+  --t-head: var(--fs-title);
+  --t-body: var(--fs-ui);
+  --t-meta: var(--fs-caption);
+  --t-micro: var(--fs-micro);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+body { font-family: var(--font-ui); background: var(--bg-app); color: var(--text); }
+.side { background: var(--bg-side); border-right-color: var(--line); }
+.card { border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
+.card:hover { transform: none; }
+.side nav button { font-size: var(--fs-ui); border-radius: var(--r-sm); }
+button, input, select, textarea { font-family: var(--font-ui); }
+.tablewrap { overflow-x: auto; }
+html.desktop-embed .side { width: 164px; padding: 10px 8px; flex: none; }
+html.desktop-embed .mainwrap { padding: 14px 18px 64px; gap: 12px; }
+html.desktop-embed .card { padding: 16px; }
+html.desktop-embed .content, html.desktop-embed main { min-width: 0; }
+html.desktop-embed button, html.desktop-embed .btn { white-space: nowrap; }
+html.desktop-embed .row, html.desktop-embed .actions { flex-wrap: wrap; gap: 8px; }
+html.desktop-embed input, html.desktop-embed select, html.desktop-embed textarea { min-width: 0; }
+@media (max-width: 820px) {
+  html.desktop-embed .side { width: 144px; padding: 8px 6px; }
+  html.desktop-embed .mainwrap { padding: 12px 12px 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

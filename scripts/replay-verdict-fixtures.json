@@ -1,0 +1,1096 @@
+{
+  "version": 1,
+  "note": "跨屏移动判据的自检样本。每行都是一条真实的 desktop.log 行（时间戳 + 正文），好样本与坏样本成对出现：--selfcheck 用 judge 同一段求值逻辑跑一遍，期望值不符就 exit 18。坏样本比好样本多，因为判据的活儿是「判失败」而不是「判通过」。两类「可读事实」（preparation_stop / post_focus）不是失败码，期望写在 expect.facts 里；post_focus 的源数据走用例的 approver 数组（真机对应 .runtime-cache/replay-approver-<runId>.log）。",
+  "run": "aa11bb22cc33",
+  "cases": [
+    {
+      "id": "happy_path",
+      "about": "真机跑通时的形状：重锚行 + display_reanchored + reason=ok + 移动后的 input_sent，三条都该过。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": true,
+        "resume": true,
+        "inputAfter": true
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=144; view=window; scale=1/1; window=100,60 1520x1040; client=100,60 1516x1008",
+        "2026-10-23T09:00:03.400Z Computer target display reanchored from=1 to=2; dpi=144->96; width=1011; height=672",
+        "2026-10-23T09:00:03.500Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"display_reanchored\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=100,60 1015x704; client=100,60 1011x672",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:06.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:07.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "no_display_evidence",
+      "about": "整轮在原来的屏上跑完：没有重锚行，也没有 dpi 变化的抓图对 —— moved 必须判失败，而不是默认通过。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": false,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:03.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "target_changed_present",
+      "about": "换屏被判成换窗：日志里出现 reason=target_changed，resume 必须失败（这正是换屏打断任务的典型死法）。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": true,
+        "resume": false,
+        "inputAfter": true
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=144; view=window; scale=1/1; window=100,60 1520x1040; client=100,60 1516x1008",
+        "2026-10-23T09:00:03.400Z Computer target display reanchored from=1 to=2; dpi=144->96; width=1011; height=672",
+        "2026-10-23T09:00:03.500Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"display_reanchored\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=100,60 1015x704; client=100,60 1011x672",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:06.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:07.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}",
+        "2026-10-23T09:00:03.600Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-check\",\"event\":\"capture_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"target_changed\",\"status\":\"unknown\",\"generation\":1,\"ok\":0}"
+      ]
+    },
+    {
+      "id": "timing_only_dip_preserved",
+      "about": "没有重锚行，只有抓图行：dpi 144->96、客户区按 DIP 折算不变 —— 也算换屏证据（第二条判据的正面样本）。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": true,
+        "resume": true,
+        "inputAfter": true
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=144; view=window; scale=1/1; window=100,60 1520x1040; client=100,60 1516x1008",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:03.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=100,60 1015x704; client=100,60 1011x672",
+        "2026-10-23T09:00:04.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "timing_dpi_changed_but_resized",
+      "about": "dpi 变了但客户区像素没变 = 窗口被缩小了，不是换屏；折算差 500 DIP 以上，moved 必须失败。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": false,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=144; view=window; scale=1/1; window=100,60 1520x1040; client=100,60 1516x1008",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:03.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=96; view=window; scale=1/1; window=100,60 1520x1040; client=100,60 1516x1008",
+        "2026-10-23T09:00:04.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "input_before_move_only",
+      "about": "输入全发生在移动之前：换屏之后一次 input_sent 都没有 —— input_after_move 必须失败。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": true,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:03.400Z Computer target display reanchored from=1 to=2; dpi=144->96; width=1011; height=672",
+        "2026-10-23T09:00:03.500Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "reanchor_unparsable",
+      "about": "重锚行缺 dpi/width（老版本日志就是这个形状）：解析不出来必须判失败，不许当成证据。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": false,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:03.400Z Computer target display reanchored from=1 to=2",
+        "2026-10-23T09:00:03.500Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "resume_reason_not_resumed",
+      "about": "有 resume_check 但 reason=window_refresh（不是 ok/display_reanchored）：resume 必须失败。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": true,
+        "resume": false,
+        "inputAfter": true
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:03.400Z Computer target display reanchored from=1 to=2; dpi=144->96; width=1011; height=672",
+        "2026-10-23T09:00:03.500Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"window_refresh\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "resume_row_missing",
+      "about": "日志里一条 resume_check 都没有（哪怕移动证据齐全）：resume 必须失败。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": true,
+        "resume": false,
+        "inputAfter": true
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:03.400Z Computer target display reanchored from=1 to=2; dpi=144->96; width=1011; height=672",
+        "2026-10-23T09:00:04.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "type_text_wrong_status",
+      "about": "移动后确实调了 computer_type_text，但 status 不是 input_sent：不许算「任务继续」。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": true,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:03.400Z Computer target display reanchored from=1 to=2; dpi=144->96; width=1011; height=672",
+        "2026-10-23T09:00:03.500Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_pending\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "foreign_run_target_changed",
+      "about": "另一轮 run 的 target_changed 落在同一时间窗里：不许跨 run 投票，这一轮仍是干净的。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": true,
+        "resume": true,
+        "inputAfter": true
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=144; view=window; scale=1/1; window=100,60 1520x1040; client=100,60 1516x1008",
+        "2026-10-23T09:00:03.400Z Computer target display reanchored from=1 to=2; dpi=144->96; width=1011; height=672",
+        "2026-10-23T09:00:03.500Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"display_reanchored\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=100,60 1015x704; client=100,60 1011x672",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:06.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:07.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}",
+        "2026-10-23T09:00:05.500Z Computer diagnostic {\"v\":1,\"run\":\"ff99ee88dd77\",\"request\":\"req-other\",\"event\":\"capture_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"target_changed\",\"status\":\"unknown\",\"generation\":1,\"ok\":0}"
+      ]
+    },
+    {
+      "id": "empty_log",
+      "about": "日志是空的：三条全失败（fail-closed 的底线，一次也不许绿）。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": false,
+        "resume": false,
+        "inputAfter": false
+      },
+      "lines": []
+    },
+    {
+      "id": "bounds_cross_display_pair",
+      "about": "没有重锚行、DIP 折算差 339 也照样成立：窗口矩形中心点先落在屏1、后落在屏2，第三条证据（显示器边界）必须把 moved 判成立，input_sent 严格晚于后一行。",
+      "run": "aa11bb22cc33",
+      "displays": [
+        {
+          "deviceName": "\\\\.\\DISPLAY1",
+          "primary": true,
+          "bounds": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1600
+          },
+          "workingArea": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1560
+          },
+          "dpi": 144,
+          "dpiReadable": true
+        },
+        {
+          "deviceName": "\\\\.\\DISPLAY2",
+          "primary": false,
+          "bounds": {
+            "x": 2560,
+            "y": 133,
+            "width": 1920,
+            "height": 1080
+          },
+          "workingArea": {
+            "x": 2560,
+            "y": 133,
+            "width": 1920,
+            "height": 1040
+          },
+          "dpi": 96,
+          "dpiReadable": true
+        }
+      ],
+      "expect": {
+        "moved": true,
+        "resume": true,
+        "inputAfter": true
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=144; view=window; scale=1/1; window=746,274 1492x976; client=757,274 1470x965",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=3022,347 657x452; client=3030,347 641x444",
+        "2026-10-23T09:00:06.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:07.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "bounds_same_display_only",
+      "about": "两行抓图的窗口中心点都在屏1（dpi 也没变）：显示器边界不许把「换屏」判成立。",
+      "run": "aa11bb22cc33",
+      "displays": [
+        {
+          "deviceName": "\\\\.\\DISPLAY1",
+          "primary": true,
+          "bounds": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1600
+          },
+          "workingArea": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1560
+          },
+          "dpi": 144,
+          "dpiReadable": true
+        },
+        {
+          "deviceName": "\\\\.\\DISPLAY2",
+          "primary": false,
+          "bounds": {
+            "x": 2560,
+            "y": 133,
+            "width": 1920,
+            "height": 1080
+          },
+          "workingArea": {
+            "x": 2560,
+            "y": 133,
+            "width": 1920,
+            "height": 1040
+          },
+          "dpi": 96,
+          "dpiReadable": true
+        }
+      ],
+      "expect": {
+        "moved": false,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=100,60 1520x1040; client=100,60 1516x1008",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:03.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=200,80 1520x1040; client=200,80 1516x1008",
+        "2026-10-23T09:00:04.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "bounds_displays_missing",
+      "about": "没留下显示器清单（老 artifact 就长这样）：跨屏行再明显，第三条证据也不许成立 —— fail-closed，绝不默认通过。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": false,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=144; view=window; scale=1/1; window=746,274 1492x976; client=757,274 1470x965",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=3022,347 657x452; client=3030,347 641x444",
+        "2026-10-23T09:00:06.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:07.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "bounds_overlapping_displays_ambiguous",
+      "about": "两块屏的 bounds 几何重叠（镜像/拼接屏），第一行窗口中心点落在重叠区 —— 判不出在哪块屏，不许当换屏证据；第二行才是屏2。",
+      "run": "aa11bb22cc33",
+      "displays": [
+        {
+          "deviceName": "\\\\.\\DISPLAY1",
+          "primary": true,
+          "bounds": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1600
+          },
+          "workingArea": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1600
+          },
+          "dpi": 144,
+          "dpiReadable": true
+        },
+        {
+          "deviceName": "\\\\.\\DISPLAY2",
+          "primary": false,
+          "bounds": {
+            "x": 2000,
+            "y": 400,
+            "width": 1000,
+            "height": 800
+          },
+          "workingArea": {
+            "x": 2000,
+            "y": 400,
+            "width": 1000,
+            "height": 800
+          },
+          "dpi": 144,
+          "dpiReadable": true
+        }
+      ],
+      "expect": {
+        "moved": false,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=1024x768; total=812ms; dpi=144; view=window; scale=1/1; window=2100,600 400x400; client=2110,600 380x390",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=1024x768; total=812ms; dpi=144; view=window; scale=1/1; window=2500,600 400x400; client=2510,600 380x390",
+        "2026-10-23T09:00:06.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:07.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "bounds_partial_list_invalid",
+      "about": "三块屏里中间那块 bounds.width=0：整份清单作废，不许静默降级成两块去判「屏1 → 屏3 换屏」。",
+      "run": "aa11bb22cc33",
+      "displays": [
+        {
+          "deviceName": "\\\\.\\DISPLAY1",
+          "primary": true,
+          "bounds": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          },
+          "workingArea": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          },
+          "dpi": 96,
+          "dpiReadable": true
+        },
+        {
+          "deviceName": "\\\\.\\DISPLAY2",
+          "primary": false,
+          "bounds": {
+            "x": 1920,
+            "y": 0,
+            "width": 0,
+            "height": 1080
+          },
+          "workingArea": {
+            "x": 1920,
+            "y": 0,
+            "width": 0,
+            "height": 1080
+          },
+          "dpi": 96,
+          "dpiReadable": true
+        },
+        {
+          "deviceName": "\\\\.\\DISPLAY3",
+          "primary": false,
+          "bounds": {
+            "x": 3840,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          },
+          "workingArea": {
+            "x": 3840,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          },
+          "dpi": 96,
+          "dpiReadable": true
+        }
+      ],
+      "expect": {
+        "moved": false,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=1024x768; total=812ms; dpi=96; view=window; scale=1/1; window=300,300 400x400; client=310,300 380x390",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=1024x768; total=812ms; dpi=96; view=window; scale=1/1; window=3800,300 400x400; client=3810,300 380x390",
+        "2026-10-23T09:00:06.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:07.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "bounds_bounds_invalid",
+      "about": "清单在但屏2 的 bounds.width=0（几何坏了）：整份清单不可用，第三条证据作废，moved 必须判失败而不是猜。",
+      "run": "aa11bb22cc33",
+      "displays": [
+        {
+          "deviceName": "\\\\.\\DISPLAY1",
+          "primary": true,
+          "bounds": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1600
+          },
+          "workingArea": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1560
+          },
+          "dpi": 144,
+          "dpiReadable": true
+        },
+        {
+          "deviceName": "\\\\.\\DISPLAY2",
+          "primary": false,
+          "bounds": {
+            "x": 2560,
+            "y": 133,
+            "width": 0,
+            "height": 1080
+          },
+          "workingArea": {
+            "x": 2560,
+            "y": 133,
+            "width": 1920,
+            "height": 1040
+          },
+          "dpi": 96,
+          "dpiReadable": true
+        }
+      ],
+      "expect": {
+        "moved": false,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.200Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=144; view=window; scale=1/1; window=746,274 1492x976; client=757,274 1470x965",
+        "2026-10-23T09:00:02.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=3022,347 657x452; client=3030,347 641x444",
+        "2026-10-23T09:00:06.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:07.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "bounds_beats_timing_for_move_ts",
+      "about": "优先级 reanchor > bounds > timing：DIP 折算那一对在 02.000 就成立，但 bounds 命中的是 04.000，move.ts 必须取 bounds 的 04.000 —— 于是 03.000 的 input_sent 不许算「移动之后」。",
+      "run": "aa11bb22cc33",
+      "displays": [
+        {
+          "deviceName": "\\\\.\\DISPLAY1",
+          "primary": true,
+          "bounds": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1600
+          },
+          "workingArea": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1560
+          },
+          "dpi": 144,
+          "dpiReadable": true
+        },
+        {
+          "deviceName": "\\\\.\\DISPLAY2",
+          "primary": false,
+          "bounds": {
+            "x": 2560,
+            "y": 133,
+            "width": 1920,
+            "height": 1080
+          },
+          "workingArea": {
+            "x": 2560,
+            "y": 133,
+            "width": 1920,
+            "height": 1040
+          },
+          "dpi": 96,
+          "dpiReadable": true
+        }
+      ],
+      "expect": {
+        "moved": true,
+        "resume": true,
+        "inputAfter": false
+      },
+      "lines": [
+        "2026-10-23T09:00:00.100Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-start\",\"event\":\"task_start\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":1,\"ok\":1}",
+        "2026-10-23T09:00:01.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=3032x2016; total=812ms; dpi=144; view=window; scale=1/1; window=100,60 1520x1040; client=100,60 1516x1008",
+        "2026-10-23T09:00:02.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=100,60 1015x704; client=100,60 1011x672",
+        "2026-10-23T09:00:03.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-type\",\"event\":\"tool_result\",\"tool\":\"computer_type_text\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"input_sent\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:03.500Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-resume\",\"event\":\"resume_check\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"ok\",\"status\":\"unknown\",\"generation\":2,\"ok\":1}",
+        "2026-10-23T09:00:04.000Z Computer capture timing sources=120ms; inspect=3ms; windowThumb=640ms; fallback=0ms; afterInspect=2ms; image=2022x1344; total=812ms; dpi=96; view=window; scale=1/1; window=3022,347 657x452; client=3030,347 641x444",
+        "2026-10-23T09:00:05.000Z Computer diagnostic {\"v\":1,\"run\":\"aa11bb22cc33\",\"request\":\"req-end\",\"event\":\"task_result\",\"tool\":\"none\",\"mode\":\"operate\",\"reason\":\"completed\",\"status\":\"done\",\"generation\":2,\"ok\":1,\"cancelled\":0,\"steps\":4}"
+      ]
+    },
+    {
+      "id": "preparation_stop_single",
+      "about": "真机样例（WhaleBuddy-Isolated-Test-Profile-Baseline\\鲸鱼娘工作台\\desktop.log:1979）：run/request/tool 全是 none，按 run id 筛会一条都不剩，只能按时间窗认领 —— 记成一句可读事实，不许判红。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": false,
+        "resume": false,
+        "inputAfter": false,
+        "facts": {
+          "preparationStop": {
+            "lines": 1,
+            "detail": "preparation_stop lines=1 reason=scope_changed stage=resolving code=cancelled mayHaveChangedWindow=0"
+          }
+        }
+      },
+      "lines": [
+        "2026-10-24T10:32:22.468Z Computer diagnostic {\"v\":1,\"run\":\"none\",\"request\":\"none\",\"event\":\"preparation_stop\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"scope_changed\",\"status\":\"cancelled\",\"code\":\"cancelled\",\"mayHaveChangedWindow\":0,\"stage\":\"resolving\"}"
+      ]
+    },
+    {
+      "id": "preparation_stop_multiple",
+      "about": "一次 run 里出现两条 preparation_stop：全部列出并计数，用 | 分隔 —— 只报最后一条会把前一次的范围变更吃掉。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": false,
+        "resume": false,
+        "inputAfter": false,
+        "facts": {
+          "preparationStop": {
+            "lines": 2,
+            "detail": "preparation_stop lines=2 reason=scope_changed stage=resolving code=cancelled mayHaveChangedWindow=0 | reason=expired stage=activating code=time_limit mayHaveChangedWindow=1"
+          }
+        }
+      },
+      "lines": [
+        "2026-10-24T10:32:22.468Z Computer diagnostic {\"v\":1,\"run\":\"none\",\"request\":\"none\",\"event\":\"preparation_stop\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"scope_changed\",\"status\":\"cancelled\",\"code\":\"cancelled\",\"mayHaveChangedWindow\":0,\"stage\":\"resolving\"}",
+        "2026-10-24T10:33:41.902Z Computer diagnostic {\"v\":1,\"run\":\"none\",\"request\":\"none\",\"event\":\"preparation_stop\",\"tool\":\"none\",\"mode\":\"none\",\"reason\":\"expired\",\"status\":\"time_limit\",\"code\":\"time_limit\",\"mayHaveChangedWindow\":1,\"stage\":\"activating\"}"
+      ]
+    },
+    {
+      "id": "post_focus_lost",
+      "about": "c5cf451 之后的真机形状：restored/tries 都在。set 是 SetForegroundWindow 的返回值，不是结论；restored:false 才是真丢。丢一行也只记 warning，不改退出码。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": false,
+        "resume": false,
+        "inputAfter": false,
+        "facts": {
+          "postFocus": {
+            "lines": 2,
+            "setFalse": 1,
+            "lost": 1,
+            "triesMax": 3,
+            "restored": "true:1/false:1",
+            "detail": "post_focus lines=2 set_false=1 lost=1 tries_max=3 restored=true:1/false:1"
+          }
+        }
+      },
+      "lines": [],
+      "approver": [
+        "{\"action\":\"post_focus\",\"ts\":\"2026-10-25T09:02:08.800Z\",\"foregroundTitle\":\"鲸鱼娘工作台\",\"targetPid\":5732,\"set\":false,\"restored\":false,\"tries\":3,\"tag\":\"after-configure\",\"foregroundPid\":36552}",
+        "{\"action\":\"post_focus\",\"ts\":\"2026-10-25T09:02:14.100Z\",\"foregroundTitle\":\"鲸鱼娘工作台\",\"targetPid\":5732,\"set\":true,\"restored\":true,\"tries\":1,\"tag\":\"after-step-confirm\",\"foregroundPid\":5732}"
+      ]
+    },
+    {
+      "id": "post_focus_historical_no_restored",
+      "about": "c5cf451 之前的历史日志：没有 restored/tries。三行真机数据 —— 两行 set:false 且 pid 不同（真丢），一行 pid 相同（目标本来就在前台，不算丢）；结论必须是 restored=unavailable、tries_max=unavailable，不许伪造成 true/false。",
+      "run": "aa11bb22cc33",
+      "expect": {
+        "moved": false,
+        "resume": false,
+        "inputAfter": false,
+        "facts": {
+          "postFocus": {
+            "lines": 3,
+            "setFalse": 2,
+            "lost": 2,
+            "triesMax": null,
+            "restored": "unavailable",
+            "detail": "post_focus lines=3 set_false=2 lost=2 tries_max=unavailable restored=unavailable"
+          }
+        }
+      },
+      "lines": [],
+      "approver": [
+        "{\"action\":\"post_focus\",\"ts\":\"2026-10-24T09:02:08.800Z\",\"foregroundTitle\":\"02354信号与系统(考前串讲).doc [兼容模式] - Word\",\"targetPid\":5732,\"set\":false,\"tag\":\"after-configure\",\"foregroundPid\":36552}",
+        "{\"action\":\"post_focus\",\"ts\":\"2026-10-24T09:02:13.705Z\",\"foregroundTitle\":\"02354信号与系统(考前串讲).doc [兼容模式] - Word\",\"targetPid\":5732,\"set\":false,\"tag\":\"after-configure\",\"foregroundPid\":36552}",
+        "{\"action\":\"post_focus\",\"ts\":\"2026-10-23T15:01:13.570Z\",\"foregroundTitle\":\"微信\",\"targetPid\":11484,\"set\":true,\"tag\":\"after-configure\",\"foregroundPid\":11484}"
+      ]
+    }
+  ],
+  "preflight": [
+    {
+      "id": "two_different_scale",
+      "about": "本机能跑的形状：两块屏，dpi 144 与 96 → 缩放比 1.5 与 1 不同，前置检查该放行（不报 19）。",
+      "input": {
+        "action": "display_preflight",
+        "ok": true,
+        "enumerated": true,
+        "displayCount": 2,
+        "primary": "\\\\.\\DISPLAY1",
+        "dpiSource": "GetDpiForMonitor",
+        "displays": [
+          {
+            "index": 1,
+            "deviceName": "\\\\.\\DISPLAY1",
+            "primary": true,
+            "bounds": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1440
+            },
+            "workingArea": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1400
+            },
+            "dpi": 144,
+            "dpiReadable": true,
+            "scale": 1.5
+          },
+          {
+            "index": 2,
+            "deviceName": "\\\\.\\DISPLAY2",
+            "primary": false,
+            "bounds": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "workingArea": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1040
+            },
+            "dpi": 96,
+            "dpiReadable": true,
+            "scale": 1
+          }
+        ],
+        "reason": "ok",
+        "error": "",
+        "dpiMode": "pmv2"
+      },
+      "expect": {
+        "ok": true,
+        "reason": "ok"
+      }
+    },
+    {
+      "id": "same_scale_ratio",
+      "about": "施工方自报的风险①：两块屏都是 144 dpi（缩放比相同）。换屏既不改 dpi 也不打 reanchor，跨屏的两条证据都不会出现 —— 该判「跑不了」，而不是让它跑完再记成失败。",
+      "input": {
+        "action": "display_preflight",
+        "ok": true,
+        "enumerated": true,
+        "displayCount": 2,
+        "primary": "\\\\.\\DISPLAY1",
+        "dpiSource": "GetDpiForMonitor",
+        "displays": [
+          {
+            "index": 1,
+            "deviceName": "\\\\.\\DISPLAY1",
+            "primary": true,
+            "bounds": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1440
+            },
+            "workingArea": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1400
+            },
+            "dpi": 144,
+            "dpiReadable": true,
+            "scale": 1.5
+          },
+          {
+            "index": 2,
+            "deviceName": "\\\\.\\DISPLAY2",
+            "primary": false,
+            "bounds": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "workingArea": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1040
+            },
+            "dpi": 144,
+            "dpiReadable": true,
+            "scale": 1.5
+          }
+        ],
+        "reason": "ok",
+        "error": "",
+        "dpiMode": "pmv2"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "same_scale_ratio"
+      }
+    },
+    {
+      "id": "single_display",
+      "about": "只有一块屏（笔记本没接外接屏）：没有第二块屏可去，该判跑不了。",
+      "input": {
+        "action": "display_preflight",
+        "ok": true,
+        "enumerated": true,
+        "displayCount": 1,
+        "primary": "\\\\.\\DISPLAY1",
+        "dpiSource": "GetDpiForMonitor",
+        "displays": [
+          {
+            "index": 1,
+            "deviceName": "\\\\.\\DISPLAY1",
+            "primary": true,
+            "bounds": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1440
+            },
+            "workingArea": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1400
+            },
+            "dpi": 144,
+            "dpiReadable": true,
+            "scale": 1.5
+          }
+        ],
+        "reason": "ok",
+        "error": "",
+        "dpiMode": "pmv2"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "single_display"
+      }
+    },
+    {
+      "id": "second_display_dpi_unreadable",
+      "about": "第二块屏 dpi=0 / dpiReadable=false：读不出缩放比就没法证明两块屏不同，fail-closed。",
+      "input": {
+        "action": "display_preflight",
+        "ok": true,
+        "enumerated": true,
+        "displayCount": 2,
+        "primary": "\\\\.\\DISPLAY1",
+        "dpiSource": "GetDpiForMonitor",
+        "displays": [
+          {
+            "index": 1,
+            "deviceName": "\\\\.\\DISPLAY1",
+            "primary": true,
+            "bounds": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1440
+            },
+            "workingArea": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1400
+            },
+            "dpi": 144,
+            "dpiReadable": true,
+            "scale": 1.5
+          },
+          {
+            "index": 2,
+            "deviceName": "\\\\.\\DISPLAY2",
+            "primary": false,
+            "bounds": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "workingArea": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1040
+            },
+            "dpi": 0,
+            "dpiReadable": false,
+            "scale": null
+          }
+        ],
+        "reason": "ok",
+        "error": "",
+        "dpiMode": "pmv2"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "second_display_dpi_unreadable"
+      }
+    },
+    {
+      "id": "dpi_flagged_unreadable",
+      "about": "自相矛盾的样本：dpi 字段里留着 144，但脚本自己标了 dpiReadable=false —— 标了读不出就是读不出，残留的数不许当成证据。",
+      "input": {
+        "action": "display_preflight",
+        "ok": true,
+        "enumerated": true,
+        "displayCount": 2,
+        "primary": "\\\\.\\DISPLAY1",
+        "dpiSource": "GetDpiForMonitor",
+        "displays": [
+          {
+            "index": 1,
+            "deviceName": "\\\\.\\DISPLAY1",
+            "primary": true,
+            "bounds": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1440
+            },
+            "workingArea": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1400
+            },
+            "dpi": 144,
+            "dpiReadable": true,
+            "scale": 1.5
+          },
+          {
+            "index": 2,
+            "deviceName": "\\\\.\\DISPLAY2",
+            "primary": false,
+            "bounds": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "workingArea": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1040
+            },
+            "dpi": 144,
+            "dpiReadable": false,
+            "scale": 1.5
+          }
+        ],
+        "reason": "ok",
+        "error": "",
+        "dpiMode": "pmv2"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "second_display_dpi_unreadable"
+      }
+    },
+    {
+      "id": "no_data",
+      "about": "前置检查没有任何可用输出（脚本没起来、注入文件不存在、JSON 坏了）：fail-closed，绝不当成能跑。",
+      "input": null,
+      "expect": {
+        "ok": false,
+        "reason": "unreadable"
+      }
+    },
+    {
+      "id": "dpi_mode_missing",
+      "about": "旧版脚本不报 dpiMode：没人能证明那个 dpi 是按显示器读出来的，一律拒掉（fail-closed）。",
+      "input": {
+        "action": "display_preflight",
+        "ok": true,
+        "enumerated": true,
+        "displayCount": 2,
+        "primary": "\\\\.\\DISPLAY1",
+        "dpiSource": "GetDpiForMonitor",
+        "displays": [
+          {
+            "index": 1,
+            "deviceName": "\\\\.\\DISPLAY1",
+            "primary": true,
+            "bounds": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1440
+            },
+            "workingArea": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1400
+            },
+            "dpi": 144,
+            "dpiReadable": true,
+            "scale": 1.5
+          },
+          {
+            "index": 2,
+            "deviceName": "\\\\.\\DISPLAY2",
+            "primary": false,
+            "bounds": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "workingArea": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1040
+            },
+            "dpi": 96,
+            "dpiReadable": true,
+            "scale": 1
+          }
+        ],
+        "reason": "ok",
+        "error": ""
+      },
+      "expect": {
+        "ok": false,
+        "reason": "dpi_mode_unattributed"
+      }
+    },
+    {
+      "id": "dpi_mode_system_reads_one_value",
+      "about": "2026-10-24 那次假阳性的原样：dpiMode=system 时一块100%一块150% 的屏都读成 dpi 144，不能当证据。",
+      "input": {
+        "action": "display_preflight",
+        "ok": true,
+        "enumerated": true,
+        "displayCount": 2,
+        "primary": "\\\\.\\DISPLAY1",
+        "dpiSource": "GetDpiForMonitor",
+        "displays": [
+          {
+            "index": 1,
+            "deviceName": "\\\\.\\DISPLAY1",
+            "primary": true,
+            "bounds": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1440
+            },
+            "workingArea": {
+              "x": 0,
+              "y": 0,
+              "width": 2560,
+              "height": 1400
+            },
+            "dpi": 144,
+            "dpiReadable": true,
+            "scale": 1.5
+          },
+          {
+            "index": 2,
+            "deviceName": "\\\\.\\DISPLAY2",
+            "primary": false,
+            "bounds": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "workingArea": {
+              "x": 2560,
+              "y": 0,
+              "width": 1920,
+              "height": 1040
+            },
+            "dpi": 144,
+            "dpiReadable": true,
+            "scale": 1.5
+          }
+        ],
+        "reason": "ok",
+        "error": "",
+        "dpiMode": "system"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "dpi_mode_unattributed"
+      }
+    }
+  ]
+}

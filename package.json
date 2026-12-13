@@ -1,0 +1,175 @@
+{
+  "name": "nooki",
+  "version": "0.2.1",
+  "private": false,
+  "license": "MIT",
+  "description": "栖隅 · Nooki 桌面陪伴与微缩小镇",
+  "main": "desktop/source-launch.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "nookiUpdater": {
+    "repo": "hesiqiian281/nooki",
+    "channel": "stable"
+  },
+  "scripts": {
+    "build:pet": "node scripts/build-pet.cjs",
+    "start": "npm run build:pet && electron .",
+    "dev": "npm run build:pet && electron . --dev",
+    "test": "node --test desktop/*.test.js",
+    "lint": "eslint scripts desktop ui --max-warnings 0",
+    "lint:py": "engine/.venv/Scripts/python.exe -m ruff check --select F engine/",
+    "check:all": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-all.ps1",
+    "pack:dir": "npm run build:pet && electron-builder --dir --config.directories.output=release-directory-preview --publish never",
+    "dist:win": "npm run build:pet && electron-builder --win nsis --x64 --config.directories.output=release-installer-preview --publish never",
+    "release:manifest": "node scripts/generate-update-manifest.cjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "electron": "^44.4.3",
+    "electron-builder": "^26.0.12",
+    "eslint": "^10.13.0",
+    "vite": "^7.3.6"
+  },
+  "build": {
+    "appId": "cn.whalebuddy.desktop",
+    "productName": "栖隅 · Nooki",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "desktop/**/*",
+      "ui/**/*",
+      "package.json",
+      "!desktop/**/*.test.js",
+      "!desktop/windows-input-fixture.js",
+      "!desktop/vendor/**",
+      "!desktop/live2d-entry.ts",
+      "!desktop/vite.config.mjs",
+      "!ui/assets/town/hd/raw_layers/**",
+      "!ui/assets/town/hd/layers/_verify/**"
+    ],
+    "extraResources": [
+      {
+        "from": "engine",
+        "to": "engine",
+        "filter": [
+          "**/*",
+          "!**/.env*",
+          "!**/data/**",
+          "!**/logs/**",
+          "!**/.venv/**",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/*.pyo",
+          "!**/*.log",
+          "!**/backups/**",
+          "!stickers/user/**",
+          "!napcat/**",
+          "!models/**",
+          "!**/test_*.py"
+        ]
+      },
+      {
+        "from": "runtime",
+        "to": "runtime",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/*.pyo"
+        ]
+      },
+      {
+        "from": "desktop/windows-uia.ps1",
+        "to": "desktop/windows-uia.ps1"
+      },
+      {
+        "from": "desktop/windows-input.ps1",
+        "to": "desktop/windows-input.ps1"
+      },
+      {
+        "from": "desktop/windows-app-identity.ps1",
+        "to": "desktop/windows-app-identity.ps1"
+      },
+      {
+        "from": "desktop/windows-app-host.ps1",
+        "to": "desktop/windows-app-host.ps1"
+      },
+      {
+        "from": "desktop/windows-installed-apps.ps1",
+        "to": "desktop/windows-installed-apps.ps1"
+      },
+      {
+        "from": "desktop/windows-overlay-watch.ps1",
+        "to": "desktop/windows-overlay-watch.ps1"
+      },
+      {
+        "from": "desktop/windows-window-lease.ps1",
+        "to": "desktop/windows-window-lease.ps1"
+      },
+      {
+        "from": "desktop/windows-window-list.ps1",
+        "to": "desktop/windows-window-list.ps1"
+      },
+      {
+        "from": "desktop/windows-resource-host.ps1",
+        "to": "desktop/windows-resource-host.ps1"
+      },
+      {
+        "from": "desktop/windows-document-read.ps1",
+        "to": "desktop/windows-document-read.ps1"
+      },
+      {
+        "from": "desktop/windows-submit-body-read.ps1",
+        "to": "desktop/windows-submit-body-read.ps1"
+      },
+      {
+        "from": "desktop/windows-text-destination.ps1",
+        "to": "desktop/windows-text-destination.ps1"
+      },
+      {
+        "from": "desktop/windows-owned-text-write.ps1",
+        "to": "desktop/windows-owned-text-write.ps1"
+      },
+      {
+        "from": "desktop/windows-owned-text-write.cs",
+        "to": "desktop/windows-owned-text-write.cs"
+      },
+      {
+        "from": "desktop/windows-draft-read.ps1",
+        "to": "desktop/windows-draft-read.ps1"
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.md",
+        "to": "THIRD-PARTY-NOTICES.md"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE"
+      }
+    ],
+    "win": {
+      "icon": "ui/assets/whalebuddy.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "homepage": "https://github.com/hesiqiian281/nooki",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hesiqiian281/nooki.git"
+  }
+}

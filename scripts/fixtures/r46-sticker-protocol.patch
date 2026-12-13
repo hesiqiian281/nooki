@@ -1,0 +1,370 @@
+--- a/engine/core/prompt.py
++++ b/engine/core/prompt.py
+@@ -28,6 +28,25 @@
+ _QQ_FORMAT_GUIDE += "代码用带语言名的独立围栏标出，主机发送 QQ 时移除围栏并保留代码原文；不执行代码。\n"
+ _CAPABILITY = (
+     "\n\n【多模态能力】\n"
++    "除了文字，本轮也可能提供表情候选与语音能力：\n"
++    "- 表情包只按本轮通道协议选择候选ID；外层sticker使用asset_id或null。没有候选时只回文字。\n"
++    "  不使用旧方括号表情分类标记，不编造图片或声称已经发出；代码中的字面标记仍是代码。\n"
++    "- 发语音：写 [语音: 要念出来的话]，只放短句（一句到两句），别把整段回复塞进去。\n"
++    "- 想发就发，不想发就不用写。气氛到了（接梗、吐槽、卖萌、道谢、安慰）就主动来一张表情包。\n"
++    "- 回复不会带 QQ 的引用卡片；需要指向某个人时，直接在正文里写出自然的主语或称呼（例如「这话是他说的，我就不替他评价了」），不要依赖引用来让人看懂。\n"
++    + _QQ_FORMAT_GUIDE
++    + "- 本轮附图与引用图按对应关系理解，不把引用图混成当前发来的图。"
++)
++
++_STICKER_CAPABILITY = (
++    "\n\n【轻量表情】气氛合适时可按本轮通道协议选择一张候选图片，外层sticker使用asset_id或null；没有合适候选就用文字。"
++    "不要为了凑动作硬发，也不要生成语音、提醒等工具标记。"
++)
++
++# Older care/group-proactive consumers still dispatch tag actions themselves.
++# Keep their existing protocol; only the structured chat handler opts in below.
++_LEGACY_CAPABILITY = (
++    "\n\n【多模态能力】\n"
+     "除了文字，你还可以主动发表情包和语音，用方括号标记，标记本身不会展示给用户：\n"
+     "- 发表情包：写一段 [表情: 标签]。标签只能从下面这个列表里选，不要自己编：\n"
+     "  {tags}\n"
+@@ -38,8 +57,7 @@
+     + _QQ_FORMAT_GUIDE
+     + "- 本轮附图与引用图按对应关系理解，不把引用图混成当前发来的图。"
+ )
+-
+-_STICKER_CAPABILITY = (
++_LEGACY_STICKER_CAPABILITY = (
+     "\n\n【轻量表情】气氛合适时可以发一张表情包，写 [表情: 标签]，标签只能从这些里选：{tags}；"
+     "不要为了凑动作硬发，也不要生成语音、提醒等工具标记。"
+ )
+@@ -177,6 +195,10 @@
+     "\n\n【角色口吻】称呼、喜好和口癖是可选素材，贴合时再用；工作内容仍以准确清楚为先。"
+ )
+ _MARKER_PROTOCOL = (
++    "\n\n【功能标记】需要调用已开放能力时，保留对应方括号标记（如 [记住: …]、"
++    "[提醒: …]）；标记由系统处理，不会作为普通正文展示。"
++)
++_LEGACY_MARKER_PROTOCOL = (
+     "\n\n【功能标记】需要调用已开放能力时，保留对应方括号标记（如 [表情: …]、[记住: …]、"
+     "[提醒: …]）；标记由系统处理，不会作为普通正文展示。"
+ )
+@@ -228,10 +250,10 @@
+     personas.clear_current()
+ 
+ 
+-def _mode_prompt_parts(mode: str, tag_text: str) -> tuple[str, str, set[str] | None]:
++def _mode_prompt_parts(mode: str, tag_text: str, *, structured_stickers=False) -> tuple[str, str, set[str] | None]:
+     """返回当前模式真正使用的能力说明、模式说明和功能白名单。"""
+     if mode == "companion":
+-        capability = (_STICKER_CAPABILITY.replace("{tags}", tag_text)
++        capability = ((_STICKER_CAPABILITY if structured_stickers else _LEGACY_STICKER_CAPABILITY).replace("{tags}", tag_text)
+                       .replace("\n\n", "\n"))
+         intro = (
+             "\n\n【陪伴模式】以自然、简短、像熟人聊天的方式回应。"
+@@ -242,7 +264,7 @@
+         )
+         allowed_names = {"chat", "relation", "promise"}
+     elif mode == "hybrid":
+-        capability = _CAPABILITY.replace("{tags}", tag_text)
++        capability = (_CAPABILITY if structured_stickers else _LEGACY_CAPABILITY).replace("{tags}", tag_text)
+         intro = (
+             "\n\n【工作+陪伴混合模式】工作话题、项目、图片、表情包和工具能力都可以正常处理，"
+             "同时保留当前角色的自然互动，工作能力是否启用不决定这轮的回应目的；"
+@@ -250,7 +272,7 @@
+         )
+         allowed_names = None
+     else:
+-        capability = _CAPABILITY.replace("{tags}", tag_text)
++        capability = (_CAPABILITY if structured_stickers else _LEGACY_CAPABILITY).replace("{tags}", tag_text)
+         intro = (
+             "\n\n【工作模式】优先围绕项目、代码、报错、文件、部署和当前任务推进。"
+             "遇到无关闲聊可以简短回应，但不要主动把对话拉成长篇闲聊。"
+@@ -265,10 +287,11 @@
+ def _base_parts(memory: str = "", context: str = "", scope: str = "",
+                 trigger_text: str = "", mode: str = "work",
+                 is_group: bool = False, desktop: bool = False,
+-                persona_snapshot: dict | None = None, persona_text: str | None = None) -> list[dict]:
++                persona_snapshot: dict | None = None, persona_text: str | None = None,
++                structured_stickers: bool = False) -> list[dict]:
+     """实际发送和来源预览共用同一有序组装，不读取或写入会话历史。"""
+-    tag_text = "、".join(memes.tags()) or "happy、sad、angry"
+-    capability, mode_intro, allowed_names = _mode_prompt_parts(mode, tag_text)
++    tag_text = "" if structured_stickers or desktop else "、".join(memes.tags()) or "happy、sad、angry"
++    capability, mode_intro, allowed_names = _mode_prompt_parts(mode, tag_text,structured_stickers=structured_stickers)
+     if desktop:
+         capability = ""
+         mode_intro = {
+@@ -314,7 +337,7 @@
+         if mode != "companion" and not desktop:
+             parts.append({"name": "⑨ 人设输出标记协议",
+                           "src": "persona:marker_protocol",
+-                          "text": _MARKER_PROTOCOL})
++                          "text": _MARKER_PROTOCOL if structured_stickers else _LEGACY_MARKER_PROTOCOL})
+         parts.append({"name": "⑩ 角色口吻节制", "src": "persona:rhythm",
+                       "text": _PERSONA_RHYTHM})
+     if context:
+@@ -345,14 +368,14 @@
+ def source_of(scope: str = "", trigger_text: str = "", *,
+               mode: str = "work", is_group: bool = False, desktop: bool = False,
+               memory: str = "", context: str = "", persona_snapshot: dict | None = None,
+-              persona_text: str | None = None) -> dict:
++              persona_text: str | None = None, structured_stickers: bool = False) -> dict:
+     """预览与发送共用组装；周期锚和群聊追加块明确标为 preview_only。
+ 
+     system 只含此函数收到的材料，不宣称包含调用方尚未追加的实时历史或协议。
+     不缓存、不落盘；控制台原有鉴权保持不变。
+     """
+     parts = _base_parts(memory, context, scope, trigger_text, mode, is_group,
+-                        desktop, persona_snapshot, persona_text)
++                        desktop, persona_snapshot, persona_text, structured_stickers)
+     system = "".join(p["text"] for p in parts)
+     if not desktop and persona_snapshot is None and persona_text is None:
+         group_style = personas.group_style(scope, trigger_text) if is_group else ""
+@@ -370,7 +393,8 @@
+ def system_prompt(memory: str = "", context: str = "", scope: str = "",
+                   trigger_text: str = "", mode: str = "work",
+                   is_group: bool = False, desktop: bool = False,
+-                  persona_snapshot: dict | None = None, persona_text: str | None = None) -> str:
++                  persona_snapshot: dict | None = None, persona_text: str | None = None,
++                  structured_stickers: bool = False) -> str:
+     """拼完整系统提示词。
+ 
+     memory  —— core.memory.context() 给的长期事实块
+@@ -378,7 +402,7 @@
+     scope   —— 会话标识（group:群号 / private:QQ号），用来取**这个会话的人设**
+     """
+     return "".join(p["text"] for p in _base_parts(
+-        memory, context, scope, trigger_text, mode, is_group, desktop, persona_snapshot, persona_text))
++        memory, context, scope, trigger_text, mode, is_group, desktop, persona_snapshot, persona_text,structured_stickers))
+ 
+ 
+ def with_turn_context(system: str, *blocks: str) -> str:
+--- a/engine/core/reply.py
++++ b/engine/core/reply.py
+@@ -55,6 +55,50 @@
+     return _MARK_CACHE[1]
+ 
+ 
++def _protected_ranges(text):
++    from .r28_sticker_protocol import _code_ranges
++    if len(text)<=60000 and text.lstrip().startswith(('{','[')):
++        import json
++        try:
++            if type(json.loads(text)) in (dict,list):return [(0,len(text))]
++        except (ValueError,TypeError,RecursionError):pass
++    return _code_ranges(text)
++
++
++def _matches(rx, text):
++    # Code or a complete JSON example is data, including literal control strings.
++    spans = _protected_ranges(text)
++    return [m for m in rx.finditer(text)
++            if not any(a < m.end() and m.start() < b for a, b in spans)] if rx is not None else []
++
++
++def _remove(text, matches):
++    ranges = sorted((m.start(), m.end()) for m in matches)
++    result=[];end=0
++    for start, stop in ranges:
++        if start >= end:result.append(text[end:start])
++        end=max(end,stop)
++    result.append(text[end:])
++    return ''.join(result)
++
++
++def _clean(text):
++    # Preserve code whitespace while keeping the original outside-code cleanup.
++    result=[];end=0
++    for start,stop in sorted(_protected_ranges(text)):
++        if start < end:continue
++        result.extend((re.sub(r'\n{3,}', '\n\n', text[end:start]), text[start:stop]));end=stop
++    result.append(re.sub(r'\n{3,}', '\n\n', text[end:]))
++    return ''.join(result).strip()
++
++
++def sticker_controls(text):
++    """Legacy image controls only; never extract an action or guess an image."""
++    body=text or ''
++    matches=[m for rx in _compile_patterns(('表情','表情包')) for m in _matches(rx,body)]
++    return (_remove(body,matches).strip(), True) if matches else (body, False)
++
++
+ def parse(text: str) -> tuple:
+     """返回 (纯文本, 动作列表)。动作 = (类型, 参数)。"""
+     sq, an = _compiled()
+@@ -63,15 +107,14 @@
+     kinds = feature.marker_kinds()
+     body = text or ""
+     actions = []
++    matches = []
+     for rx in (sq, an):
+-        for m in rx.finditer(body):
++        for m in _matches(rx, body):
+             kind = kinds.get(m.group(1), "voice")
+             arg = (m.group(2) or "").strip()
+             actions.append((kind, arg))
+-    clean = sq.sub("", body)
+-    if an is not None:
+-        clean = an.sub("", clean)
+-    clean = re.sub(r"\n{3,}", "\n\n", clean).strip()
++            matches.append(m)
++    clean = _clean(_remove(body, matches))
+     return clean, actions
+ 
+ 
+@@ -90,7 +133,5 @@
+     display_kinds = {**kinds, **{word: "display_only" for word in _DISPLAY_ONLY_MARKERS}}
+     sq, an = _compile_patterns(display_kinds)
+     visible = str(text or "")
+-    if sq is not None:
+-        visible = sq.sub("", visible)
+-        visible = an.sub("", visible)
+-    return re.sub(r"\n{3,}", "\n\n", visible).strip()
++    matches=[m for rx in (sq,an) for m in _matches(rx,visible)]
++    return _clean(_remove(visible,matches))
+--- a/engine/core/qq_sticker_selection.py
++++ b/engine/core/qq_sticker_selection.py
+@@ -60,27 +60,49 @@
+ 
+ 
+ def instruction(captured):
+-    if captured is None or not captured.catalog.items:
+-        return '\n【本轮图片边界】没有检索到合适候选，正常文字接话，不输出随机图片或表情分类标记。'
+-    return protocol.catalog_prompt(captured.catalog,structured=True)+(
++    catalog = (protocol.catalog_prompt(captured.catalog,structured=True)
++               if captured is not None and captured.catalog.items else
++               '\n【本轮图片边界】没有检索到合适候选，sticker必须为null，不输出随机图片或表情分类标记。')
++    return catalog+(
+         '\n【QQ本轮外层格式】只输出完整JSON：{"reply":"正常回复正文","sticker":null}。'
+         'sticker也可为{"asset_id":"上述目录ID"}；最多一个或不选。'
+         'reply须保留认真帮助的完整内容，原工具标记仅在reply内部，不新增其它外层字段。'
+         '不要嵌套表情JSON，不输出路径，不先说图已经发出。')
+ 
+ 
+-def decode(raw, captured):
+-    if type(raw)is not str:return '',None
+-    if captured is None or not raw.lstrip().startswith('{'):return raw,None
++def decode_result(raw, captured):
++    """Optional media cannot erase a readable body or execute old tag actions."""
++    from . import reply
++    def plain(text, selection=None, status='none'):
++        body,legacy=reply.sticker_controls(text)
++        if legacy and not body.strip():return protocol.Normalized('',None,'legacy_control')
++        return protocol.Normalized(body,selection,'legacy_control' if legacy and selection is None else status)
++    if type(raw)is not str:return protocol.Normalized('',None,'invalid_envelope')
++    if not raw.lstrip().startswith('{'):return plain(raw)
+     try:
+         value=json.loads(raw,object_pairs_hook=protocol._object)
+         if type(value)is dict and not set(value)&{'reply','sticker'}:
+-            return raw,None  # A normal JSON answer remains text, never a sticker action.
++            return protocol.Normalized(raw,None,'none')  # Complete JSON data, not control syntax.
+         if type(value)is not dict or set(value)!={'reply','sticker'} or type(value['reply'])is not str or not value['reply'].strip():raise ValueError()
++        if captured is None:
++            return plain(value['reply'],status='none' if value['sticker'] is None else 'invalid_selection')
+         result=protocol.normalize_structured(value['reply'],value['sticker'],captured.catalog)
+-        return result.reply,result.selection
++        return plain(result.reply,result.selection,result.status)
+     except (ValueError,TypeError,RecursionError):
+-        return '这轮回复格式没有对上，图片没有发送。',None
++        return protocol.Normalized('',None,'invalid_envelope')
++
++
++def failure_note(status, *, text_delivered=False):
++    if status=='legacy_control':cause='本轮返回了旧表情格式'
++    elif status=='invalid_selection':cause='没有有效的本轮图片选择'
++    elif status=='invalid_envelope':cause='本轮表情回复格式不完整'
++    else:return ''
++    return '表情未发送：'+cause+'；'+('文字回复已保留；' if text_delivered else '')+'没有自动重试。'
++
++
++def decode(raw, captured):
++    result=decode_result(raw,captured)
++    return result.reply or failure_note(result.status),result.selection
+ 
+ 
+ async def send(ctx, captured, selection, *, current_card):
+--- a/engine/plugins/deepseek_chat.py
++++ b/engine/plugins/deepseek_chat.py
+@@ -1211,12 +1211,12 @@
+             logger.debug("取说话人名字失败: {}", e)
+     sys_prompt = prompt.system_prompt(
+         "", "\n".join(ctx_parts), scope=ctx.key,
+-        trigger_text=current_text, mode=mode, is_group=ctx.is_group)
++        trigger_text=current_text, mode=mode, is_group=ctx.is_group,structured_stickers=True)
+     reply_prompt_version = "unknown"
+     try:
+         source_parts = prompt.source_of(
+             ctx.key, trigger_text=current_text, mode=mode,
+-            is_group=ctx.is_group).get("parts") or []
++            is_group=ctx.is_group,structured_stickers=True).get("parts") or []
+         reply_prompt_version = reply_metrics.fingerprint(source_parts)
+     except Exception as e:  # noqa: BLE001
+         logger.debug("生成回复提示词版本号失败: {}", e)
+@@ -1278,7 +1278,8 @@
+                        group_addressed=bool(ctx.is_group and rule_mod.is_explicit_at_self(event)))
+                        if not image_urls and not envelope.has_quote and not file_names else None),
+         ))
+-        raw, qq_selection = qq_stickers.decode(generated.content,qq_catalog)
++        qq_decoded=qq_stickers.decode_result(generated.content,qq_catalog)
++        raw, qq_selection = qq_decoded.reply,qq_decoded.selection
+         web_evidence = getattr(generated, 'web_evidence', None)
+     except deepseek.DeepSeekError as e:
+         logger.warning("聊天模型调用失败：{}", e)
+@@ -1286,7 +1287,7 @@
+         return
+ 
+     if not raw:
+-        await ctx.finish(_persona_failure_reply(ctx.key, current_text, "empty"))
++        await ctx.finish(qq_stickers.failure_note(qq_decoded.status) or _persona_failure_reply(ctx.key, current_text, "empty"))
+         return
+ 
+     # 只对纯文本的明显套话、复读或超出人设明示长度很多的草稿重采样一次。
+@@ -1295,7 +1296,7 @@
+         first_clean, first_actions = reply_mod.parse(raw)
+         has_marker_syntax = bool(re.search(r"\[[^\]\n]{1,80}:\s*[^\]\n]*\]", raw))
+         retry_reason = ""
+-        if web_evidence is None and not first_actions and not has_marker_syntax \
++        if web_evidence is None and qq_selection is None and qq_decoded.status=='none' and not first_actions and not has_marker_syntax \
+                 and not _model_requested_silence(raw, is_group=ctx.is_group):
+             if reply_metrics.is_canned(first_clean):
+                 retry_reason = "套话"
+@@ -1323,12 +1324,17 @@
+                     image_urls=tuple(image_urls or ()),
+                 ))
+                 if revised.content:
+-                    raw, qq_selection = qq_stickers.decode(revised.content,qq_catalog)
++                    qq_decoded=qq_stickers.decode_result(revised.content,qq_catalog)
++                    raw, qq_selection = qq_decoded.reply,qq_decoded.selection
+                 logger.info("回复触发一次表达重采样 [{}]：{}", key, retry_reason)
+             except deepseek.DeepSeekError as e:
+                 logger.debug("表达重采样失败，保留首稿 [{}]：{}", key, e)
+     except Exception as e:  # noqa: BLE001
+         logger.debug("表达检查失败，保留首稿 [{}]：{}", key, e)
++
++    if not raw:
++        await ctx.finish(qq_stickers.failure_note(qq_decoded.status) or _persona_failure_reply(ctx.key,current_text,'empty'))
++        return
+ 
+     # “不接”不能靠模型写一段旁白来模拟。它是应用层的控制信号：
+     # 群聊识别到后只保留用户消息时间线，不发正文、不写 assistant 历史，
+@@ -1473,6 +1479,9 @@
+                 current_card=lambda:personas.for_scope(ctx.key,current_text) or {})
+             if qq_selection is not None and sticker_status!='accepted':
+                 await ctx.send('表情发送未确认，文字回复已保留；没有自动重试。')
++            elif qq_selection is None:
++                sticker_note=qq_stickers.failure_note(qq_decoded.status,text_delivered=True)
++                if sticker_note:await ctx.send(sticker_note)
+             for kind, arg in actions:
+                 if kind == "promise":
+                     try:
+--- a/engine/plugins/desktop_app.py
++++ b/engine/plugins/desktop_app.py
+@@ -1293,7 +1293,8 @@
+             expression_hint = expression_state.text_hint(expression_emotion)
+             if expression_hint:
+                 system += "\n\n【这轮表达】" + expression_hint
+-            system += "\n\n【桌面表现建议】可省略；如需建议表情，只在回复末尾使用 [表情: 自然/开心/难过/生气/平静] 中的一个实际值。不得写入参数、路径或动作代码；这不改变关系数值或权限。"
++            # Expression comes from the existing host state; image selection
++            # follows the current catalog protocol, never a legacy tag hint.
+             system += (
+                 "\n\n【桌面聊天通道约束】只发送可读正文和下文明确允许的关系提议。"
+                 "其他内部控制标记、工具调用标记或系统命令一律不执行；"

@@ -1,0 +1,30 @@
+{
+  "contractVersion": "local-task-v0",
+  "enabled": true,
+  "capabilities": [
+    {
+      "name": "local_read",
+      "domain": "local",
+      "effect": "read",
+      "evidence": "host-observation",
+      "authorization": "task-scope",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "limits": {
+    "maxLifetimeMs": 600000,
+    "maxCalls": 30,
+    "maxPayloadBytes": 65536
+  },
+  "metadata": {
+    "domain": ["local"],
+    "effect": ["read", "write", "execute"],
+    "evidence": ["synthetic-record", "host-observation", "host-record", "transaction-receipt"],
+    "authorization": ["task-scope", "native-confirmation"]
+  }
+}

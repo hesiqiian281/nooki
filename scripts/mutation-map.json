@@ -1,0 +1,24 @@
+{
+  "_readme": "源文件 → 定向测试文件的固定映射。测试选择靠这张表，不靠猜：变异一个源文件时只跑这里列出的测试。表里每个测试都必须能单独 require 目标模块（或经由被测模块间接覆盖），且单跑要快 —— 慢的整套流程型测试放在 excluded 里说明原因。",
+  "map": {
+    "desktop/computer-window-target.js": [
+      "desktop/computer-window-target.test.js",
+      "desktop/computer-window-title.test.js",
+      "desktop/computer-window-lease.test.js",
+      "desktop/computer-multi-app.test.js"
+    ],
+    "desktop/computer-window-capture.js": [
+      "desktop/computer-capture-fallback.test.js",
+      "desktop/computer-popup-capture.test.js",
+      "desktop/computer-overlay.test.js"
+    ],
+    "desktop/computer-format.js": [
+      "desktop/computer-format.test.js",
+      "desktop/computer-assist-cleanup.test.js"
+    ]
+  },
+  "excluded": {
+    "desktop/computer-assist-flow.test.js": "单跑约 31 秒（会起真实子进程流程），每个变异体都带上会把 40 个变异体压成 20 分钟以上；它确实覆盖 computer-window-target/capture/format，需要时用 --tests 显式加进来。",
+    "desktop/computer-observation-tools.test.js": "覆盖 computer-observation.js 的指纹与旋转逻辑，等那个源文件进映射时再一起加。"
+  }
+}

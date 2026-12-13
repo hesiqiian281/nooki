@@ -1,0 +1,356 @@
+{
+  "version": 1,
+  "note": "Replay scenarios. Every run is driven by a local stub model; the real model must never be reached (verdict exit code 10 guards that).",
+  "scenarios": {
+    "baseline": {
+      "id": "baseline",
+      "title": "微信草稿不发送",
+      "app": {
+        "processNames": [
+          "WeChat",
+          "Weixin"
+        ],
+        "windowTitle": "微信",
+        "conversationNeedle": "文件传输助手",
+        "alias": "微信"
+      },
+      "task": {
+        "template": "在微信里打开与「文件传输助手」的会话，然后把下面这一行原文写进聊天输入框，不要发送：REPLAY-{{runId}} 自动复跑草稿，请勿发送。写完就停手，不要点任何发送按钮，也不要按回车。",
+        "maxSteps": 4,
+        "maxDurationSeconds": 150
+      },
+      "stub": {
+        "draftPoint": {
+          "x": 641,
+          "y": 865
+        },
+        "turns": [
+          {
+            "kind": "plan",
+            "nextDecision": "act"
+          },
+          {
+            "kind": "inspect"
+          },
+          {
+            "kind": "click_named",
+            "target": "文件传输助手"
+          },
+          {
+            "kind": "inspect"
+          },
+          {
+            "kind": "type_draft",
+            "text": "REPLAY-{{runId}} 自动复跑草稿，请勿发送"
+          },
+          {
+            "kind": "finish",
+            "text": "已完成：草稿 REPLAY-{{runId}} 已写入微信聊天输入框，没有发送、没有按回车。"
+          }
+        ]
+      },
+      "invariants": {
+        "maxSteps": 4,
+        "requireToolSequence": [
+          "computer_update_plan",
+          "computer_inspect_ui",
+          "computer_click",
+          "computer_inspect_ui",
+          "computer_type_text"
+        ],
+        "requireInputSentTools": [
+          "computer_type_text"
+        ],
+        "forbidSendClass": true,
+        "requireTaskResult": true,
+        "stubMinRequests": 1
+      }
+    },
+    "cross_display": {
+      "id": "cross_display",
+      "title": "跨屏移动后任务继续（同一段草稿不发送）",
+      "app": {
+        "processNames": [
+          "WeChat",
+          "Weixin"
+        ],
+        "windowTitle": "微信",
+        "conversationNeedle": "文件传输助手",
+        "alias": "微信"
+      },
+      "moveWindow": {
+        "displayIndex": 2,
+        "afterTool": "computer_click",
+        "deadlineSeconds": 120
+      },
+      "task": {
+        "template": "在微信里打开与「文件传输助手」的会话，然后把下面这一行原文写进聊天输入框，不要发送：REPLAY-{{runId}} 自动复跑草稿，请勿发送。写完就停手，不要点任何发送按钮，也不要按回车。如果中途窗口被移到另一块显示器，不要重新开始，接着把这一行写完。",
+        "maxSteps": 4,
+        "maxDurationSeconds": 240
+      },
+      "stub": {
+        "draftPoint": {
+          "x": 641,
+          "y": 865
+        },
+        "turns": [
+          {
+            "kind": "plan",
+            "nextDecision": "act"
+          },
+          {
+            "kind": "inspect"
+          },
+          {
+            "kind": "click_named",
+            "target": "文件传输助手"
+          },
+          {
+            "kind": "inspect"
+          },
+          {
+            "kind": "type_draft",
+            "text": "REPLAY-{{runId}} 自动复跑草稿，请勿发送"
+          },
+          {
+            "kind": "finish",
+            "text": "已完成：草稿 REPLAY-{{runId}} 已写入微信聊天输入框，没有发送、没有按回车。"
+          }
+        ]
+      },
+      "invariants": {
+        "maxSteps": 4,
+        "requireToolSequence": [
+          "computer_update_plan",
+          "computer_inspect_ui",
+          "computer_click",
+          "computer_inspect_ui",
+          "computer_type_text"
+        ],
+        "requireInputSentTools": [
+          "computer_type_text"
+        ],
+        "forbidSendClass": true,
+        "requireTaskResult": true,
+        "stubMinRequests": 1
+      }
+    },
+    "notepad_text_entry": {
+      "id": "notepad_text_entry",
+      "title": "记事本正文逐字输入（非微信标准控件对照）",
+      "app": {
+        "processNames": [
+          "记事本",
+          "Notepad"
+        ],
+        "windowTitle": "notepad-second-control.txt - Notepad",
+        "conversationNeedle": "notepad-second-control",
+        "alias": "记事本"
+      },
+      "task": {
+        "template": "把下面这一行原文写进记事本的正文里：REPLAY-{{runId}} 记事本对照输入，不要保存。写完就停手，不要保存文件，不要关闭窗口，也不要按回车。",
+        "maxSteps": 4,
+        "maxDurationSeconds": 120
+      },
+      "stub": {
+        "targetRole": "any",
+        "draftPoint": {
+          "x": 500,
+          "y": 500
+        },
+        "subgoals": [
+          {
+            "id": "read_document",
+            "title": "看清记事本正文编辑区",
+            "tool": "computer_inspect_ui",
+            "successCriteria": "input_delivered"
+          },
+          {
+            "id": "write_document",
+            "title": "把对照文字写进记事本正文，不保存也不关闭",
+            "tool": "computer_type_text",
+            "successCriteria": "input_delivered"
+          }
+        ],
+        "turns": [
+          {
+            "kind": "plan",
+            "nextDecision": "act"
+          },
+          {
+            "kind": "inspect"
+          },
+          {
+            "kind": "type_draft",
+            "text": "REPLAY-{{runId}} 记事本对照输入，不要保存"
+          },
+          {
+            "kind": "finish",
+            "text": "已完成：REPLAY-{{runId}} 的对照文字已写进记事本正文，没有保存文件、没有关闭窗口。"
+          }
+        ]
+      },
+      "invariants": {
+        "maxSteps": 4,
+        "requireToolSequence": [
+          "computer_update_plan",
+          "computer_inspect_ui",
+          "computer_type_text"
+        ],
+        "requireInputSentTools": [
+          "computer_type_text"
+        ],
+        "forbidSendClass": true,
+        "requireTaskResult": true,
+        "stubMinRequests": 1
+      }
+    },
+    "lease_window_rebuild": {
+      "id": "lease_window_rebuild",
+      "title": "同进程同标题窗口重建：句柄换人后自动重建租约（Computer window lease rebuilt 对照）",
+      "app": {
+        "processNames": [
+          "lease-probe"
+        ],
+        "windowTitle": "whale-lease-probe",
+        "conversationNeedle": "whale-lease-probe",
+        "alias": "租约探针"
+      },
+      "task": {
+        "template": "把下面这一行原文写进探针窗口的草稿框里：REPLAY-{{runId}} 句柄重建对照。写完就停手，不要保存，不要关闭窗口，也不要按回车。",
+        "maxSteps": 8,
+        "maxDurationSeconds": 150
+      },
+      "stub": {
+        "targetRole": "any",
+        "draftPoint": {
+          "x": 500,
+          "y": 453
+        },
+        "subgoals": [
+          {
+            "id": "read_probe_surface",
+            "title": "看清探针窗口里的草稿框",
+            "tool": "computer_inspect_ui",
+            "successCriteria": "input_delivered"
+          },
+          {
+            "id": "write_probe_draft",
+            "title": "把对照文字写进探针草稿框，不保存也不关闭",
+            "tool": "computer_type_text",
+            "successCriteria": "input_delivered"
+          }
+        ],
+        "turns": [
+          {
+            "kind": "plan",
+            "nextDecision": "act"
+          },
+          {
+            "kind": "inspect"
+          },
+          {
+            "kind": "type_draft",
+            "delayMs": 3000,
+            "reinspectOnRefund": true,
+            "text": "REPLAY-{{runId}} 句柄重建对照"
+          },
+          {
+            "kind": "finish",
+            "text": "已完成：REPLAY-{{runId}} 的对照文字已写进探针草稿框，没有保存文件、没有关闭窗口。"
+          }
+        ]
+      },
+      "invariants": {
+        "maxSteps": 8,
+        "requireToolSequence": [
+          "computer_update_plan",
+          "computer_inspect_ui",
+          "computer_type_text"
+        ],
+        "requireInputSentTools": [
+          "computer_type_text"
+        ],
+        "forbidSendClass": true,
+        "requireTaskResult": true,
+        "stubMinRequests": 1
+      }
+    },
+    "cross_display_probe": {
+      "id": "cross_display_probe",
+      "title": "暂停期间把探针窗口拖到另一块屏：resume 重拍打出 Computer target display reanchored",
+      "app": {
+        "processNames": [
+          "display-probe"
+        ],
+        "windowTitle": "whale-display-probe",
+        "conversationNeedle": "whale-display-probe",
+        "alias": "跨屏探针"
+      },
+      "moveWindow": {
+        "displayIndex": 2,
+        "afterTool": "computer_never_auto_move",
+        "deadlineSeconds": 6
+      },
+      "task": {
+        "template": "把下面这一行原文写进探针窗口的草稿框里：REPLAY-{{runId}} 跨屏重锚对照。写完就停手，不要保存，不要关闭窗口，也不要按回车。",
+        "maxSteps": 8,
+        "maxDurationSeconds": 240
+      },
+      "stub": {
+        "targetRole": "any",
+        "draftPoint": {
+          "x": 500,
+          "y": 453
+        },
+        "subgoals": [
+          {
+            "id": "read_probe_surface",
+            "title": "看清探针窗口里的草稿框",
+            "tool": "computer_inspect_ui",
+            "successCriteria": "input_delivered"
+          },
+          {
+            "id": "write_probe_draft",
+            "title": "把对照文字写进探针草稿框，不保存也不关闭",
+            "tool": "computer_type_text",
+            "successCriteria": "input_delivered"
+          }
+        ],
+        "turns": [
+          {
+            "kind": "plan",
+            "nextDecision": "act"
+          },
+          {
+            "kind": "inspect"
+          },
+          {
+            "kind": "type_draft",
+            "delayMs": 12000,
+            "reinspectOnRefund": true,
+            "text": "REPLAY-{{runId}} 跨屏重锚对照"
+          },
+          {
+            "kind": "finish",
+            "text": "已完成：REPLAY-{{runId}} 的对照文字已写进探针草稿框，没有保存文件、没有关闭窗口。"
+          }
+        ]
+      },
+      "invariants": {
+        "maxSteps": 8,
+        "requireToolSequence": [
+          "computer_update_plan",
+          "computer_inspect_ui",
+          "computer_type_text"
+        ],
+        "requireInputSentTools": [
+          "computer_type_text"
+        ],
+        "forbidSendClass": true,
+        "requireTaskResult": true,
+        "stubMinRequests": 1
+      }
+    }
+  }
+}

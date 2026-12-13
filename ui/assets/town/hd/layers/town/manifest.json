@@ -1,0 +1,394 @@
+{
+  "scene": "town",
+  "sourceGround": "assets/town/hd/raw_layers/Gemini_Generated_Image_4a3k084a3k084a3k.jpeg",
+  "worldWidthPx": 1536,
+  "worldHeightPx": 1152,
+  "artPxPerTile": 32,
+  "ground": "assets/town/hd/layers/town/ground.png",
+  "props": [
+    {
+      "id": "whale_loft",
+      "sprite": "whale_loft",
+      "file": "assets/town/hd/layers/town/whale_loft.png",
+      "artRect": [
+        226,
+        30,
+        471,
+        286
+      ],
+      "x": 113.0,
+      "y": 15.0,
+      "w": 122.5,
+      "h": 128.0,
+      "footY": 136.0
+    },
+    {
+      "id": "cafe_red",
+      "sprite": "cafe_red",
+      "file": "assets/town/hd/layers/town/cafe_red.png",
+      "artRect": [
+        483,
+        130,
+        685,
+        354
+      ],
+      "x": 241.5,
+      "y": 65.0,
+      "w": 101.0,
+      "h": 112.0,
+      "footY": 171.0
+    },
+    {
+      "id": "bookstore_green",
+      "sprite": "bookstore_green",
+      "file": "assets/town/hd/layers/town/bookstore_green.png",
+      "artRect": [
+        672,
+        114,
+        876,
+        354
+      ],
+      "x": 336.0,
+      "y": 57.0,
+      "w": 102.0,
+      "h": 120.0,
+      "footY": 171.0
+    },
+    {
+      "id": "post_office_tea",
+      "sprite": "post_office_tea",
+      "file": "assets/town/hd/layers/town/post_office_tea.png",
+      "artRect": [
+        870,
+        122,
+        1098,
+        355
+      ],
+      "x": 435.0,
+      "y": 61.0,
+      "w": 114.0,
+      "h": 116.5,
+      "footY": 171.5
+    },
+    {
+      "id": "vinyl_dark",
+      "sprite": "vinyl_dark",
+      "file": "assets/town/hd/layers/town/vinyl_dark.png",
+      "artRect": [
+        1121,
+        113,
+        1331,
+        355
+      ],
+      "x": 560.5,
+      "y": 56.5,
+      "w": 105.0,
+      "h": 121.0,
+      "footY": 171.5
+    },
+    {
+      "id": "east_arch",
+      "sprite": "east_arch",
+      "file": "assets/town/hd/layers/town/east_arch.png",
+      "artRect": [
+        1322,
+        276,
+        1510,
+        430
+      ],
+      "x": 661.0,
+      "y": 138.0,
+      "w": 94.0,
+      "h": 77.0,
+      "footY": 210.0
+    },
+    {
+      "id": "pot_nw_daisy",
+      "sprite": "daisy_bowl",
+      "file": "assets/town/hd/layers/town/daisy_bowl.png",
+      "artRect": [
+        486,
+        398,
+        550,
+        460
+      ],
+      "x": 243.0,
+      "y": 199.0,
+      "w": 32.0,
+      "h": 31.0,
+      "footY": 224.0
+    },
+    {
+      "id": "east_oak_tree",
+      "sprite": "oak_tree",
+      "file": "assets/town/hd/layers/town/oak_tree.png",
+      "artRect": [
+        1229,
+        398,
+        1375,
+        574
+      ],
+      "x": 614.5,
+      "y": 199.0,
+      "w": 73.0,
+      "h": 88.0,
+      "footY": 278.0
+    },
+    {
+      "id": "bulletin",
+      "sprite": "bulletin",
+      "file": "assets/town/hd/layers/town/bulletin.png",
+      "artRect": [
+        372,
+        456,
+        516,
+        592
+      ],
+      "x": 186.0,
+      "y": 228.0,
+      "w": 72.0,
+      "h": 68.0,
+      "footY": 291.0
+    },
+    {
+      "id": "fountain",
+      "sprite": "fountain",
+      "file": "assets/town/hd/layers/town/fountain.png",
+      "artRect": [
+        692,
+        386,
+        932,
+        622
+      ],
+      "x": 346.0,
+      "y": 193.0,
+      "w": 120.0,
+      "h": 118.0,
+      "footY": 300.0
+    },
+    {
+      "id": "pot_se_lavender",
+      "sprite": "lavender_barrel",
+      "file": "assets/town/hd/layers/town/lavender_barrel.png",
+      "artRect": [
+        908,
+        544,
+        960,
+        620
+      ],
+      "x": 454.0,
+      "y": 272.0,
+      "w": 26.0,
+      "h": 38.0,
+      "footY": 303.0
+    },
+    {
+      "id": "shop_red",
+      "sprite": "shop_red",
+      "file": "assets/town/hd/layers/town/shop_red.png",
+      "artRect": [
+        1022,
+        348,
+        1242,
+        646
+      ],
+      "x": 511.0,
+      "y": 174.0,
+      "w": 110.0,
+      "h": 149.0,
+      "footY": 315.0
+    },
+    {
+      "id": "bench_sw",
+      "sprite": "bench",
+      "file": "assets/town/hd/layers/town/bench.png",
+      "artRect": [
+        392,
+        639,
+        512,
+        716
+      ],
+      "x": 196.0,
+      "y": 319.5,
+      "w": 60.0,
+      "h": 38.5,
+      "footY": 353.0
+    },
+    {
+      "id": "east_lamp",
+      "sprite": "streetlamp",
+      "file": "assets/town/hd/layers/town/streetlamp.png",
+      "artRect": [
+        1104,
+        638,
+        1132,
+        746
+      ],
+      "x": 552.0,
+      "y": 319.0,
+      "w": 14.0,
+      "h": 54.0,
+      "footY": 369.0
+    },
+    {
+      "id": "stump_left",
+      "sprite": "stump_stool",
+      "file": "assets/town/hd/layers/town/stump_stool.png",
+      "artRect": [
+        211,
+        740,
+        265,
+        788
+      ],
+      "x": 105.5,
+      "y": 370.0,
+      "w": 27.0,
+      "h": 24.0,
+      "footY": 388.0
+    },
+    {
+      "id": "campfire",
+      "sprite": "campfire",
+      "file": "assets/town/hd/layers/town/campfire.png",
+      "artRect": [
+        262,
+        714,
+        370,
+        796
+      ],
+      "x": 131.0,
+      "y": 357.0,
+      "w": 54.0,
+      "h": 41.0,
+      "footY": 388.0
+    },
+    {
+      "id": "log_bench_right",
+      "sprite": "log_bench",
+      "file": "assets/town/hd/layers/town/log_bench.png",
+      "artRect": [
+        370,
+        740,
+        450,
+        798
+      ],
+      "x": 185.0,
+      "y": 370.0,
+      "w": 40.0,
+      "h": 29.0,
+      "footY": 392.0
+    },
+    {
+      "id": "sw_lamp",
+      "sprite": "streetlamp",
+      "file": "assets/town/hd/layers/town/streetlamp.png",
+      "artRect": [
+        577,
+        694,
+        604,
+        796
+      ],
+      "x": 288.5,
+      "y": 347.0,
+      "w": 13.5,
+      "h": 51.0,
+      "footY": 394.0
+    },
+    {
+      "id": "stall_blue",
+      "sprite": "stall_blue",
+      "file": "assets/town/hd/layers/town/stall_blue.png",
+      "artRect": [
+        816,
+        716,
+        948,
+        848
+      ],
+      "x": 408.0,
+      "y": 358.0,
+      "w": 66.0,
+      "h": 66.0,
+      "footY": 419.0
+    },
+    {
+      "id": "stall_red",
+      "sprite": "stall_red",
+      "file": "assets/town/hd/layers/town/stall_red.png",
+      "artRect": [
+        971,
+        710,
+        1102,
+        848
+      ],
+      "x": 485.5,
+      "y": 355.0,
+      "w": 65.5,
+      "h": 69.0,
+      "footY": 419.0
+    },
+    {
+      "id": "neighbor1_green",
+      "sprite": "neighbor1_green",
+      "file": "assets/town/hd/layers/town/neighbor1_green.png",
+      "artRect": [
+        1130,
+        622,
+        1315,
+        856
+      ],
+      "x": 565.0,
+      "y": 311.0,
+      "w": 92.5,
+      "h": 117.0,
+      "footY": 421.0
+    },
+    {
+      "id": "neighbor2_yellow",
+      "sprite": "neighbor2_yellow",
+      "file": "assets/town/hd/layers/town/neighbor2_yellow.png",
+      "artRect": [
+        1316,
+        622,
+        1501,
+        856
+      ],
+      "x": 658.0,
+      "y": 311.0,
+      "w": 92.5,
+      "h": 117.0,
+      "footY": 421.0
+    },
+    {
+      "id": "sw_big_tree",
+      "sprite": "oak_tree",
+      "file": "assets/town/hd/layers/town/oak_tree.png",
+      "artRect": [
+        434,
+        704,
+        599,
+        902
+      ],
+      "x": 217.0,
+      "y": 352.0,
+      "w": 82.5,
+      "h": 99.0,
+      "footY": 442.0
+    },
+    {
+      "id": "lighthouse",
+      "sprite": "lighthouse",
+      "file": "assets/town/hd/layers/town/lighthouse.png",
+      "artRect": [
+        1287,
+        864,
+        1490,
+        1138
+      ],
+      "x": 643.5,
+      "y": 432.0,
+      "w": 101.5,
+      "h": 137.0,
+      "footY": 557.0
+    }
+  ]
+}

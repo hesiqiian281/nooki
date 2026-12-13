@@ -1,0 +1,568 @@
+{
+  "schema": 1,
+  "mainFile": "desktop/main.js",
+  "mainLineCount": 3750,
+  "biggestFunction": {
+    "name": "appBuildSignature",
+    "line": 229,
+    "end": 976,
+    "loc": 748
+  },
+  "functionCount": 91,
+  "moved": {
+    "computerCaptureFailureText": "desktop/computer-format.js",
+    "computerLeaseFailureMessage": "desktop/computer-window-rules.js",
+    "computerNativeTarget": "desktop/computer-format.js",
+    "computerRectText": "desktop/computer-format.js",
+    "isPureWindowMove": "desktop/computer-window-rules.js",
+    "readComputerHitMetadata": "desktop/computer-window-rules.js"
+  },
+  "functions": [
+    {
+      "name": "appBuildSignature",
+      "line": 229,
+      "end": 976,
+      "loc": 748
+    },
+    {
+      "name": "computerAuthorizationPath",
+      "line": 977,
+      "end": 978,
+      "loc": 2
+    },
+    {
+      "name": "computerAppHost",
+      "line": 979,
+      "end": 983,
+      "loc": 5
+    },
+    {
+      "name": "getComputerAppWindows",
+      "line": 984,
+      "end": 1007,
+      "loc": 24
+    },
+    {
+      "name": "log",
+      "line": 1008,
+      "end": 1014,
+      "loc": 7
+    },
+    {
+      "name": "taskkillTree",
+      "line": 1015,
+      "end": 1025,
+      "loc": 11
+    },
+    {
+      "name": "killTreeOrChild",
+      "line": 1026,
+      "end": 1038,
+      "loc": 13
+    },
+    {
+      "name": "clearBackendRecovery",
+      "line": 1039,
+      "end": 1044,
+      "loc": 6
+    },
+    {
+      "name": "publishBackendState",
+      "line": 1045,
+      "end": 1050,
+      "loc": 6
+    },
+    {
+      "name": "installDesktopConsoleAuth",
+      "line": 1051,
+      "end": 1065,
+      "loc": 15
+    },
+    {
+      "name": "readEngineErrorLogTail",
+      "line": 1066,
+      "end": 1157,
+      "loc": 92
+    },
+    {
+      "name": "inspectNapcatDirectory",
+      "line": 1158,
+      "end": 1177,
+      "loc": 20
+    },
+    {
+      "name": "suggestedNapcatDirectory",
+      "line": 1178,
+      "end": 1199,
+      "loc": 22
+    },
+    {
+      "name": "isNapcatWebuiUrl",
+      "line": 1200,
+      "end": 1213,
+      "loc": 14
+    },
+    {
+      "name": "waitBackend",
+      "line": 1214,
+      "end": 1225,
+      "loc": 12
+    },
+    {
+      "name": "startBackend",
+      "line": 1226,
+      "end": 1249,
+      "loc": 24
+    },
+    {
+      "name": "attachLocalAgentLifecycle",
+      "line": 1250,
+      "end": 1289,
+      "loc": 40
+    },
+    {
+      "name": "restartBackend",
+      "line": 1290,
+      "end": 1304,
+      "loc": 15
+    },
+    {
+      "name": "isTrustedMainFrame",
+      "line": 1305,
+      "end": 1308,
+      "loc": 4
+    },
+    {
+      "name": "isTrustedPetFrame",
+      "line": 1309,
+      "end": 1312,
+      "loc": 4
+    },
+    {
+      "name": "clearActiveScreenCapture",
+      "line": 1313,
+      "end": 1318,
+      "loc": 6
+    },
+    {
+      "name": "getWindowHandleString",
+      "line": 1319,
+      "end": 1433,
+      "loc": 115
+    },
+    {
+      "name": "runWindowsInputScript",
+      "line": 1434,
+      "end": 1455,
+      "loc": 22
+    },
+    {
+      "name": "getComputerDisplaySnapshot",
+      "line": 1456,
+      "end": 1467,
+      "loc": 12
+    },
+    {
+      "name": "clearActiveComputerTargetCapture",
+      "line": 1468,
+      "end": 1478,
+      "loc": 11
+    },
+    {
+      "name": "clearComputerSelectableWindows",
+      "line": 1479,
+      "end": 2067,
+      "loc": 589
+    },
+    {
+      "name": "handleUiaActionRequest",
+      "line": 2068,
+      "end": 2076,
+      "loc": 9
+    },
+    {
+      "name": "publishComputerTaskPreview",
+      "line": 2077,
+      "end": 2084,
+      "loc": 8
+    },
+    {
+      "name": "logComputerDiagnostic",
+      "line": 2085,
+      "end": 2095,
+      "loc": 11
+    },
+    {
+      "name": "focusWorkbenchForUser",
+      "line": 2096,
+      "end": 2103,
+      "loc": 8
+    },
+    {
+      "name": "syncComputerNotification",
+      "line": 2104,
+      "end": 2124,
+      "loc": 21
+    },
+    {
+      "name": "publishComputerGeometryDiagnostics",
+      "line": 2125,
+      "end": 2148,
+      "loc": 24
+    },
+    {
+      "name": "cropComputerObservationToClient",
+      "line": 2149,
+      "end": 2162,
+      "loc": 14
+    },
+    {
+      "name": "computerRequestIsCurrent",
+      "line": 2163,
+      "end": 2184,
+      "loc": 22
+    },
+    {
+      "name": "autoResumeAllowed",
+      "line": 2185,
+      "end": 2194,
+      "loc": 10
+    },
+    {
+      "name": "stopAutoResume",
+      "line": 2195,
+      "end": 2201,
+      "loc": 7
+    },
+    {
+      "name": "scheduleAutoResume",
+      "line": 2202,
+      "end": 2207,
+      "loc": 6
+    },
+    {
+      "name": "attemptAutoResume",
+      "line": 2208,
+      "end": 2224,
+      "loc": 17
+    },
+    {
+      "name": "armAutoResumeTick",
+      "line": 2225,
+      "end": 2230,
+      "loc": 6
+    },
+    {
+      "name": "runAutoResume",
+      "line": 2231,
+      "end": 2273,
+      "loc": 43
+    },
+    {
+      "name": "recordComputerTextObservation",
+      "line": 2274,
+      "end": 2277,
+      "loc": 4
+    },
+    {
+      "name": "inspectComputerTextSource",
+      "line": 2278,
+      "end": 2296,
+      "loc": 19
+    },
+    {
+      "name": "resumeLeaseComputerAssist",
+      "line": 2297,
+      "end": 2313,
+      "loc": 17
+    },
+    {
+      "name": "createComputerResumeWait",
+      "line": 2314,
+      "end": 2334,
+      "loc": 21
+    },
+    {
+      "name": "rejectComputerLeaseRecovery",
+      "line": 2335,
+      "end": 2349,
+      "loc": 15
+    },
+    {
+      "name": "observeComputerInputSource",
+      "line": 2350,
+      "end": 2390,
+      "loc": 41
+    },
+    {
+      "name": "computerDragUnsafeControl",
+      "line": 2391,
+      "end": 2413,
+      "loc": 23
+    },
+    {
+      "name": "scrollForNamedTarget",
+      "line": 2414,
+      "end": 2441,
+      "loc": 28
+    },
+    {
+      "name": "computerSearchAction",
+      "line": 2442,
+      "end": 2456,
+      "loc": 15
+    },
+    {
+      "name": "searchForNamedTarget",
+      "line": 2457,
+      "end": 2465,
+      "loc": 9
+    },
+    {
+      "name": "dismissNamedTargetSearch",
+      "line": 2466,
+      "end": 2477,
+      "loc": 12
+    },
+    {
+      "name": "computerElementNormalizedPoint",
+      "line": 2478,
+      "end": 2494,
+      "loc": 17
+    },
+    {
+      "name": "refIdentityDrift",
+      "line": 2495,
+      "end": 2511,
+      "loc": 17
+    },
+    {
+      "name": "refMissingMessage",
+      "line": 2512,
+      "end": 2519,
+      "loc": 8
+    },
+    {
+      "name": "staleRefMessage",
+      "line": 2520,
+      "end": 2528,
+      "loc": 9
+    },
+    {
+      "name": "computerFocusRestoreTarget",
+      "line": 2529,
+      "end": 2543,
+      "loc": 15
+    },
+    {
+      "name": "nativeFieldContextRequired",
+      "line": 2544,
+      "end": 2547,
+      "loc": 4
+    },
+    {
+      "name": "inspectComputerOrdinaryField",
+      "line": 2548,
+      "end": 2568,
+      "loc": 21
+    },
+    {
+      "name": "computerValueWriteKey",
+      "line": 2569,
+      "end": 2574,
+      "loc": 6
+    },
+    {
+      "name": "forgetValueWriteConsent",
+      "line": 2575,
+      "end": 2576,
+      "loc": 2
+    },
+    {
+      "name": "rememberValueWriteConsent",
+      "line": 2577,
+      "end": 2590,
+      "loc": 14
+    },
+    {
+      "name": "sameConsentedControl",
+      "line": 2591,
+      "end": 2598,
+      "loc": 8
+    },
+    {
+      "name": "reuseValueWriteConsent",
+      "line": 2599,
+      "end": 2622,
+      "loc": 24
+    },
+    {
+      "name": "runValueWriteConsentFor",
+      "line": 2623,
+      "end": 2631,
+      "loc": 9
+    },
+    {
+      "name": "computerNativeValueWrite",
+      "line": 2632,
+      "end": 2688,
+      "loc": 57
+    },
+    {
+      "name": "clearComputerStrayWindow",
+      "line": 2689,
+      "end": 2703,
+      "loc": 15
+    },
+    {
+      "name": "rollbackComputerStep",
+      "line": 2704,
+      "end": 2728,
+      "loc": 25
+    },
+    {
+      "name": "confirmationInterruptedReceipt",
+      "line": 2729,
+      "end": 2739,
+      "loc": 11
+    },
+    {
+      "name": "nativeCallRefusal",
+      "line": 2740,
+      "end": 2750,
+      "loc": 11
+    },
+    {
+      "name": "recoverNativeProbe",
+      "line": 2751,
+      "end": 2762,
+      "loc": 12
+    },
+    {
+      "name": "computerNativeThrowReceipt",
+      "line": 2763,
+      "end": 2793,
+      "loc": 31
+    },
+    {
+      "name": "computerTaskAbortResult",
+      "line": 2794,
+      "end": 2818,
+      "loc": 25
+    },
+    {
+      "name": "computerStartupFocusRetryReason",
+      "line": 2819,
+      "end": 2827,
+      "loc": 9
+    },
+    {
+      "name": "computerStartupFailureText",
+      "line": 2828,
+      "end": 2840,
+      "loc": 13
+    },
+    {
+      "name": "attemptComputerStartupFocus",
+      "line": 2841,
+      "end": 2861,
+      "loc": 21
+    },
+    {
+      "name": "createComputerStartupWait",
+      "line": 2862,
+      "end": 2884,
+      "loc": 23
+    },
+    {
+      "name": "computerStartupStopText",
+      "line": 2885,
+      "end": 2889,
+      "loc": 5
+    },
+    {
+      "name": "collectComputerResourceDiagnostics",
+      "line": 2890,
+      "end": 2900,
+      "loc": 11
+    },
+    {
+      "name": "registerIpc",
+      "line": 2901,
+      "end": 3113,
+      "loc": 213
+    },
+    {
+      "name": "setPetClickThrough",
+      "line": 3114,
+      "end": 3127,
+      "loc": 14
+    },
+    {
+      "name": "getPetPresentation",
+      "line": 3128,
+      "end": 3132,
+      "loc": 5
+    },
+    {
+      "name": "revokePetPresentation",
+      "line": 3133,
+      "end": 3144,
+      "loc": 12
+    },
+    {
+      "name": "setPetActivity",
+      "line": 3145,
+      "end": 3167,
+      "loc": 23
+    },
+    {
+      "name": "setPetMenuOpen",
+      "line": 3168,
+      "end": 3188,
+      "loc": 21
+    },
+    {
+      "name": "restoreDeferredWindows",
+      "line": 3189,
+      "end": 3202,
+      "loc": 14
+    },
+    {
+      "name": "getDisplayOptions",
+      "line": 3203,
+      "end": 3211,
+      "loc": 9
+    },
+    {
+      "name": "getPreferencesPayload",
+      "line": 3212,
+      "end": 3226,
+      "loc": 15
+    },
+    {
+      "name": "preferredPetDisplay",
+      "line": 3227,
+      "end": 3231,
+      "loc": 5
+    },
+    {
+      "name": "positionPetOnDisplay",
+      "line": 3232,
+      "end": 3237,
+      "loc": 6
+    },
+    {
+      "name": "keepPetOnAvailableDisplay",
+      "line": 3238,
+      "end": 3360,
+      "loc": 123
+    },
+    {
+      "name": "buildTrayMenu",
+      "line": 3361,
+      "end": 3751,
+      "loc": 391
+    }
+  ]
+}

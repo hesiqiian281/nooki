@@ -1,0 +1,33 @@
+node_modules/
+release/
+release-*/
+dist/
+engine/.venv/
+.runtime-cache/
+owned-copy-fixtures/
+engine/.env
+engine/data/
+engine/logs/
+engine/napcat/
+engine/models/
+engine/stickers/user/
+*.log
+*.py[cod]
+__pycache__/
+.DS_Store
+Thumbs.db
+
+# 接管整理（2026-11-20）：恢复点快照、任务垃圾目录与本机试验残留不入库
+/archive/
+Microsoft/
+NVIDIA Corporation/
+%SystemDrive%/
+recall-test-temp/
+build/daily-asar-*/
+build/daily-smoke-*/
+build/installed-asar-*/
+acl-recovery/
+task/
+release-installer-*.zip
+ui/assets/town/hd/raw_layers/
+ui/assets/town/hd/layers/_verify/

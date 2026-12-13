@@ -1,0 +1,18 @@
+{
+  "capability": {
+    "name": "local_fixture_echo",
+    "domain": "local",
+    "effect": "read",
+    "evidence": "synthetic-record",
+    "authorization": "task-scope",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 80 }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    }
+  },
+  "validArguments": { "text": "fixture-only" }
+}

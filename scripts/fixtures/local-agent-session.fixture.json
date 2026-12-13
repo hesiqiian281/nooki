@@ -1,0 +1,19 @@
+{
+  "configuration": {
+    "endpoint": "https://synthetic.invalid/v1",
+    "model": "owned-text-model",
+    "credentialRevision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "epoch": 1,
+    "policyRevision": "owned-policy-v1",
+    "networkRevision": "owned-network-v1",
+    "dailyLimit": null,
+    "maxOutputTokens": 64
+  },
+  "binding": {
+    "runId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bridgeRef": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "bootRef": "cccccccccccccccccccccccccccccccccccccccccccccccc",
+    "generation": 1
+  },
+  "view": {"status":"read_verified","byteCount":439,"truncated":false}
+}

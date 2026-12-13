@@ -1,0 +1,11 @@
+html, body { margin: 0; overflow: hidden; width: 100%; height: 100%; background: transparent; pointer-events: none; user-select: none; }
+#frame { position: absolute; box-sizing: border-box; border: 2px solid #68cfcb; }
+body[data-phase="prepared"] #frame, body[data-phase="issued"] #frame { border-color: #80c5ff; }
+body[data-phase="paused"] #frame, body[data-phase="confirming"] #frame { border-color: #e7bd78; border-style: dashed; }
+#label { position: absolute; left: 8px; max-width: calc(100% - 16px); white-space: nowrap; overflow: hidden; padding: 2px 7px; font: 12px/18px "Microsoft YaHei UI", sans-serif; color: #e9f5f4; background: #17343d; border-radius: 3px; }
+[hidden] { display: none !important; }
+#markers { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+#markers circle { fill: #17343d55; stroke: #80c5ff; stroke-width: 2; }
+#markers line { stroke: #80c5ff; stroke-width: 2; stroke-dasharray: 4 4; }
+body[data-phase="prepared"] #markers circle { stroke-dasharray: 3 2; }
+body[data-phase="issued"] #markers circle { stroke: #68cfcb; }

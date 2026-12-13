@@ -1,0 +1,184 @@
+"""Synthetic replies and owned temporary stores; never a real model/QQ call."""
+import asyncio
+import importlib
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import nonebot
+from core import chat_presentation as presentation, chatlog, config, prompt, send
+from core.chat_service import ChatResponse
+from test_desktop_memory import MemoryFixture
+from test_desktop_relation import Request, A, B, SCOPE
+
+TEXT = "终于下课啦。\n\n先缓一缓，今天课很满吗？"
+
+
+class ParagraphTests(unittest.TestCase):
+    def test_desktop_sentence_split_preserves_every_character_and_work_stays_whole(self):
+        text = "这老师的进度也太快了吧，零基础的人根本就跟不上。刚听懂一点就让做题，谁能不累啊。"
+        parts = presentation.desktop_messages(text)
+        self.assertEqual(len(parts), 2)
+        self.assertEqual("".join(parts), text)
+        for value in (text, "解释：https://example.invalid/a。继续说明。", "```python\nprint('x')\n```", "1. 第一步。\n2. 第二步。"):
+            self.assertEqual(presentation.desktop_messages(value, mode="work"), [value])
+        self.assertEqual(presentation.desktop_messages("短句。另一句。"), ["短句。另一句。"])
+
+    def test_batch_history_round_trip_and_invalid_lengths_fail_closed(self):
+        parts = ["第一条\n内容", "第二条😀", "最后一条"]
+        text = "\n\n".join(parts)
+        self.assertEqual(presentation.user_batch(text, parts), parts)
+        self.assertEqual(presentation.batch_history(text, presentation.batch_style(parts)), parts)
+        for style in ("1,2", "3,4,5,6,7,8,9,10,11", None, "0,2", "-1,3"):
+            self.assertEqual(presentation.batch_history(text, style), [])
+        for value in (["a"], ["a", " b"], ["a", 2], ["x"] * 9):
+            with self.assertRaises(ValueError): presentation.user_batch(text, value)
+    def test_short_explicit_paragraphs_do_not_need_sixty_characters(self):
+        self.assertLess(len(TEXT), 60)
+        self.assertEqual(presentation.paragraph_messages(TEXT), TEXT.split("\n\n"))
+        self.assertEqual(send._natural_chunks(TEXT), TEXT.split("\n\n"))
+
+    def test_one_sentence_single_newlines_and_punctuation_are_not_artificially_split(self):
+        for text in ("在呢。", "下课啦，辛苦了。想先休息吗？", "第一句\n第二句", "嗯\n\n好的"):
+            self.assertEqual(presentation.paragraph_messages(text), [text])
+
+    def test_three_bubbles_limit_keeps_every_character(self):
+        text = "\n\n".join(["第一件事情", "第二件事情", "第三件事情", "第四件事情", "第五件事情"])
+        parts = presentation.paragraph_messages(text)
+        self.assertEqual(len(parts), 3)
+        self.assertEqual("\n\n".join(parts), text)
+
+    def test_work_long_structured_code_urls_and_blank_noise_stay_intact(self):
+        self.assertEqual(presentation.paragraph_messages(TEXT, mode="work"), [TEXT])
+        for text in ("长" * 281 + "\n\n后段", "代码\n\n```js\nalert(1)\n```", "说明\n\n1. 第一步",
+                     "说明\n\n- 项目", "说明\n\n| 表格 |", "说明\n\nhttps://example.invalid/a",
+                     "第一句\n\n\n\n第二句", "第一句\r\n\r\n第二句"):
+            self.assertEqual(presentation.paragraph_messages(text), [text])
+
+    def test_persisted_style_never_replaces_original_visible_text(self):
+        for style in (None, "text", ["篡改", "内容"], [TEXT], [1, 2]):
+            self.assertEqual(presentation.history_parts(TEXT, style), [TEXT])
+        self.assertEqual(presentation.history_parts(TEXT, "paragraph-v1"), TEXT.split("\n\n"))
+
+    def test_private_non_work_prompt_only_and_style_gate_stays_last(self):
+        with patch.object(prompt.memes, "tags", return_value=[]):
+            for mode in ("work", "companion", "hybrid"):
+                for group in (False, True):
+                    system = prompt.system_prompt(mode=mode, is_group=group, desktop=True, persona_text="")
+                    self.assertEqual(prompt._CHAT_RHYTHM_GUIDE in system, mode != "work" and not group)
+                    self.assertTrue(system.endswith(prompt._STYLE_GATE))
+
+
+class PrivateDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def deliver(self, bot, text=TEXT):
+        with (patch.object(config, "QQ_PLAIN_FORMAT", False),
+              patch.object(send, "_human_bool", return_value=False)):
+            return await send.send_text(bot, SimpleNamespace(), text)
+
+    async def test_private_delivers_two_short_messages_not_two_model_turns(self):
+        bot = SimpleNamespace(send=AsyncMock())
+        result = await self.deliver(bot)
+        self.assertEqual(bot.send.await_count, 2)
+        self.assertEqual([str(call.args[1]) for call in bot.send.await_args_list], TEXT.split("\n\n"))
+        self.assertTrue(result.complete)
+
+    async def test_second_send_failure_reports_only_delivered_part_without_retry(self):
+        bot = SimpleNamespace(send=AsyncMock(side_effect=[None, RuntimeError("owned failure")]))
+        result = await self.deliver(bot)
+        self.assertEqual(bot.send.await_count, 2)
+        self.assertFalse(result.complete)
+        self.assertEqual(result.delivered_text, TEXT.split("\n\n")[0])
+
+    async def test_cancellation_does_not_continue_remaining_sends(self):
+        bot = SimpleNamespace(send=AsyncMock(side_effect=asyncio.CancelledError()))
+        with self.assertRaises(asyncio.CancelledError):
+            await self.deliver(bot)
+        self.assertEqual(bot.send.await_count, 1)
+
+    async def test_group_short_paragraphs_share_private_presentation_when_enabled(self):
+        self.assertEqual(send._natural_chunks(TEXT, group=True), TEXT.split("\n\n"))
+        self.assertEqual(send._natural_chunks(TEXT, group=True, mode="work"), [TEXT])
+
+    async def test_formatting_code_does_not_turn_it_into_short_chat_bubbles(self):
+        text = "示例代码\n\n```python\nprint('owned')\n```"
+        bot = SimpleNamespace(send=AsyncMock())
+        with (patch.object(config, "QQ_PLAIN_FORMAT", True),
+              patch.object(send, "_human_bool", return_value=False)):
+            result = await send.send_text(bot, SimpleNamespace(), text)
+        self.assertEqual(bot.send.await_count, 1)
+        self.assertTrue(result.complete)
+
+
+class DesktopPresentationTests(MemoryFixture, unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        nonebot.init()
+        cls.app = importlib.import_module("plugins.desktop_app")
+
+    def setUp(self):
+        super().setUp()
+        self.stack.enter_context(patch.object(self.app, "_APP_TOKEN", "test-token"))
+        self.stack.enter_context(patch.object(self.app.clock, "context", return_value="owned context"))
+        self.stack.enter_context(patch.object(self.app.chat_compaction, "schedule_if_needed"))
+        self.generate = AsyncMock(return_value=ChatResponse(TEXT, "desktop", SCOPE))
+        self.stack.enter_context(patch.object(self.app, "_CHAT_SERVICE", SimpleNamespace(generate=self.generate)))
+
+    def request(self, **overrides):
+        return Request({"text": "下课了，好累", "persona_id": A, "mode": "hybrid", "request_id": "bubbles-1", **overrides})
+
+    async def test_batch_is_one_generation_with_exact_original_history(self):
+        parts = ["刚刚下课", "老师讲得好快", "我根本跟不上"]
+        result = await self.app._send_chat(self.request(text="\n\n".join(parts), user_parts=parts))
+        self.assertEqual(result["text"], TEXT)
+        self.generate.assert_awaited_once()
+        rows = self.app._history_messages(SCOPE)
+        self.assertEqual(rows[0]["content"], "\n\n".join(parts))
+        self.assertEqual(rows[0]["user_parts"], parts)
+        self.assertEqual(len(rows), 2)
+
+    async def test_batch_boundary_is_part_of_idempotency_and_invalid_batch_never_generates(self):
+        text = "a\n\nb\n\nc"
+        await self.app._send_chat(self.request(text=text, user_parts=["a", "b\n\nc"]))
+        conflict = await self.app._send_chat(self.request(text=text, user_parts=["a\n\nb", "c"]))
+        self.assertEqual(conflict.status_code, 409)
+        invalid = await self.app._send_chat(self.request(request_id="invalid-batch", text="a\n\nb", user_parts=["a", "changed"]))
+        self.assertEqual(invalid.status_code, 400)
+        self.generate.assert_awaited_once()
+
+    async def test_response_retry_and_history_share_one_reply_and_one_generation(self):
+        first = await self.app._send_chat(self.request())
+        second = await self.app._send_chat(self.request())
+        self.assertEqual(first, second)
+        self.generate.assert_awaited_once()
+        self.assertEqual(first["text"], TEXT)
+        self.assertEqual(first["reply_parts"], TEXT.split("\n\n"))
+        rows = self.app._history_messages(SCOPE)
+        self.assertEqual([row["role"] for row in rows], ["user", "assistant"])
+        self.assertEqual(rows[-1]["reply_parts"], first["reply_parts"])
+        self.assertEqual(rows[-1]["message_id"], first["message_id"])
+
+    async def test_work_keeps_single_reply_and_no_presentation_metadata(self):
+        result = await self.app._send_chat(self.request(mode="work"))
+        self.assertNotIn("reply_parts", result)
+        self.assertNotIn("reply_parts", self.app._history_messages(SCOPE)[-1])
+
+    async def test_disconnected_reply_is_not_committed_as_bubbles(self):
+        request = Request(self.request().body, disconnected=True)
+        result = await self.app._send_chat(request)
+        self.assertEqual(result.status_code, 499)
+        self.assertEqual(self.app._history_messages(SCOPE), [])
+
+    async def test_other_persona_history_does_not_gain_bubbles_from_this_persona(self):
+        await self.app._send_chat(self.request())
+        other = f"desktop:local-user:persona:{B}"
+        self.assertEqual(self.app._history_messages(other), [])
+
+    def test_invalid_old_history_metadata_cannot_change_visible_reply(self):
+        chatlog.append(SCOPE, "assistant", TEXT, meta={"desktop_message_id": "owned", "desktop_reply_parts": ["错", "内容"]})
+        rows = self.app._history_messages(SCOPE)
+        self.assertEqual(rows[-1]["content"], TEXT)
+        self.assertNotIn("reply_parts", rows[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()

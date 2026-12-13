@@ -1,0 +1,17 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const root=path.resolve(__dirname,'..'),out=path.join(root,'.runtime-cache/r47-dsh-live-candidate-20261116');
+const admission=JSON.parse(fs.readFileSync(path.join(out,'admission.json'),'utf8'));
+const which=process.argv[2];assert(['happy','listen-failure','auth-failure'].includes(which),'specific offline case required');
+for(const [file,hash] of Object.entries(admission.pins))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(admission.installed,file))).digest('hex'),hash);
+const owned=fs.mkdtempSync(path.join(out,'http-components-'+which+'-')),fixture=path.join(root,'scripts/fixtures/r47-dsh-live-components.mjs'),runtime=path.join(out,'candidate-source/runtime');
+for(const dir of ['home','work','tmp','agents'])fs.mkdirSync(path.join(owned,dir));
+const marker=path.join(out,'synthetic-outside-marker.txt');if(!fs.existsSync(marker))fs.writeFileSync(marker,'own fixture marker only',{flag:'wx'});
+const env={};for(const key of ['SystemRoot','WINDIR'])if(process.env[key])env[key]=process.env[key];
+Object.assign(env,{HOME:path.join(owned,'home'),USERPROFILE:path.join(owned,'home'),DSH_HOME:path.join(owned,'home'),DSH_AGENTS_HOME:path.join(owned,'agents'),TEMP:path.join(owned,'tmp'),TMP:path.join(owned,'tmp'),DSH_TELEMETRY_DISABLED:'1'});
+const args=['--permission','--allow-fs-read='+admission.installed,'--allow-fs-read='+fixture,'--allow-fs-read='+runtime,'--allow-fs-read='+owned,'--allow-fs-write='+owned,fixture,which,admission.installed,owned,runtime,marker];
+const r=cp.spawnSync(admission.node,args,{cwd:owned,env,windowsHide:true,encoding:'utf8',timeout:30000,maxBuffer:3*1024*1024});
+fs.writeFileSync(path.join(owned,'stdout.log'),r.stdout||'');fs.writeFileSync(path.join(owned,'stderr.log'),r.stderr||'');
+const summary={which,owned,exit:r.status,signal:r.signal,error:r.error?.code||null,realDshCli:false,realListener:false,args,environmentKeys:Object.keys(env)};
+fs.writeFileSync(path.join(owned,'run.json'),JSON.stringify(summary,null,2));console.log(JSON.stringify(summary));
+if(r.stdout)process.stdout.write(r.stdout);if(r.stderr)process.stderr.write(r.stderr);process.exitCode=r.status===0&&!r.error?0:1;

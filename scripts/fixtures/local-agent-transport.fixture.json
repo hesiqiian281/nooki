@@ -1,0 +1,27 @@
+{
+  "valid": [
+    {"kind":"model_permit","modelSequence":1,"snapshotVersion":"fixed-task-v1"},
+    {"kind":"model_permit","modelSequence":2,"snapshotVersion":"read-metadata-v1"},
+    {"kind":"model_settled","modelSequence":1,"permitRef":"dddddddddddddddddddddddddddddddddddddddddddddddd","outcome":"withheld"},
+    {"kind":"tool_proposal","tool":"local_read","arguments":{}},
+    {"kind":"cancel","reason":"cancelled"},
+    {"kind":"state"},
+    {"kind":"reply","operation":"tool_proposal","code":"completed","payload":{"view":{"status":"read_verified","byteCount":439,"truncated":false},"stepConsumed":true}},
+    {"kind":"reply","operation":"state","code":"none","payload":{"phase":"closed","reads":1,"models":2,"cleanup":"complete"}},
+    {"kind":"reply","operation":"model_settled","code":"completed","payload":{}},
+    {"kind":"reply","operation":"model_permit","code":"parent_denied","payload":{}}
+  ],
+  "invalid": [
+    {"kind":"tool_proposal","tool":"local_read","arguments":{"path":"SENTINEL_DO_NOT_READ"}},
+    {"kind":"tool_proposal","tool":"shell","arguments":{}},
+    {"kind":"model_permit","modelSequence":true,"snapshotVersion":"fixed-task-v1"},
+    {"kind":"model_permit","modelSequence":51,"snapshotVersion":"fixed-task-v1"},
+    {"kind":"model_settled","modelSequence":1,"permitRef":"bad","outcome":"completed"},
+    {"kind":"cancel","reason":"retry"},
+    {"kind":"state","remainingSteps":99},
+    {"kind":"reply","operation":"tool_proposal","code":"completed","payload":{"view":{"status":"read_verified","byteCount":439,"truncated":false,"text":"SENTINEL"},"stepConsumed":true}},
+    {"kind":"reply","operation":"tool_proposal","code":"completed","payload":{"view":{"status":"read_verified","byteCount":439,"truncated":false},"stepConsumed":false}},
+    {"kind":"reply","operation":"model_permit","code":"invented","payload":{}},
+    {"kind":"reply","operation":"state","code":"none","payload":{"phase":"ready","reads":2,"models":0,"cleanup":"complete"}}
+  ]
+}

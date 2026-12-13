@@ -1,0 +1,11 @@
+'use strict';
+const {test}=require('node:test'); const assert=require('node:assert/strict');
+const {intent,create,canonicalDirectory}=require('./trial-readonly-chat');
+test('explicit only',()=>{assert.equal(intent('帮我看看电脑QQ开了没有'),'qq');assert.equal(intent('帮我看看文件夹有多少文件'),'count');for(const s of ['如果帮我看看QQ开了没有','他说看看QQ开了没有','不要看看QQ开了没有','你好'])assert.equal(intent(s),null);});
+test('approval cancel does not read',async()=>{let reads=0;const win={isDestroyed:()=>false,isVisible:()=>true};const run=create({mainWindow:win,dialog:{showMessageBox:async()=>({response:0})}},{qq:async()=>{reads++;return true;}});assert.equal((await run({text:'帮我看看QQ开了没有'})).ok,false);assert.equal(reads,0);});
+test('approved receipt and isolation',async()=>{const win={isDestroyed:()=>false,isVisible:()=>true};const run=create({mainWindow:win,dialog:{showMessageBox:async()=>({response:1})}},{qq:async()=>true});const r=await run({text:'帮我看看QQ开了没有'});assert.equal(r.ok,false);assert.match(r.error,/DSH/);assert.equal((await run({text:'帮我看看QQ开了没有',quoteId:'quoted'})).ok,false);});
+test('directory denies network and links',()=>{assert.throws(()=>canonicalDirectory('\\\\host\\share'));assert.throws(()=>canonicalDirectory('C:\\link',{lstatSync:()=>({isSymbolicLink:()=>true,isDirectory:()=>true})}));});
+test('close during approval cancels',async()=>{let closed=false,reads=0;const win={isDestroyed:()=>closed};const run=create({mainWindow:win,dialog:{showMessageBox:async()=>{closed=true;return {response:1};}}},{qq:async()=>{reads++;}});assert.equal((await run({text:'帮我看看QQ开了没有'})).ok,false);assert.equal(reads,0);});
+
+test('cancelled pending approval never executes',async()=>{let approve;const win={isDestroyed:()=>false};const run=create({mainWindow:win,dialog:{showMessageBox:()=>new Promise(r=>approve=r)}});const pending=run({text:'帮我看看QQ开了没有'});const cancelled=run.cancel();approve({response:1});assert.equal((await pending).ok,false);assert.equal((await cancelled).cancelled,true);});
+test('merged actual two lines cannot fall through',async()=>{const run=create({});const result=await run({text:'帮我看看QQ开了没有\n\n你好',userParts:['帮我看看QQ开了没有','你好']});assert.equal(result.ok,false);assert.match(result.error,/单独/);});

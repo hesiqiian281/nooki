@@ -1,0 +1,26 @@
+'use strict';
+// Repair only the launch policy. The frozen R36 isolation payload/profile stay.
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process');
+const root=path.resolve(__dirname,'..'),target=path.join(root,'.runtime-cache/companion-ph1/acceptance-r36-isolated-20261113'),evidence=path.join(root,'.runtime-cache/r36-isolated-visible-20261113');
+const read=p=>JSON.parse(fs.readFileSync(p,'utf8')),hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+assert(!fs.existsSync(evidence));assert(!fs.existsSync(path.join(target,'launch-visible.cjs')));assert(!fs.existsSync(path.join(root,'Start-Companion-R36-Isolated-Acceptance-Visible.cmd')));
+const protectedFiles=read(path.join(root,'.runtime-cache/r36-isolated-acceptance-20261113/protected-before.json'));
+for(const [n,d] of Object.entries(read(path.join(target,'manifest.json'))))protectedFiles[path.relative(root,path.join(target,'bundle/win-unpacked',n))]=d;
+for(const [n,d] of Object.entries(read(path.join(target,'asar-stage-proof.json'))))protectedFiles[path.relative(root,path.join(target,'stage/app',n))]=d;
+for(const n of fs.readdirSync(root).filter(n=>/^Start-Companion.*\.cmd$/.test(n)))protectedFiles[n]=hash(fs.readFileSync(path.join(root,n)));
+protectedFiles[path.relative(root,path.join(target,'launch.cjs'))]=hash(fs.readFileSync(path.join(target,'launch.cjs')));
+for(const [n,d] of Object.entries(protectedFiles))assert.equal(hash(fs.readFileSync(path.join(root,n))),d,n);
+fs.mkdirSync(evidence);fs.writeFileSync(path.join(evidence,'protected-before.json'),JSON.stringify(protectedFiles,null,2));
+const git=spawnSync('git',['status','--short','--untracked-files=all'],{cwd:root,encoding:'utf8',windowsHide:true,maxBuffer:4*1024*1024});assert.equal(git.status,0);fs.writeFileSync(path.join(evidence,'git-before.txt'),git.stdout);
+const before={};for(const n of ['HANDOFF.md','TODO.md','docs/R27-cross-channel-delivery-plan.md'])before[n]=hash(fs.readFileSync(path.join(root,n)));fs.writeFileSync(path.join(evidence,'source-before.json'),JSON.stringify(before,null,2));
+const old=fs.readFileSync(path.join(target,'launch.cjs'),'utf8');let visible=old;
+const replace=(a,b)=>{assert.equal(visible.split(a).length,2,a);visible=visible.replace(a,b);};
+replace("['--check-only','--acceptance-probe']","['--check-only']");
+replace("process.argv.includes('--acceptance-probe')?['--acceptance-probe']:[]","[]");
+replace('windowsHide:true','windowsHide:false');
+replace('R36 isolated OFFLINE replay only;','R36 isolated VISIBLE OFFLINE replay only;');
+fs.writeFileSync(path.join(target,'launch-visible.cjs'),visible,{flag:'wx'});
+fs.writeFileSync(path.join(evidence,'launch-before.cjs'),old,{flag:'wx'});fs.writeFileSync(path.join(evidence,'launch-after.cjs'),visible,{flag:'wx'});
+fs.writeFileSync(path.join(root,'Start-Companion-R36-Isolated-Acceptance-Visible.cmd'),'@echo off\r\ncd /d "%~dp0"\r\n"D:\\chengku2\\node\\node.exe" "%~dp0.runtime-cache\\companion-ph1\\acceptance-r36-isolated-20261113\\launch-visible.cjs" %*\r\nif errorlevel 1 pause\r\n',{flag:'wx'});
+fs.writeFileSync(path.join(evidence,'owner.json'),JSON.stringify({taskId:'r36-isolated-visible-20261113',sourceThreadId:'6af6e0a3-cab8-8191-9df6-fd7c8bd0b038',status:'in_progress',scope:'visible_launch_only',startedAt:new Date().toISOString(),realApiCalls:0,realCredentialReads:0,qqOperations:0},null,2));
+console.log(JSON.stringify({protected:Object.keys(protectedFiles).length,newEntry:'Start-Companion-R36-Isolated-Acceptance-Visible.cmd',bundleUnchanged:true,profileUnchanged:true,port:18336}));

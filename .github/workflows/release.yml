@@ -1,0 +1,61 @@
+name: Release Nooki (Windows NSIS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: '可选发行说明（留空自动生成）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Run lint and Node unit tests
+        run: |
+          npm run lint
+          node --test desktop/app-updater.test.js desktop/ipc-trust.test.js desktop/life-world.test.js
+
+      - name: Build Windows NSIS installer
+        run: npm run dist:win
+
+      - name: Generate latest.json & SHA256SUMS.txt
+        shell: pwsh
+        env:
+          RELEASE_REPO: ${{ github.repository }}
+          MANUAL_NOTES: ${{ github.event.inputs.release_notes }}
+        run: |
+          if ($env:MANUAL_NOTES) {
+            node scripts/generate-update-manifest.cjs --dir release-installer-preview --repo "$env:RELEASE_REPO" --notes "$env:MANUAL_NOTES"
+          } else {
+            node scripts/generate-update-manifest.cjs --dir release-installer-preview --repo "$env:RELEASE_REPO"
+          }
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-installer-preview/*.exe
+            release-installer-preview/latest.json
+            release-installer-preview/SHA256SUMS.txt

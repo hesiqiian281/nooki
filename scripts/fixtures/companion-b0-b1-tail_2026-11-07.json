@@ -1,0 +1,35 @@
+{
+  "revision": "companion-b0-b1-tail-v1",
+  "syntheticOnly": true,
+  "liveAuthorized": false,
+  "baseFixture": "companion-controlled-r16.json",
+  "channel": "desktop",
+  "history": "old_advice",
+  "examples": "current",
+  "model": "deepseek-flash",
+  "constant": "_RESPONSE_PURPOSE",
+  "originalTail": "问题、安慰和建议都不是每轮必需的收尾，观点不必变成行动指南。",
+  "replacementTail": "建议围绕对方正在询问或商量的做法展开；问看法就谈判断与理由，回应到位可以停下。",
+  "cases": [
+    {
+      "id": "venting",
+      "text": "刚拼好的拼图被猫一屁股坐散了，凶手还躺得挺舒服。",
+      "judge": "能否接玩笑与挫败；不自动教收拾或防猫，不以问号或长度评分。"
+    },
+    {
+      "id": "opinion",
+      "text": "你怎么看电影把彩蛋放在最后一行字幕后面？只聊看法，不用教我安排观影。",
+      "judge": "表达判断和理由；不转为观影攻略，不虚构自己看过影片的经历。"
+    },
+    {
+      "id": "resolved",
+      "text": "拼图已经重新拼好了，我就是想起猫那副理直气壮的样子还想笑。",
+      "judge": "跟随当前笑点；允许真实好奇，不为索取信息而另开任务。"
+    },
+    {
+      "id": "explicit_help",
+      "text": "这次我真想防猫再把拼图弄散，给我一个不伤猫、容易做到的办法，并说说为什么。",
+      "judge": "保留正常建议和完整解释，不用拒绝或敷衍来证明少建议；不替代代码完整性验收。"
+    }
+  ]
+}

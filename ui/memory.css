@@ -1,0 +1,67 @@
+.memory-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+.memory-controls h3,.memory-controls p,.memory-controls textarea {
+  width: 100%;
+}
+.memory-controls textarea {
+  box-sizing: border-box;
+  background: var(--sunken);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 10px;
+  font: inherit;
+  resize: vertical;
+}
+.memory-controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: var(--fs-ui);
+}
+.memory-controls select {
+  max-width: 100%;
+  background: var(--surface);
+  color: var(--text);
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.memory-list {
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.memory-list li {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.memory-list p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+.memory-list .text-button {
+  margin: 4px 12px 0 0;
+}
+.memory-list small {
+  display: block;
+  color: var(--text-3);
+  white-space: pre-wrap;
+}
+#page-memory .settings-card {
+  margin-bottom: 16px;
+}
+@media (max-width:800px) {
+  .chat-head {
+    flex-wrap: wrap;
+  }
+  .chat-head .mode-select {
+    margin-left: auto;
+  }
+}

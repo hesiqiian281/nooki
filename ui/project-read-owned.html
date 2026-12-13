@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>自有项目只读诊断</title>
+<link rel="stylesheet" href="project-read-owned.css">
+<main><h1>自有项目只读诊断</h1><p>仅打开本次生成的固定测试项目。确认前只核对元数据；正文读取、目录浏览、分段阅读与字面搜索共用原任务期限和动作额度。</p>
+<p>默认关闭的独立候选；未接正式 Agent，不支持选择真实目录，不运行项目代码，不修改文件或回传模型。</p>
+<div class="toolbar"><button id="select">建立自有源</button><button id="confirm" disabled>确认本地读取</button><button id="clear">清除并回收</button><button id="cancel">停止</button></div>
+<p id="status" role="status">正在连接独立主机…</p><pre id="facts"></pre>
+<section><h2>目录</h2><div class="toolbar"><button id="root" disabled>根目录</button><button id="more" disabled>下一页</button></div><ul id="entries"></ul></section>
+<section><h2>字面搜索</h2><label>文字 <input id="query" maxlength="64" value="owned"></label><button id="search" disabled>搜索</button><pre id="matches"></pre></section>
+<section><h2>分段阅读</h2><p id="filename">尚未选择文件</p><button id="next" disabled>读取下一段</button><pre id="text"></pre></section>
+</main><script src="project-read-owned.js"></script></html>

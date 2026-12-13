@@ -1,0 +1,17 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),Module=require('node:module'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const e=path.resolve(__dirname,'../.runtime-cache/r44-startup-log-fix-20261114');
+assert.equal(Number(fs.readFileSync(path.join(e,'target-and-adjacent.log.exit'),'utf8').trim()),0);
+const p=JSON.parse(fs.readFileSync(path.join(e,'preflight.json'),'utf8')),prior=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../.runtime-cache/r44-joint-diagnostic-20261114/preflight.json'),'utf8'));
+const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+for(const name of ['desktop/isolated-joint.cjs','desktop/joint-io-diagnostic.cjs'])assert.equal(hash(fs.readFileSync(path.join(p.app,name))),prior.appProof[name],'same original diagnostic guard');
+const base=fs.readFileSync(path.join(p.sourceCandidate,'stage/app/desktop/main.js'),'utf8');
+assert.equal(fs.readFileSync(path.join(p.app,'desktop/main.js'),'utf8'),require('./fixtures/r44-startup-log-patch.cjs')(base));
+assert.equal(hash(fs.readFileSync(path.join(p.app,'desktop/log-buffer.js'))),hash(fs.readFileSync(path.join(p.sourceCandidate,'stage/app/desktop/log-buffer.js'))));
+assert.equal(hash(fs.readFileSync(path.resolve(__dirname,'../desktop/log-buffer.js'))),hash(fs.readFileSync(path.join(p.app,'desktop/log-buffer.js'))),'four original adjacent methods test same unchanged module');
+const original=path.join(__dirname,'check-r44-joint-admission.cjs');
+let code=fs.readFileSync(original,'utf8').replaceAll('r44-joint-start-audit-20261114','r44-startup-log-fix-20261114');
+code=code.replace("'desktop/backend-bridge.js'];","'desktop/backend-bridge.js','desktop/main.js'];");
+assert(code.includes("'desktop/backend-bridge.js','desktop/main.js']"));
+code=code.replace('businessAndPermissionHandlersUnchanged:true','ordinaryBusinessAndPermissionHandlersUnchanged:true,loggingMainPatched:true');
+const compiled=new Module(original,module);compiled.filename=original;compiled.paths=module.paths;compiled._compile(code,original);

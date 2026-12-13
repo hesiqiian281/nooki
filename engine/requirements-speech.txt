@@ -1,0 +1,3 @@
+# Optional offline QQ voice transcription. The model itself is downloaded only
+# if this feature is used and is stored under the app's private data directory.
+faster-whisper

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桌面角色与关系</title>
+<link rel="stylesheet" href="/console/desktop/assets/tokens.css">
+<link rel="stylesheet" href="/console/desktop/assets/management.css">
+<link rel="stylesheet" href="/console/desktop/assets/console-theme.css">
+<script src="/console/desktop/assets/api.js" defer></script>
+<script src="/console/desktop/assets/stage-profile-editor.js" defer></script>
+<script src="/console/desktop/assets/relation-events.js" defer></script>
+<script src="/console/desktop/assets/management.js" defer></script></head>
+<body>
+<header><a id="management-back" href="/console#tab-f_relation">返回控制台</a><h1>桌面角色与关系</h1><p>管理当前应用的数据。桌面与 QQ 分账；阶段卡仅影响桌面回复，不修改 QQ 的好感。</p></header>
+<nav class="management-nav" aria-label="管理内容"><a href="#relationship">当前关系</a><a href="#stage-profile-editor">阶段与风格</a><a href="#relation-events-panel">证据与纠正</a></nav>
+<section class="settings-card" id="relationship">
+<h2>当前关系</h2>
+<div class="stage-editor-grid">
+<label>查看角色<select id="relationship-role"><option value="">默认会话</option></select></label>
+<label>查看模式<select id="relationship-mode"><option value="hybrid">工作＋陪伴</option><option value="companion">陪伴</option><option value="work">工作</option></select></label>
+</div>
+<div id="relationship-bond"></div><div id="relationship-milestones"></div>
+<p id="relationship-values" aria-live="polite">正在读取…</p><p id="relationship-note"></p>
+<label class="stage-enable-row"><input type="checkbox" id="relationship-enabled">记录此角色桌面会话的关系成长</label>
+<button type="button" id="relationship-refresh" class="window-button">刷新关系与证据</button>
+<p id="management-status" role="status"></p>
+</section>
+        <section class="settings-card stage-editor-card" id="stage-profile-editor" aria-labelledby="stage-editor-title">
+          <h3 id="stage-editor-title">角色阶段与风格 · 桌面聊天</h3>
+          <p class="stage-editor-help">阶段卡是原人设的增量，默认关闭，不更换身份或改写记忆。可选手动固定或平滑自动成长；升档需连续达标和明确反馈，心情不直接换档。编辑选角不切换聊天角色。</p>
+          <div class="stage-editor-top"><label>编辑角色<select id="stage-role"><option value="">请选择角色</option></select></label><small id="stage-editor-dirty">请选择角色</small></div>
+          <p id="stage-editor-warnings" class="stage-editor-warnings" role="status" hidden></p>
+          <div class="stage-editor-scroll" id="stage-editor-scroll">
+            <fieldset class="stage-editor-fields" id="stage-editor-fields">
+              <label class="stage-enable-row"><input id="stage-enabled" type="checkbox">启用此角色阶段卡（只影响后续桌面陪伴／混合回复）</label>
+              <div class="stage-editor-grid">
+                <label>稳定风格<select id="stage-style"><option value="original">原设</option><option value="gentle">温柔</option><option value="tsundere">傲娇</option><option value="lively">活泼</option><option value="calm">冷静</option></select></label>
+                <label>关系类型<select id="stage-kind"><option value="friendship">朋友／伙伴</option><option value="romance">恋爱风格（尊重明确意愿与边界）</option></select></label>
+                <label>阶段选择<select id="stage-selection"><option value="manual">手动固定（兼容旧配置）</option><option value="auto">自动成长（有门槛与证据）</option></select></label>
+                <label>手动固定阶段（自动模式不使用此项）<select id="stage-active"><option value="low">低阶段</option><option value="medium">中阶段</option><option value="high">高阶段</option></select></label>
+              </div>
+              <details><summary>自动成长门槛（保存前校验顺序）</summary><div class="stage-editor-grid">
+                <label>进入中阶段 · 好感<input id="stage-rule-medium_enter" type="number" min="-100" max="100" value="10"></label>
+                <label>退回低阶段 · 好感低于<input id="stage-rule-medium_exit" type="number" min="-100" max="100" value="0"></label>
+                <label>进入高阶段 · 好感<input id="stage-rule-high_enter" type="number" min="-100" max="100" value="65"></label>
+                <label>退回中阶段 · 好感低于<input id="stage-rule-high_exit" type="number" min="-100" max="100" value="55"></label>
+                <label>进入高阶段 · 信任<input id="stage-rule-trust_enter" type="number" min="-100" max="100" value="35"></label>
+                <label>高阶段退档 · 信任低于<input id="stage-rule-trust_exit" type="number" min="-100" max="100" value="25"></label>
+                <label>连续有效互动（3–10）<input id="stage-rule-turns" type="number" min="3" max="10" value="3"></label>
+              </div></details>
+              <div class="stage-tabs" role="tablist" aria-label="编辑不同阶段"><button type="button" class="window-button active" data-stage-tab="low" role="tab" aria-selected="true">低阶段</button><button type="button" class="window-button" data-stage-tab="medium" role="tab" aria-selected="false">中阶段</button><button type="button" class="window-button" data-stage-tab="high" role="tab" aria-selected="false">高阶段</button></div>
+              <h3 id="stage-card-heading">低阶段</h3>
+              <div class="stage-editor-grid">
+                <label>口吻（最多 400 字）<textarea id="stage-tone" maxlength="400" rows="3"></textarea></label>
+                <label>亲近尺度（最多 300 字）<textarea id="stage-closeness" maxlength="300" rows="3"></textarea></label>
+                <label>主动性（最多 300 字）<textarea id="stage-initiative" maxlength="300" rows="3"></textarea></label>
+                <label>称呼规则（最多 300 字）<textarea id="stage-address" maxlength="300" rows="3"></textarea></label>
+                <label class="stage-wide">情感表达（最多 300 字）<textarea id="stage-emotion" maxlength="300" rows="2"></textarea></label>
+                <label class="stage-wide">互动边界（每行一条，最多 6 条，每条 120 字）<textarea id="stage-boundaries" rows="3"></textarea></label>
+              </div>
+              <h3>表达样例</h3><p class="stage-editor-help">只用于展示风格，不作为真实经历或记忆。每条双方话语最多 200 字；成对填写，可以留空。</p>
+              <div class="stage-example-row"><span>日常</span><label>对方<textarea id="stage-example-daily-user" maxlength="200" rows="2"></textarea></label><label>角色<textarea id="stage-example-daily-her" maxlength="200" rows="2"></textarea></label></div>
+              <div class="stage-example-row"><span>求助</span><label>对方<textarea id="stage-example-help-user" maxlength="200" rows="2"></textarea></label><label>角色<textarea id="stage-example-help-her" maxlength="200" rows="2"></textarea></label></div>
+              <div class="stage-example-row"><span>情绪低落</span><label>对方<textarea id="stage-example-low_mood-user" maxlength="200" rows="2"></textarea></label><label>角色<textarea id="stage-example-low_mood-her" maxlength="200" rows="2"></textarea></label></div>
+              <div class="stage-example-row"><span>意见分歧</span><label>对方<textarea id="stage-example-disagreement-user" maxlength="200" rows="2"></textarea></label><label>角色<textarea id="stage-example-disagreement-her" maxlength="200" rows="2"></textarea></label></div>
+            </fieldset>
+          </div>
+          <div class="stage-editor-actions"><button id="stage-save" class="primary-button" type="button">保存阶段配置</button><button id="stage-cancel" class="window-button" type="button">取消／重载</button><button id="stage-example" class="window-button" type="button">填入自写示例</button><button id="stage-import" class="window-button" type="button">导入到草稿</button><button id="stage-export" class="window-button" type="button" title="只导出已保存配置，不包含未保存的草稿">导出保存配置</button></div>
+          <div class="stage-editor-top"><label>预览模式<select id="stage-preview-mode"><option value="hybrid">工作＋陪伴</option><option value="companion">陪伴</option><option value="work">工作（不使用阶段卡）</option></select></label><button id="stage-preview" class="window-button" type="button">预览当前编辑阶段 · 不调用模型</button></div>
+          <p id="stage-editor-status" class="stage-editor-status" role="status">选择角色后即可编辑；草稿不会自动保存。</p>
+          <section id="stage-preview-output" class="stage-preview-output" hidden><h3>规则拼接预览</h3><p id="stage-preview-note"></p><pre id="stage-preview-text"></pre></section>
+        </section>
+
+<section class="settings-card"><h2>关系证据与纠正</h2>
+<p>证据来自选中角色的最近用户原话，不需要先切换聊天角色。不会直接覆盖好感分数。</p>
+            <details id="relation-events-panel"><summary>关系证据与纠正</summary>
+              <p>自动只采信明确支持反馈；用户报告不等于客观事实已验证。确认正向事件最多好感／信任各 +1；失信最多 -1／-2，每日负向上限 4。边界说明不扣分。纠正仅不再采信证据，不倒算数值或覆盖后续互动。</p>
+              <button id="relation-events-refresh" class="text-button" type="button">查看本会话全部事件</button>
+              <ul id="relation-events-list"></ul>
+              <div class="relation-event-fields">
+                <label>证据用户消息<select id="relation-event-source"></select></label>
+                <label>原话片段（2–120 字）<textarea id="relation-event-quote" maxlength="120" rows="2"></textarea></label>
+                <label>事件类别<select id="relation-event-kind"><option value="boundary">边界说明（不扣分）</option><option value="support">支持反馈</option><option value="promise_kept">守约反馈</option><option value="repair">关系修复</option><option value="trust_loss">确认失信（负向上限）</option></select></label>
+                <label>确认／纠正说明<input id="relation-event-reason" maxlength="120" placeholder="2–120 字，不含敏感信息"></label>
+                <label><input id="relation-event-confirmed" type="checkbox">我确认这是本角色的关系事件，理解数值影响</label>
+                <button id="relation-event-submit" class="text-button" type="button">确认登记（不会自动重试）</button>
+                <p id="relation-event-status" role="status"></p>
+              </div>
+            </details>
+</section>
+</body></html>

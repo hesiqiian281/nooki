@@ -1,0 +1,24 @@
+{
+  "node": "D:/chengku2/node/node.exe",
+  "installed": "C:/Users/98043/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh",
+  "pin": {
+    "schema": 1,
+    "version": "0.2.1-rc.2",
+    "files": {
+      "package.json": "bea4288aa88eb54efe829686553100a75fdf09d11c5e3bf6b329badb9a0368dd",
+      "node_modules/@deepseek-ai/cordis/lib/index.js": "6a9394c0877ff45218818c6e815edd038f8057e1a1deb390a8d43ec81c57691e",
+      "node_modules/@deepseek-ai/cordis-plugin-timer/lib/index.js": "aab5832ebcefccd223b16ff3e8f09ca611841f53352c8439ea3acf7cc11ad002",
+      "node_modules/@deepseek-ai/dsh-llm/lib/index.js": "d18d8ae4c8d961e628708c1e4698e09716a0ebb80e55a672e0bde1029bec1155",
+      "node_modules/@deepseek-ai/dsh-session-projection/lib/index.js": "7dc2b212819baf4fc292751054d30b97afcbdee0a4733230abf92c6722e6550c",
+      "node_modules/@deepseek-ai/dsh-session/lib/index.js": "2f5dd07cb5c744a29abbb8003a8a4cefd9e582c6e2538074ca299a0ddd02a3bf",
+      "node_modules/@deepseek-ai/dsh-agent/lib/index.js": "7b59cf82c2784c25bdce4e3e24e5e5303b02b9f1003efacf50255492d17baf8b",
+      "node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js": "7be9f7aafbf345d01ddcc12fd297b16e9a1d41283a6a04073b867becca0bf020",
+      "node_modules/@deepseek-ai/dsh-tools/lib/index.js": "1e53932e7c4213ea24a7d87f06960b7a7702cb21f8a5741c97242b4a470a442a",
+      "node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js": "973dd78679b2661d6f492343bc22b124ae958aa597d3b36c698a2c650f909984",
+      "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": "cf57e3ecd487ac5c2553455aaa5cef2c6fb41e6bd61be5aa455675d1d7193033",
+      "node_modules/@deepseek-ai/dsh-acp/lib/index.js": "9df25827fbf2ac7c0b168f22e5bea151153c1492ef118511be96688dc3039989",
+      "node_modules/@deepseek-ai/dsh-user-approval/lib/index.js": "6a5ad1ba3c3dc3abbbae52e6c8c4463970ee0c1c8988cebb0d5cf2acd17ee90b",
+      "node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node": "eb0587c804bb76262968bf83028528da4dc2d4322f558845cce205c709e2ba20"
+    }
+  }
+}

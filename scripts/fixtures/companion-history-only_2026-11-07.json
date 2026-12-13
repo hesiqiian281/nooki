@@ -1,0 +1,26 @@
+{
+  "revision": "companion-history-only-v1",
+  "syntheticOnly": true,
+  "liveAuthorized": false,
+  "baseFixture": "companion-controlled-r16.json",
+  "caseFixture": "companion-b0-b1-tail_2026-11-07.json",
+  "channel": "desktop",
+  "fixedPolicy": "B0-original-lean",
+  "fixedExamples": "E0-current",
+  "model": "deepseek-flash",
+  "targetEndpoint": "https://api.deepseek.com/chat/completions",
+  "targetMessageIndex": 2,
+  "oldUser": "合成旧话题：刚折好的纸花被风吹歪了。",
+  "H0": "先找胶水固定，别急，补好以后再检查一遍。",
+  "H1": "刚折好的纸花，偏偏碰上这阵风。",
+  "futureReplicatesPerArmPerCondition": 3,
+  "baselineFrozenDirectory": ".runtime-cache/companion-controlled-review/b0-b1-mubqi53i",
+  "limitations": [
+    "Only the whole historical assistant reply is varied; length, tone and particular words are not separated.",
+    "Both arms retain the same paper-flower topic; this is not history versus no history.",
+    "Four independent one-turn conditions, not generated continuous dialogue or unseen holdout cases.",
+    "Opinion input has an explicit no-advice boundary; not a test of stable implicit intent recognition.",
+    "Historical-topic leakage in these synthetic requests does not diagnose real memory or a cross-channel bridge.",
+    "Future24-draw schedule is an unapproved design only; no live plan, credentials or request allowance."
+  ]
+}

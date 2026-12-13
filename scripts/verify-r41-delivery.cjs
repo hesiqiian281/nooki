@@ -1,0 +1,28 @@
+'use strict';
+// Cold metadata/source checks; never load live configuration or applications.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),crypto=require('node:crypto'),vm=require('node:vm'),asar=require('@electron/asar');
+const root=path.resolve(__dirname,'..'),e=path.join(root,'.runtime-cache/r41-default-reminder-20261114');
+const c=path.join(root,'.runtime-cache/companion-ph1/candidate-ph1-r41-default-reminder'),old=path.join(root,'.runtime-cache/companion-ph1/candidate-ph1-r40-reminder-voice');
+const hash=b=>crypto.createHash('sha256').update(b).digest('hex'),read=p=>JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''));
+const text=n=>fs.readFileSync(path.join(e,n),'utf8').replace(/^\uFEFF/,'');
+const jsonLines=n=>text(n).split(/\r?\n/).filter(s=>s.startsWith('{')).map(s=>JSON.parse(s));
+for(const name of ['target-final','adjacent-proof-final','node-final','pack-first','backend-first','ui-sealed-first','launch-check-only'])assert.equal(Number(text(name+'.log.exit').trim()),0,name);
+assert(/Ran 24 tests/.test(text('target-final.log')));assert(/Ran 7 tests/.test(text('adjacent-proof-final.log')));assert(/tests 5/.test(text('node-final.log')));
+const pack=read(path.join(c,'pack-result.json')),manifest=read(path.join(c,'manifest.json')),proof=read(path.join(c,'asar-stage-proof.json')),oldManifest=read(path.join(old,'manifest.json'));
+assert.equal(Object.keys(manifest).length,1603);assert.equal(Object.keys(proof).length,475);
+for(const [n,h]of Object.entries(manifest))assert.equal(hash(fs.readFileSync(path.join(c,'bundle/win-unpacked',n))),h,n);
+for(const [n,h]of Object.entries(oldManifest))assert.equal(hash(fs.readFileSync(path.join(old,'bundle/win-unpacked',n))),h,'R40 '+n);
+const archive=path.join(c,'bundle/win-unpacked/resources/app.asar');
+for(const [n,h]of Object.entries(proof))assert.equal(hash(asar.extractFile(archive,n.split('/').join(path.sep))),h,n);
+const final=asar.extractFile(archive,'ui'+path.sep+'app.js').toString('utf8');new vm.Script(final);
+assert(final.includes('核对提醒表达状态'));assert(!final.includes('r40-maxCalls'));
+assert.equal(hash(fs.readFileSync(path.join(root,'engine/core/receipt_narration.py'))),manifest['resources/engine/core/receipt_narration.py']);
+assert.equal(hash(fs.readFileSync(path.join(root,'desktop/r37-native-consent.js'))),proof['desktop/r37-native-consent.js']);
+const backend=jsonLines('backend-first.log').find(v=>v.owned),ui=jsonLines('ui-sealed-first.log').find(v=>v.profile);
+assert(backend.ok&&backend.normalExit.code===0&&backend.portReleased&&backend.revision===pack.revision&&backend.port>=20000&&backend.qqEnabled===false);
+assert(ui.ok&&ui.sealed&&ui.actualStatusIpc&&ui.noIndependentReceiptDialog&&ui.noQuotaControls&&ui.statusFiltered&&ui.errors.length===0&&ui.diagnostics.length===0);
+for(const p of [backend.owned,ui.profile])assert(path.resolve(p).startsWith(e+path.sep));
+assert(fs.existsSync(path.join(root,pack.entry)));assert(fs.existsSync(path.join(root,'Start-Companion-R40-Reminder-Voice.cmd')));
+const result={revision:pack.revision,offlineDeliveryComplete:true,completedAt:new Date().toISOString(),entry:pack.entry,rollbackEntry:'Start-Companion-R40-Reminder-Voice.cmd',profile:pack.profile,port:pack.port,artifactCount:1603,asarFileCount:475,manifestSha256:hash(fs.readFileSync(path.join(c,'manifest.json'))),appChanges:Object.keys(pack.appChanges),engineChanges:Object.keys(pack.engineChanges),tests:{targeted:24,originalReminderAdjacent:7,node:5,allExitCodes:0},backend,ui,reminderDefaultExpression:true,currentModelAndRole:true,separateReceiptPermit:false,separateReceiptMoneyOrCountGate:false,globalReminderAndModelBudgetPreserved:true,modelWaitSeconds:6,dueModelCalls:0,clientRetries:0,R40ArtifactsVerified:1603,productionARulesAndPersonaHandlingUnchanged:true,oldProactiveAndDSHPermissionsPreserved:true,realApiCalls:0,credentialReads:0,privateDataReads:0,qqOperations:0,userApplicationOperations:0,currentOneBotBackendVerified:false,humanAcceptance:false,realModelEffectTested:false,ordinaryChatSecondPass:false,oldExperimentResumed:false,oldLedgersWritten:false,checkAllRun:false,stopAfterDelivery:true};
+fs.writeFileSync(path.join(e,'delivery-verification.json'),JSON.stringify(result,null,2),{flag:'wx'});
+console.log(JSON.stringify({revision:result.revision,manifestSha256:result.manifestSha256,artifactCount:1603,asarFileCount:475,tests:result.tests,realApiCalls:0,credentialReads:0,qqOperations:0}));

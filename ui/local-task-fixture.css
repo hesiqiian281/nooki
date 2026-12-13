@@ -1,0 +1,12 @@
+:root { color-scheme: dark; font-family: "Microsoft YaHei", sans-serif; background: #101720; color: #e6edf3; }
+body { margin: 0; }
+main { max-width: 620px; padding: 28px; }
+h1 { font-size: 25px; margin: 8px 0 16px; }
+p { line-height: 1.7; color: #b8c5d1; }
+.label { font-size: 13px; margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0; }
+button { font: inherit; border: 1px solid #485c70; background: #1b2c3b; color: #e6edf3; padding: 8px 14px; border-radius: 5px; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible { outline: 2px solid #86baf5; outline-offset: 3px; }
+output { display: block; font-size: 17px; line-height: 1.6; }
+.note { font-size: 13px; margin-top: 28px; }

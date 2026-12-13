@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "messages": {
+    "web_plan_shape_denied": "公开计划的必需字段或结构不符，未继续执行。",
+    "web_plan_goal_mismatch": "公开计划改写了原任务，未继续执行。",
+    "web_plan_route_mismatch": "公开计划路线不属于本次浏览器任务，未继续执行。",
+    "web_plan_revision_denied": "公开计划修订号不连续或超过上限，未继续执行。",
+    "web_plan_decision_denied": "公开计划的下一步决定无效，未继续执行。",
+    "web_plan_information_denied": "公开计划的待补充信息格式或数量无效，未继续执行。",
+    "web_plan_subgoals_denied": "公开计划的子目标数量或结构无效，未继续执行。",
+    "web_plan_subgoal_shape_denied": "公开计划的子目标缺少字段或夹带未知字段，未继续执行。",
+    "web_plan_subgoal_id_denied": "公开计划的子目标编号无效或重复，未继续执行。",
+    "web_plan_subgoal_title_denied": "公开计划的子目标标题格式无效，未继续执行。",
+    "web_plan_tool_denied": "公开计划包含本任务未开放的工具，未继续执行。",
+    "web_plan_criterion_denied": "公开计划的成功判据不属于当前目录，未继续执行。",
+    "web_plan_rewrite_denied": "公开计划修订移除或改写了已有子目标，未继续执行。",
+    "web_plan_missing": "模型尚未建立本任务公开计划，未执行下一步动作。"
+  }
+}

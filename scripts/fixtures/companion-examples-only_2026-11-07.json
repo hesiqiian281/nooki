@@ -1,0 +1,22 @@
+{
+  "revision": "companion-examples-only-v1",
+  "syntheticOnly": true,
+  "liveAuthorized": false,
+  "baseFixture": "companion-controlled-r16.json",
+  "caseFixture": "companion-b0-b1-tail_2026-11-07.json",
+  "channel": "desktop",
+  "history": "old_advice",
+  "model": "deepseek-flash",
+  "fixedPolicy": "B0-original-lean",
+  "constant": "_SOCIAL_EXAMPLES",
+  "arms": {"E0": "current", "E1": "choice-body-with-current-header"},
+  "preserveCommonSourceHeader": true,
+  "baselineFrozenDirectory": ".runtime-cache/companion-controlled-review/b0-b1-mubqi53i",
+  "limitations": [
+    "Whole example-body set comparison; not a single-utterance or token-count experiment.",
+    "Current has nine dialogue pairs; existing choice has eight and no explicit question demonstration.",
+    "Curiosity permission, persona examples and all rule/protection text stay fixed.",
+    "The same four prior synthetic inputs are reused for continuity, not unseen holdout cases.",
+    "Offline transport capture only; no naturalness or provider behavior claim."
+  ]
+}

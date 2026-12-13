@@ -1,0 +1,255 @@
+{
+  "scene": "teashop",
+  "worldWidthPx": 768,
+  "worldHeightPx": 512,
+  "artPxPerTile": 32,
+  "ground": "assets/town/hd/layers/teashop/ground.png",
+  "windowBackdrop": {
+    "artRect": [
+      310,
+      20,
+      470,
+      138
+    ],
+    "x": 155.0,
+    "y": 10.0,
+    "w": 80.0,
+    "h": 59.0,
+    "variants": {
+      "day_clear": "assets/town/hd/layers/teashop/windows/day_clear.png",
+      "dawn": "assets/town/hd/layers/teashop/windows/dawn.png",
+      "dusk": "assets/town/hd/layers/teashop/windows/dusk.png",
+      "night_clear": "assets/town/hd/layers/teashop/windows/night_clear.png",
+      "cloudy": "assets/town/hd/layers/teashop/windows/cloudy.png",
+      "rain": "assets/town/hd/layers/teashop/windows/rain.png",
+      "night_rain": "assets/town/hd/layers/teashop/windows/night_rain.png",
+      "snow": "assets/town/hd/layers/teashop/windows/snow.png"
+    }
+  },
+  "props": [
+    {
+      "id": "back_bar_shelf",
+      "sprite": "back_bar_shelf",
+      "file": "assets/town/hd/layers/teashop/back_bar_shelf.png",
+      "artRect": [
+        32,
+        76,
+        244,
+        294
+      ],
+      "x": 16.0,
+      "y": 38.0,
+      "w": 106.0,
+      "h": 109.0,
+      "footY": 76.0
+    },
+    {
+      "id": "window_vase",
+      "sprite": "window_vase",
+      "file": "assets/town/hd/layers/teashop/window_vase.png",
+      "artRect": [
+        432,
+        92,
+        486,
+        162
+      ],
+      "x": 216.0,
+      "y": 46.0,
+      "w": 27.0,
+      "h": 35.0,
+      "footY": 78.0
+    },
+    {
+      "id": "plant_tr",
+      "sprite": "porcelain_plant",
+      "file": "assets/town/hd/layers/teashop/porcelain_plant.png",
+      "artRect": [
+        677,
+        96,
+        745,
+        238
+      ],
+      "x": 338.5,
+      "y": 48.0,
+      "w": 34.0,
+      "h": 71.0,
+      "footY": 111.0
+    },
+    {
+      "id": "booth_up_ch_l",
+      "sprite": "velvet_chair_l",
+      "file": "assets/town/hd/layers/teashop/velvet_chair_l.png",
+      "artRect": [
+        494,
+        154,
+        550,
+        242
+      ],
+      "x": 247.0,
+      "y": 77.0,
+      "w": 28.0,
+      "h": 44.0,
+      "footY": 115.0
+    },
+    {
+      "id": "booth_up_ch_r",
+      "sprite": "velvet_chair_r",
+      "file": "assets/town/hd/layers/teashop/velvet_chair_r.png",
+      "artRect": [
+        615,
+        154,
+        671,
+        242
+      ],
+      "x": 307.5,
+      "y": 77.0,
+      "w": 28.0,
+      "h": 44.0,
+      "footY": 115.0
+    },
+    {
+      "id": "booth_up_table",
+      "sprite": "dessert_table",
+      "file": "assets/town/hd/layers/teashop/dessert_table.png",
+      "artRect": [
+        542,
+        138,
+        622,
+        246
+      ],
+      "x": 271.0,
+      "y": 69.0,
+      "w": 40.0,
+      "h": 54.0,
+      "footY": 117.0
+    },
+    {
+      "id": "bar_counter",
+      "sprite": "bar_counter",
+      "file": "assets/town/hd/layers/teashop/bar_counter.png",
+      "artRect": [
+        22,
+        148,
+        308,
+        304
+      ],
+      "x": 11.0,
+      "y": 74.0,
+      "w": 143.0,
+      "h": 78.0,
+      "footY": 145.0
+    },
+    {
+      "id": "lamp_right",
+      "sprite": "lamp_console",
+      "file": "assets/town/hd/layers/teashop/lamp_console.png",
+      "artRect": [
+        698,
+        224,
+        746,
+        322
+      ],
+      "x": 349.0,
+      "y": 112.0,
+      "w": 24.0,
+      "h": 49.0,
+      "footY": 155.0
+    },
+    {
+      "id": "booth_lo_ch_l",
+      "sprite": "velvet_chair_l",
+      "file": "assets/town/hd/layers/teashop/velvet_chair_l.png",
+      "artRect": [
+        494,
+        274,
+        550,
+        362
+      ],
+      "x": 247.0,
+      "y": 137.0,
+      "w": 28.0,
+      "h": 44.0,
+      "footY": 175.0
+    },
+    {
+      "id": "booth_lo_ch_r",
+      "sprite": "velvet_chair_r",
+      "file": "assets/town/hd/layers/teashop/velvet_chair_r.png",
+      "artRect": [
+        615,
+        274,
+        671,
+        362
+      ],
+      "x": 307.5,
+      "y": 137.0,
+      "w": 28.0,
+      "h": 44.0,
+      "footY": 175.0
+    },
+    {
+      "id": "booth_lo_table",
+      "sprite": "dessert_table",
+      "file": "assets/town/hd/layers/teashop/dessert_table.png",
+      "artRect": [
+        542,
+        258,
+        622,
+        366
+      ],
+      "x": 271.0,
+      "y": 129.0,
+      "w": 40.0,
+      "h": 54.0,
+      "footY": 177.0
+    },
+    {
+      "id": "console_right",
+      "sprite": "console_vase",
+      "file": "assets/town/hd/layers/teashop/console_vase.png",
+      "artRect": [
+        696,
+        288,
+        748,
+        436
+      ],
+      "x": 348.0,
+      "y": 144.0,
+      "w": 26.0,
+      "h": 74.0,
+      "footY": 212.0
+    },
+    {
+      "id": "console_left",
+      "sprite": "console_vase",
+      "file": "assets/town/hd/layers/teashop/console_vase.png",
+      "artRect": [
+        20,
+        266,
+        78,
+        436
+      ],
+      "x": 10.0,
+      "y": 133.0,
+      "w": 29.0,
+      "h": 85.0,
+      "footY": 212.0
+    },
+    {
+      "id": "door_lantern",
+      "sprite": "door_lantern",
+      "file": "assets/town/hd/layers/teashop/door_lantern.png",
+      "artRect": [
+        418,
+        398,
+        448,
+        452
+      ],
+      "x": 209.0,
+      "y": 199.0,
+      "w": 15.0,
+      "h": 27.0,
+      "footY": 224.0
+    }
+  ]
+}

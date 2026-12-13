@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NL-PH1-R22 B短回复与DSH只读工作</title>
+  <link rel="stylesheet" href="b-work-trial.css">
+</head>
+<body>
+  <header><div><h1>鲸鱼娘 <span>B短回复 · DSH只读工作 R22</span></h1><p id="version">独立桌面试用 · 正在核对后端</p></div><button id="quit" type="button">退出试用</button></header>
+  <main>
+    <section class="work-intro"><strong>闲聊用B；明确的样例核对可提请内部DSH。</strong><p>例如：帮我看看样例需求文档，还有哪些地方没明确</p><p>仅两份合成样例。模型先提案，主机复核；批准后才读取并发送给官方模型。真实供应商工作链尚待验收，没有模拟成功回退。</p></section>
+    <details class="setup" open id="setup"><summary>本次聊天及已批准工作的官方凭据 <span id="key-status">未填写</span></summary>
+      <p>官方 DeepSeek · deepseek-flash · 思考 MAX · 零自动重试。只在你按“发送”后调用。</p>
+      <form id="key-form"><label for="key">官方 API key</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="手动填写；只在内存保留到退出"><button type="submit">用于本次会话</button><button id="forget-key" type="button">移除凭据</button></form>
+      <p class="muted">不读取旧配置，不保存key。聊天/路由：MAX、整体100000 token。DSH：思考关闭、每次8192、最多两次、零重试，批准时另确认人民币条件预留¥4.33；均按实际用量计费，不继承旧实验预算。</p>
+    </details>
+    <section id="work-tasks" aria-label="只读任务" aria-live="polite"></section>
+    <section id="messages" aria-label="N1试用对话" aria-live="polite"><div class="empty" id="empty"><h2>从一句日常分享开始</h2><p>这是独立的新对话。旧人设、Clean历史和QQ连接均未导入。</p><p>也可以直接认真提问，或接着聊完再自然道别。</p></div></section>
+    <div id="notice" role="status"></div>
+    <form id="composer"><label class="sr-only" for="input">给鲸鱼娘的消息</label><textarea id="input" rows="3" maxlength="8000" placeholder="在这里聊天。Enter发送，Shift+Enter换行。" disabled></textarea><button id="send" type="submit" disabled>发送</button></form>
+    <footer>任务与陪伴上下文隔离 · 无QQ、搜索、长期记忆或电脑操作 · 任务仅应用层隔离
+      <details><summary>查看N1与冻结B短回复原文</summary><p>N1全文不改，仅加11月11日冻结短口语段。工作能力说明单列，不是144次实验相同请求。短回复不强制裁句，认真求助仍可展开。</p><pre id="persona"></pre><pre id="short-style"></pre></details>
+    </footer>
+  </main>
+  <script src="chat-presentation.js"></script><script src="b-work-trial.js"></script>
+</body>
+</html>

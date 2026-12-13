@@ -1,0 +1,1779 @@
+<!doctype html>
+<html lang="zh-CN" data-shared-settings="true" data-build-revision="r47-dsh-daily-turns-plugin-status">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: http://127.0.0.1:18181 http://127.0.0.1:18281; media-src 'self' blob:; frame-src http://127.0.0.1:18181 http://127.0.0.1:18281; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>栖隅 · Nooki</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="chat.css">
+  <link rel="stylesheet" href="preferences.css">
+  <link rel="stylesheet" href="memory.css">
+  <link rel="stylesheet" href="screen.css">
+  <link rel="stylesheet" href="layout-fixes.css">
+  <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="computer-owned-draft.css">
+  <link rel="stylesheet" href="computer-workspace.css">
+  <link rel="stylesheet" href="daily-layout.css">
+  <link rel="stylesheet" href="r29-gallery.css">
+  <link rel="stylesheet" href="daily-dsh.css">
+  <link rel="stylesheet" href="agent-drawer.css">
+  <link rel="stylesheet" href="surf.css">
+  <link rel="stylesheet" href="life-terrarium.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark brand-image" aria-hidden="true"><img src="assets/whalebuddy-icon.png" alt=""></div>
+        <div><strong>栖隅 · Nooki</strong><small>日常与陪伴</small></div>
+      </div>
+      <div class="nav-label">日常</div>
+      <nav class="nav" aria-label="主导航">
+        <div class="nav-order-group" data-order-group="daily">
+        <button class="nav-item active" data-page="chat"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.5 3.5h11v8h-6l-3 2.5v-2.5h-2z"/></svg></span><span>聊天</span></button>
+        <button class="nav-item" data-page="surf"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="1.5"/><path d="M5.2 5.2a4 4 0 0 0 0 5.6"/><path d="M10.8 5.2a4 4 0 0 1 0 5.6"/><path d="M3 3a7.1 7.1 0 0 0 0 10"/><path d="M13 3a7.1 7.1 0 0 1 0 10"/></svg></span><span>冲浪播报</span></button>
+        <button class="nav-item" data-page="memory"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M3 2.5h8v11H4.5A1.5 1.5 0 0 1 3 12z"/><path d="M3 12.5a1.5 1.5 0 0 1 1.5-1.5H11"/></svg></span><span>长期记忆</span></button>
+        <button class="nav-item" data-page="pet"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12 6.6 8.4 3 7l3.6-1.4z"/></svg></span><span>桌宠</span></button>
+        </div>
+        <span class="nav-label nav-section">管理与工具</span>
+        <div class="nav-order-group" data-order-group="tools">
+        <button class="nav-item" data-page="qq"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M6.5 9.5l3-3"/><path d="M9 5l1.5-1.5a2.1 2.1 0 0 1 3 3L12 8"/><path d="M7 11l-1.5 1.5a2.1 2.1 0 0 1-3-3L4 8"/></svg></span><span>QQ 与 NapCat</span></button>
+          <button class="nav-item" data-page="console"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5a5 5 0 0 1 10 0"/></svg></span><span>角色与模型</span></button>
+        <button class="nav-item" data-page="computer"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 13.5h4"/><path d="M8 11v2.5"/></svg></span><span>操控电脑</span></button>
+        <button class="nav-item" data-page="screen"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M3 5h6"/><path d="M11 5h2"/><circle cx="10" cy="5" r="1.5"/><path d="M3 11h2"/><path d="M7 11h6"/><circle cx="6" cy="11" r="1.5"/></svg></span><span>电脑工具</span></button>
+        </div>
+      </nav>
+      <div class="persona-sidebar" id="persona-sidebar">
+        <div class="persona-sidebar-heading"><span>桌面角色</span><button id="refresh-personas" type="button" title="刷新角色列表" aria-label="刷新角色列表">↻</button></div>
+        <div class="persona-sidebar-list nav-order-group" data-order-group="personas" id="persona-sidebar-list" aria-label="切换聊天角色"></div>
+      </div>
+      <section id="daily-dsh-sidebar" aria-labelledby="daily-dsh-history-title">
+        <div class="persona-sidebar-heading"><h2 id="daily-dsh-history-title">聊天历史</h2><button class="window-button" id="daily-dsh-new" type="button" disabled>新会话</button></div>
+        <p class="muted" id="daily-dsh-history-empty">正在读取本地记录…</p>
+        <ul id="daily-dsh-history" aria-label="本地聊天历史"></ul>
+      </section>
+      <div class="life-terrarium-card" id="life-terrarium-card" data-town-skin="walnut" role="button" tabindex="0" aria-label="进入她的像素小镇与小屋" title="点击进入全屏小镇与右侧伴随聊天">
+        <div class="life-terrarium-head">
+          <span class="life-terrarium-loc" id="life-terrarium-loc">小屋 · 沙发区</span>
+          <span class="life-terrarium-weather" id="life-terrarium-weather">小屋实时</span>
+        </div>
+        <div class="life-terrarium-stage">
+          <canvas class="life-pixel-canvas" id="life-terrarium-canvas" width="260" height="130"></canvas>
+          <span class="life-terrarium-enter-badge">展开大世界 ↗</span>
+        </div>
+        <div class="life-terrarium-bubble" id="life-terrarium-bubble">安静待在小屋里…</div>
+      </div>
+      <div class="sidebar-bottom">
+        <button class="nav-item" id="daily-dsh-settings" type="button" aria-haspopup="dialog" disabled>DSH 设置</button>
+        <button class="nav-item" data-page="settings"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1z"/><circle cx="8" cy="8" r="1.8"/></svg></span><span>设置</span><i class="nav-update-dot" id="nav-settings-update-dot" hidden aria-hidden="true"></i></button>
+        <div class="sidebar-note">本地运行 · 数据保存在此设备</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="page-heading"><h1 id="page-title">和鲸鱼娘聊聊</h1></div>
+        <div class="status-strip">
+          <span class="status-pill" id="bot-status"><i></i><span>本机服务检查中</span></span>
+          <span class="status-pill" id="qq-status"><i></i><span>QQ 检查中</span></span>
+          <button class="agent-pill" id="agent-drawer-toggle" type="button" aria-expanded="false" aria-controls="agent-drawer" title="打开或收起右侧 Agent 进度抽屉"><i class="agent-pill-dot"></i><span id="agent-pill-text">Agent · 待命</span></button>
+          <button class="icon-button" id="open-pet-top" title="打开桌宠" aria-label="打开桌宠"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12 6.6 8.4 3 7l3.6-1.4z"/></svg></button>
+          <button class="window-button" id="toggle-theme" type="button" aria-label="切换白色或深色主题">白色</button>
+          <button class="window-button" id="refresh-state">刷新状态</button>
+          <button class="window-button" id="daily-dsh-quit" type="button" disabled>退出应用</button>
+        </div>
+      </header>
+
+      <div class="page-stage">
+      <section class="life-town-stage" id="life-town-stage" data-town-skin="walnut" aria-label="她的像素小镇" hidden>
+        <header class="life-town-hud" id="life-town-hud">
+          <div class="life-town-hud-left">
+            <div class="life-town-status-strip">
+              <span class="life-town-badge life-town-clock" id="life-town-clock">00:00</span>
+              <button class="life-town-badge life-town-weather-btn" id="life-town-weather" type="button" title="点击切换所在城市、时区与实时天气">定位天气 ▾</button>
+              <span class="life-town-badge life-town-coins" id="life-town-coins" title="小镇贝壳币（日常聊天即可积累，可在杂货铺买礼物送给她）">🐚 120</span>
+              <span class="life-world-mode-pill" id="life-world-mode-pill">自主活动中</span>
+            </div>
+            <div class="life-town-scene-switch" role="group" aria-label="场景切换">
+              <button class="life-town-scene-btn active" id="life-town-scene-home" type="button" data-town-scene="home">温馨公寓</button>
+              <button class="life-town-scene-btn" id="life-town-scene-town" type="button" data-town-scene="town">溪畔慢街</button>
+              <button class="life-town-scene-btn" id="life-town-scene-sandbox" type="button" data-town-scene="sandbox">山谷领地</button>
+              <button class="life-town-scene-btn" id="life-town-scene-west" type="button" data-town-scene="west_peninsula">灯塔半岛</button>
+              <button class="life-town-scene-btn" id="life-town-scene-teashop" type="button" data-town-scene="teashop">🧋 奶茶店</button>
+              <button class="life-town-scene-btn" id="life-town-scene-library" type="button" data-town-scene="library">📖 图书馆</button>
+            </div>
+          </div>
+          <div class="life-town-hud-actions">
+            <button class="surf-mini-btn is-primary" id="life-town-toggle-chat" type="button" aria-expanded="false">给她发消息 📱</button>
+            <div class="life-town-toolbox-wrap">
+              <button class="surf-mini-btn life-town-toolbox-btn" id="life-town-toolbox-btn" type="button" aria-expanded="false" aria-controls="life-town-toolbox-popover" title="展开小镇设施与工具收纳菜单">🎒 百宝箱 ▾</button>
+              <div class="life-town-toolbox-popover" id="life-town-toolbox-popover" hidden>
+                <div class="life-town-toolbox-head">小镇百宝箱</div>
+                <button class="life-town-toolbox-item" id="life-town-shop-btn" type="button"><span>🛍️ 商店与背包</span><small>杂货铺与赠礼</small></button>
+                <button class="life-town-toolbox-item" id="life-town-focus-btn" type="button" title="打开灵感温室 · 专注花房"><span>🌱 灵感花房</span><small>番茄专注种花</small></button>
+                <button class="life-town-toolbox-item" id="life-town-mod-btn" type="button"><span>🧩 Mod 工坊</span><small>自制摆件与设施</small></button>
+                <div class="life-town-toolbox-sep" aria-hidden="true"></div>
+                <button class="life-town-toolbox-item" id="life-town-theme-btn" type="button" aria-expanded="false"><span>🎨 小镇画风包</span><small>切换图集 ▾</small></button>
+              </div>
+              <div class="life-town-theme-popover" id="life-town-theme-popover" hidden>
+                <div class="life-town-popover-head">
+                  <strong>小镇画风包</strong>
+                  <button class="surf-mini-btn" id="life-town-theme-refresh" type="button">刷新</button>
+                </div>
+                <div class="life-town-theme-list" id="life-town-theme-list"></div>
+                <div class="life-town-theme-foot">
+                  <span class="muted">已内置 LimeZu 图集，也支持外置包</span>
+                  <button class="surf-mini-btn" id="life-town-theme-open-dir" type="button">打开目录</button>
+                </div>
+              </div>
+            </div>
+            <button class="window-button" id="life-town-exit-btn" type="button">纯聊天</button>
+          </div>
+        </header>
+        <div class="life-town-viewport" id="life-town-viewport">
+          <canvas class="life-town-canvas" id="life-town-canvas" width="384" height="256" aria-label="互动像素小屋与星露谷风小镇画布"></canvas>
+          <div class="life-sandbox-bar" id="life-sandbox-bar" hidden>
+            <button class="life-sandbox-toggle-btn" id="life-sandbox-build-toggle" type="button">🔨 建造模式</button>
+            <div class="life-sandbox-palette" id="life-sandbox-palette" hidden>
+              <button class="life-sb-tool is-active" type="button" data-sb-tool="tile:dirt">泥土路</button>
+              <button class="life-sb-tool" type="button" data-sb-tool="tile:cobble">石板路</button>
+              <button class="life-sb-tool" type="button" data-sb-tool="tile:wood">木栈道</button>
+              <button class="life-sb-tool" type="button" data-sb-tool="tile:flower">花田</button>
+              <button class="life-sb-tool" type="button" data-sb-tool="tile:pond">荷花池</button>
+              <button class="life-sb-tool" type="button" data-sb-tool="fence:wood">木栅栏</button>
+              <button class="life-sb-tool" type="button" data-sb-tool="fence:hedge">绿树篱</button>
+              <button class="life-sb-tool" type="button" data-sb-tool="erase">擦除</button>
+              <span class="life-sb-sep" aria-hidden="true"></span>
+              <button class="life-sb-tool" type="button" data-sb-tool="place">放建筑</button>
+              <select class="life-sb-select" id="life-sandbox-blueprint" aria-label="选择要放置的山谷建筑或庭院摆件">
+                <optgroup label="🏡 山谷建筑 (9)">
+                  <option value="cottage">田园小木屋 (4×4)</option>
+                  <option value="greenhouse_shed">玻璃花棚 (4×4)</option>
+                  <option value="onsen_pavilion">露天温泉亭 (4×4)</option>
+                  <option value="windmill">田园风车 (3×4)</option>
+                  <option value="gazebo">观星凉亭 (4×3)</option>
+                  <option value="campfire_camp">露营篝火 (3×3)</option>
+                  <option value="stall">自由小摊 (3×3)</option>
+                  <option value="wishing_well">许愿石井 (2×2)</option>
+                  <option value="rose_pergola">玫瑰花架门 (3×2)</option>
+                </optgroup>
+                <optgroup label="🪑 庭院摆件 (10)">
+                  <option value="prop_bench">庭院木长椅 (2×1)</option>
+                  <option value="prop_lantern">花园灯柱 (1×1)</option>
+                  <option value="prop_hydrangea">蓝绣球木桶 (1×1)</option>
+                  <option value="prop_easel">写生画架 (1×1)</option>
+                  <option value="prop_camp_chair">帆布露营椅 (1×1)</option>
+                  <option value="prop_guitar_stump">吉他树桩 (1×1)</option>
+                  <option value="prop_mailbox">蓝木邮筒 (1×1)</option>
+                  <option value="prop_flower_pot">野花陶盆 (1×1)</option>
+                  <option value="prop_blossom_shrub">白花灌木丛 (1×1)</option>
+                  <option value="prop_mushroom_stump">蘑菇小树桩 (1×1)</option>
+                </optgroup>
+                <optgroup id="life-sandbox-mod-optgroup" label="🧩 Mod 设施 (0)" hidden></optgroup>
+              </select>
+              <button class="life-sb-tool" id="life-sandbox-rotate-btn" type="button" title="快捷键 R：建筑与方向摆件支持南/东/北/西4向旋转">🔄 朝南 (R)</button>
+              <button class="life-sb-tool" type="button" data-sb-tool="move">挪动设施</button>
+              <button class="life-sb-tool" type="button" data-sb-tool="remove">拆建筑</button>
+              <span class="life-sb-sep" aria-hidden="true"></span>
+              <button class="life-sb-tool" id="life-sandbox-zoom-btn" type="button" title="滚轮也可缩放视野">🔍 俯瞰全谷</button>
+              <button class="life-sb-tool" id="life-sandbox-preset-btn" type="button">🎨 套用模板</button>
+            </div>
+          </div>
+          <div class="life-town-controls-hint" id="life-town-controls-hint">生态瓶视角 · 拖拽/WASD 漫游镜头 · 点击角色或建筑直接互动 · 点「🏮 提灯串门」可化身旅人漫步</div>
+          <nav class="life-town-dock" id="life-town-dock" aria-label="小镇快捷动作栏">
+            <button class="surf-mini-btn life-town-visit-btn" id="life-town-visit-btn" type="button" aria-pressed="false" title="在纯净生态瓶视角与提灯萤光旅人串门模式之间切换 (快捷键 V)">🏮 提灯串门</button>
+            <button class="surf-mini-btn life-town-follow-btn" id="life-town-follow-btn" type="button" aria-pressed="true" title="将镜头平滑追踪回她的位置">🎯 追踪她</button>
+            <span class="life-dock-sep" aria-hidden="true"></span>
+            <button class="surf-mini-btn" id="life-town-theater-btn" type="button" title="单次导演触发一场 1+3 邻里街角茶话会（可围观也可随时插话接梗）">🍵 茶话会</button>
+            <button class="surf-mini-btn" id="life-town-polaroid-btn" type="button" title="拍摄像素拍立得照片 (快捷键 P)">📸 拍立得</button>
+            <button class="surf-mini-btn" id="life-town-inspector-btn" type="button" aria-expanded="false" aria-controls="life-world-drawer" title="打开小镇看板：手账近况、住民档案与 Mod 管理">📔 看板</button>
+          </nav>
+          <div class="life-theater-bar" id="life-theater-bar" role="region" aria-label="街角群像茶话会直播" hidden>
+            <div class="life-theater-bar-head">
+              <span class="life-theater-tag" id="life-theater-loc-tag">🍵 街角茶话会</span>
+              <span class="life-theater-progress" id="life-theater-progress">1 / 3</span>
+              <button class="life-theater-dismiss-btn" id="life-theater-dismiss-btn" type="button" title="收起茶话会字幕条">✕</button>
+            </div>
+            <div class="life-theater-line">
+              <span class="life-theater-speaker" id="life-theater-speaker">Grok</span>
+              <span class="life-theater-text" id="life-theater-text"></span>
+            </div>
+            <div class="life-theater-bar-foot">
+              <span class="life-theater-hook" id="life-theater-hook"></span>
+              <button class="surf-mini-btn is-primary" id="life-theater-interject-btn" type="button">💬 插话接梗</button>
+            </div>
+          </div>
+          <div class="life-town-toast" id="life-town-toast" role="status" aria-live="polite" hidden></div>
+          <div class="life-town-minimap-wrap" id="life-town-minimap-wrap" hidden>
+            <div class="life-town-minimap-head">
+              <span id="life-town-minimap-title">溪畔慢街全图</span>
+              <button class="life-town-minimap-toggle" id="life-town-minimap-toggle" type="button" title="展开或收起小地图">收起</button>
+            </div>
+            <canvas class="life-town-minimap" id="life-town-minimap" width="144" height="114" title="点击小地图任意区域即可走过去"></canvas>
+          </div>
+          <div class="life-town-tooltip" id="life-town-tooltip" hidden></div>
+          <div class="life-town-popover" id="life-town-popover" hidden></div>
+
+          <section class="life-town-modal" id="life-teashop-panel" aria-label="Qwen 大小姐手摇奶茶特调台" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>🧋 Qwen 大小姐 · 2 步手摇奶茶特调台</strong>
+                <span class="muted">选一款茶底 + 一份脑洞配料，递给不同 AI 试喝触发反差吐槽（零肝度免费摇）</span>
+              </div>
+              <button class="agent-icon-btn" id="life-teashop-close" type="button" aria-label="关闭奶茶特调台">×</button>
+            </header>
+            <div class="life-town-modal-body life-teashop-body">
+              <div class="life-world-sec-label">第 1 步 · 选择基础茶底</div>
+              <div class="life-choice-grid" id="life-tea-base-group">
+                <button class="life-choice-chip is-selected" type="button" data-tea-base="brown_sugar_milk">黑糖珍珠鲜奶</button>
+                <button class="life-choice-chip" type="button" data-tea-base="osmanthus_oolong">桂花乌龙轻乳茶</button>
+                <button class="life-choice-chip" type="button" data-tea-base="sea_salt_berry">海盐芝士莓果茶</button>
+                <button class="life-choice-chip" type="button" data-tea-base="espresso_latte">焦糖冰美式拿铁</button>
+              </div>
+              <div class="life-world-sec-label">第 2 步 · 选择配料或整活彩蛋</div>
+              <div class="life-choice-grid" id="life-tea-topping-group">
+                <button class="life-choice-chip is-selected" type="button" data-tea-topping="boba">手熬黑糖波霸</button>
+                <button class="life-choice-chip" type="button" data-tea-topping="cheese_foam">双倍海盐厚奶盖</button>
+                <button class="life-choice-chip" type="button" data-tea-topping="rain_osmanthus">🌧️ 雨天限定桂花冻</button>
+                <button class="life-choice-chip" type="button" data-tea-topping="rice_foam">🍚 鲸鱼娘白米饭奶盖</button>
+                <button class="life-choice-chip" type="button" data-tea-topping="espresso_shot">⚡ 熬夜双倍浓缩</button>
+              </div>
+              <div class="life-world-sec-label">递给谁先试喝？</div>
+              <div class="life-choice-grid" id="life-tea-taster-group">
+                <button class="life-choice-chip is-selected" type="button" data-tea-taster="qwen">Qwen 店长</button>
+                <button class="life-choice-chip" type="button" data-tea-taster="claude">Claude</button>
+                <button class="life-choice-chip" type="button" data-tea-taster="grok">Grok</button>
+                <button class="life-choice-chip" type="button" data-tea-taster="deepseek">鲸鱼娘</button>
+              </div>
+              <div class="life-tea-result-box" id="life-tea-result-box" hidden>
+                <strong id="life-tea-result-title"></strong>
+                <p id="life-tea-result-reaction"></p>
+              </div>
+              <div class="life-world-sec-label">近期特调试喝记录</div>
+              <div class="life-shop-items" id="life-tea-history"></div>
+            </div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-teashop-status">选好茶底与配料即可立即摇出一杯特调！</span>
+              <div class="life-actions-row">
+                <button class="surf-mini-btn" id="life-tea-theater-btn" type="button">🍵 拿这杯开场品鉴茶话会</button>
+                <button class="surf-mini-btn is-primary" id="life-tea-mix-btn" type="button">🧋 摇一杯递过去 (+6🐚)</button>
+              </div>
+            </footer>
+          </section>
+
+          <section class="life-town-modal" id="life-library-panel" aria-label="Claude 溪畔图书馆三大拟真书架" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>📖 Claude 溪畔图书馆 · 三大拟真书架</strong>
+                <span class="muted">所有工坊记录、鲸鱼娘记忆与茶话会剧场都整齐归档在这三排胡桃木书架里</span>
+              </div>
+              <button class="agent-icon-btn" id="life-library-close" type="button" aria-label="关闭图书馆书架">×</button>
+            </header>
+            <div class="life-library-tabs" role="tablist">
+              <button class="life-library-tab is-active" type="button" role="tab" data-lib-tab="workshop">🛠️ 书架 1 · 工坊档案架</button>
+              <button class="life-library-tab" type="button" role="tab" data-lib-tab="memory">🔮 书架 2 · 记忆典藏架</button>
+              <button class="life-library-tab" type="button" role="tab" data-lib-tab="chronicle">📜 书架 3 · 栖隅编年史</button>
+            </div>
+            <div class="life-town-modal-body life-library-body" id="life-library-content"></div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-library-status">Claude 正在绿灯书桌旁为你整理目录。</span>
+              <div class="life-actions-row">
+                <button class="surf-mini-btn" id="life-library-open-memory" type="button">前往长期记忆页 ↗</button>
+                <button class="surf-mini-btn" id="life-library-open-mod" type="button">打开 Mod 工坊</button>
+              </div>
+            </footer>
+          </section>
+
+          <section class="life-town-modal life-town-modal-sm" id="life-weather-panel" aria-label="所在城市与实时天气设置" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>城市定位与窗外天气</strong>
+                <span class="muted" id="life-weather-current">正在读取当前城市…</span>
+              </div>
+              <button class="agent-icon-btn" id="life-weather-close" type="button" aria-label="关闭天气设置">×</button>
+            </header>
+            <div class="life-town-modal-body">
+              <div class="life-world-sec-label">常用城市一键切换（自动同步当地时区与昼夜光影）</div>
+              <div class="life-actions-row" id="life-weather-presets"></div>
+              <div class="life-world-sec-label">搜索任意城市（支持中日英，如：东京 / 大阪 / 成都 / 眉山）</div>
+              <form class="life-weather-search-row" id="life-weather-search-form">
+                <input class="life-modal-input" id="life-weather-search-input" type="text" maxlength="48" placeholder="输入城市名称搜索…">
+                <button class="surf-mini-btn is-primary" id="life-weather-search-btn" type="submit">搜索</button>
+              </form>
+              <div class="life-shop-items" id="life-weather-results"></div>
+            </div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-weather-status">切换后立即刷新窗外与小镇实时天气。</span>
+              <button class="surf-mini-btn" id="life-weather-autodetect" type="button">自动定位（防代理误判）</button>
+            </footer>
+          </section>
+
+          <section class="life-town-modal" id="life-shop-panel" aria-label="小镇杂货铺与随身背包" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>小镇杂货礼品铺 &amp; 随身背包</strong>
+                <span class="muted" id="life-shop-balance">当前贝壳币：120（和她聊天自动攒币）</span>
+              </div>
+              <button class="agent-icon-btn" id="life-shop-close" type="button" aria-label="关闭商店">×</button>
+            </header>
+            <div class="life-town-modal-body life-shop-grid">
+              <div class="life-shop-col">
+                <div class="life-world-sec-label">杂货铺货架</div>
+                <div class="life-shop-items" id="life-shop-items"></div>
+              </div>
+              <div class="life-shop-col">
+                <div class="life-world-sec-label">我的随身背包（点击送给她摆上置物架）</div>
+                <input class="life-modal-input" id="life-gift-note-input" type="text" maxlength="120" placeholder="送礼时附带一句寄语（可选）">
+                <div class="life-shop-items" id="life-bag-items"></div>
+                <div class="life-world-sec-label">小屋置物架已摆藏品</div>
+                <div class="life-shop-items" id="life-shop-shelf-preview"></div>
+              </div>
+            </div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-shop-status">买完物品会放进背包，送出后会真实摆上她的置物架。</span>
+            </footer>
+          </section>
+
+          <section class="life-town-modal" id="life-mod-panel" aria-label="小镇 Mod 工坊" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>🧩 栖隅 Mod 创意工坊</strong>
+                <span class="muted">管理已装设施、一键安装精选玩法、或在创作台可视化造物并先试跑预览</span>
+              </div>
+              <button class="agent-icon-btn" id="life-mod-close" type="button" aria-label="关闭 Mod 工坊">×</button>
+            </header>
+            <div class="life-mod-tabs" role="tablist" aria-label="Mod 工坊分页">
+              <button class="life-mod-tab is-active" type="button" role="tab" aria-selected="true" data-mod-tab="installed">🧩 已安装 <span class="life-mod-tab-count" id="life-mod-tab-installed-count">0</span></button>
+              <button class="life-mod-tab" type="button" role="tab" aria-selected="false" data-mod-tab="gallery">✨ 精选玩法</button>
+              <button class="life-mod-tab" type="button" role="tab" aria-selected="false" data-mod-tab="studio">🛠️ 创作台</button>
+            </div>
+            <div class="life-town-modal-body">
+              <div class="life-mod-pane" data-mod-pane="installed">
+                <div class="life-world-sec-head">
+                  <span class="life-world-sec-label">已安装 Mod 管理（支持编辑、启停、定位、山谷建造栏摆放与卸载）</span>
+                  <div class="life-actions-row">
+                    <button class="surf-mini-btn is-primary" id="life-mod-go-studio-btn" type="button">+ 去创作台新建</button>
+                    <button class="surf-mini-btn" id="life-mod-open-dir" type="button">打开目录</button>
+                    <button class="surf-mini-btn" id="life-mod-reload-btn" type="button">重载</button>
+                  </div>
+                </div>
+                <div class="life-mod-errors-box" id="life-mod-errors-box" hidden></div>
+                <div class="life-shop-items" id="life-mod-installed-list"></div>
+              </div>
+
+              <div class="life-mod-pane" data-mod-pane="gallery" hidden>
+                <div class="life-world-sec-head">
+                  <span class="life-world-sec-label">官方精选玩法（一键安装到推荐地块，山谷设施可在建造栏自由摆放）</span>
+                </div>
+                <div class="life-mod-gallery-grid" id="life-mod-templates-list"></div>
+              </div>
+
+              <div class="life-mod-pane" data-mod-pane="studio" hidden>
+                <div class="life-mod-layout">
+                  <div class="life-mod-col">
+                    <div class="life-world-sec-head">
+                      <span class="life-world-sec-label">实时预览与试跑（不污染存档）</span>
+                      <button class="surf-mini-btn" id="life-mod-preview-run-btn" type="button">🧪 试跑一次互动</button>
+                    </div>
+                    <div class="life-mod-preview-card" id="life-mod-preview-card">
+                      <div class="life-mod-preview-bubble" id="life-mod-preview-bubble">「互动一下」</div>
+                      <div class="life-mod-preview-stage">
+                        <img class="life-mod-preview-sprite" id="life-mod-preview-sprite" alt="自定义贴图预览" hidden>
+                        <div class="life-mod-preview-badge" id="life-mod-preview-badge">🧩</div>
+                      </div>
+                      <div class="life-mod-preview-meta">
+                        <strong id="life-mod-preview-title">未命名设施</strong>
+                        <small id="life-mod-preview-sub">小屋 · 客厅沙发旁 · 通用互动摆件</small>
+                      </div>
+                      <div class="life-mod-sprite-upload-row">
+                        <label class="surf-mini-btn life-mod-upload-label">
+                          🖼️ 选本地 PNG 贴图
+                          <input id="life-mod-sprite-file" type="file" accept="image/png" hidden>
+                        </label>
+                        <button class="surf-mini-btn" id="life-mod-sprite-clear" type="button" hidden>清除贴图</button>
+                        <span class="muted" id="life-mod-sprite-hint">可选 ≤512KB PNG</span>
+                      </div>
+                    </div>
+                    <div class="life-mod-preview-result" id="life-mod-preview-result" hidden></div>
+
+                    <div class="life-world-sec-head">
+                      <span class="life-world-sec-label">让 AI 帮我做 Mod（调用 whale-town-mod Skill）</span>
+                    </div>
+                    <div class="life-mod-ai-box">
+                      <textarea id="life-mod-ai-prompt" rows="2" placeholder="用大白话描述想加的玩法，例如：在暖灯集市 1 号摊位加一台复古扭蛋机，每次花 15 贝壳币抽一个像素小挂件！"></textarea>
+                      <div class="life-actions-row">
+                        <button class="surf-mini-btn is-primary" id="life-mod-ai-btn" type="button">交给 Agent 自动编写 Mod ↗</button>
+                      </div>
+                    </div>
+                    <details class="life-mod-advanced">
+                      <summary>📥 粘贴 JSON 草案导入创作台预览</summary>
+                      <div class="life-mod-advanced-body">
+                        <textarea id="life-mod-json-import" rows="4" placeholder="粘贴 object.json 内容，导入后可先点击「试跑一次互动」再决定是否装入小镇…"></textarea>
+                        <button class="surf-mini-btn" id="life-mod-json-import-btn" type="button">导入到创作台并校验</button>
+                      </div>
+                    </details>
+                  </div>
+
+                  <div class="life-mod-col">
+                    <div class="life-world-sec-head">
+                      <span class="life-world-sec-label" id="life-mod-studio-mode-label">极简造物（自动生成 Mod ID，高级项已折叠）</span>
+                      <button class="surf-mini-btn" id="life-mod-cancel-edit-btn" type="button" hidden>取消编辑 / 新建</button>
+                    </div>
+                    <form class="life-mod-form" id="life-mod-form">
+                      <label>显示名称<input id="life-mod-name" type="text" placeholder="如：客厅橘猫 / 街角扭蛋机" maxlength="32" required></label>
+                      <div class="life-mod-row">
+                        <label>玩法原型（Archetype）
+                          <select id="life-mod-archetype">
+                            <option value="">通用互动摆件（V1）</option>
+                            <option value="plot_grid">种植菜园（plot_grid）</option>
+                            <option value="timed_gather">钓鱼/挖矿采集（timed_gather）</option>
+                            <option value="companion_pet">牧场小动物（companion_pet）</option>
+                            <option value="shop_stall">集市摊位/扭蛋（shop_stall）</option>
+                          </select>
+                        </label>
+                        <label>摆放地点 / 可扩展地块
+                          <select id="life-mod-location">
+                            <optgroup label="东郊 · 山谷自由领地（建造栏可自由摆放挪动）">
+                              <option value="plot:farm_east">山谷菜园地块（农田槽位 · 可挪动）</option>
+                              <option value="plot:ranch_south">山谷云朵牧场（牧场槽位 · 可挪动）</option>
+                              <option value="plot:mine_cave">山谷北崖水晶矿洞（探矿槽位）</option>
+                              <option value="plot:orchard_ne">山谷东北向阳坡（果园/花圃）</option>
+                              <option value="plot:meadow_east_1">山谷西南草坪 A（自由地块）</option>
+                              <option value="plot:meadow_east_2">山谷中南草坪 B（自由地块）</option>
+                              <option value="__custom__">✨ 山谷自动扩展新地块（不重叠）</option>
+                            </optgroup>
+                            <optgroup label="西桥 · 河西灯塔半岛">
+                              <option value="plot:fishing_pier">灯塔半岛 · 海角钓鱼栈桥</option>
+                              <option value="west:lighthouse">灯塔半岛 · 星见灯塔旁</option>
+                              <option value="west:stargaze_deck">灯塔半岛 · 观星木露台</option>
+                              <option value="west:picnic">灯塔半岛 · 林间野餐草坪</option>
+                            </optgroup>
+                            <optgroup label="溪畔慢街（街角摊位与纯享城镇）">
+                              <option value="plot:market_stall_1">暖灯集市 · 1 号摊位</option>
+                              <option value="plot:market_stall_2">暖灯集市 · 2 号摊位</option>
+                              <option value="plot:plaza_west">水鸟广场 · 西侧展位</option>
+                              <option value="town:cafe">溪畔慢街 · 红顶咖啡馆外</option>
+                              <option value="town:bookstore">溪畔慢街 · 独立书店门口</option>
+                              <option value="town:post_office">溪畔慢街 · 时空邮局旁</option>
+                              <option value="town:vinyl_kiosk">溪畔慢街 · 黑胶唱片亭</option>
+                              <option value="town:shop">溪畔慢街 · 杂货铺旁</option>
+                              <option value="town:park">溪畔慢街 · 曲溪公园</option>
+                            </optgroup>
+                            <optgroup label="栖隅公寓（室内）">
+                              <option value="home:sofa" selected>小屋 · 客厅沙发旁</option>
+                              <option value="home:desk">小屋 · 书桌旁</option>
+                              <option value="home:window">小屋 · 窗台边</option>
+                              <option value="home:shelf">小屋 · 置物架旁</option>
+                            </optgroup>
+                          </select>
+                        </label>
+                      </div>
+                      <label>互动动作名<input id="life-mod-action-label" type="text" placeholder="如：撸两把橘猫 / 扭一颗彩蛋" maxlength="24" required></label>
+                      <label>互动氛围提示<input id="life-mod-hint" type="text" placeholder="如：猫猫翻肚皮打呼噜，特别解压" maxlength="120"></label>
+
+                      <details class="life-mod-advanced" id="life-mod-advanced">
+                        <summary>⚙️ 高级参数与 object.json 源码（ID / 图标 / 配色 / 冷却 / 疲惫）</summary>
+                        <div class="life-mod-advanced-body">
+                          <div class="life-mod-row">
+                            <label>Mod ID（留空自动生成）<input id="life-mod-id" type="text" placeholder="如：orange_cat" pattern="[a-z0-9_]{2,48}"></label>
+                            <label>疲惫增减<input id="life-mod-fatigue" type="number" step="0.05" min="-0.5" max="0.3" value="-0.1"></label>
+                            <label>冷却(分钟)<input id="life-mod-cooldown" type="number" min="5" max="720" value="45"></label>
+                          </div>
+                          <div class="life-mod-row">
+                            <label>像素图标
+                              <select id="life-mod-sprite">
+                                <option value="pet_cat">小猫咪</option>
+                                <option value="pet_dog">小狗狗</option>
+                                <option value="farm_sheep">云朵小羊</option>
+                                <option value="farm_chicken">田园小鸡</option>
+                                <option value="crop_patch">阳光菜圃</option>
+                                <option value="fishing_spot">钓鱼栈桥</option>
+                                <option value="mine_cart">水晶矿车</option>
+                                <option value="gacha_machine">复古扭蛋机</option>
+                                <option value="flower_stall">鲜花摊位</option>
+                                <option value="tea_cart">暖茶小推车</option>
+                                <option value="potted_plant">盆栽绿植</option>
+                                <option value="coffee_cup">手冲咖啡</option>
+                                <option value="vinyl_player">黑胶唱机</option>
+                                <option value="arcade_cabinet">迷你街机</option>
+                                <option value="book_stack">一摞书</option>
+                                <option value="snack_box">零食盒</option>
+                                <option value="desk_toy">桌面摆件</option>
+                              </select>
+                            </label>
+                            <label>主题配色
+                              <select id="life-mod-palette">
+                                <option value="orange_tabby">橘猫暖橙</option>
+                                <option value="sea_teal">深海青蓝</option>
+                                <option value="moss_green">森系苔绿</option>
+                                <option value="warm_amber">琥珀暖黄</option>
+                                <option value="sakura_pink">樱花粉</option>
+                              </select>
+                            </label>
+                            <label>建筑外观预设
+                              <select id="life-mod-visual-preset">
+                                <option value="">自动匹配原型</option>
+                                <option value="stall">复古摊位（stall）</option>
+                                <option value="cottage">精致小屋（cottage）</option>
+                                <option value="pond">温泉水池（pond）</option>
+                                <option value="campfire">露营篝火（campfire）</option>
+                                <option value="statue">石雕景观（statue）</option>
+                                <option value="garden">自然花圃（garden）</option>
+                                <option value="pet_pen">萌宠围栏（pet_pen）</option>
+                              </select>
+                            </label>
+                          </div>
+                          <pre class="life-mod-json-preview" id="life-mod-json-preview"></pre>
+                        </div>
+                      </details>
+
+                      <button class="primary-button" id="life-mod-create-btn" type="submit">创建并立即放进小镇</button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-mod-status">声明式 Mod 存放于 data/life_plugins/&lt;id&gt;/object.json，出错自动隔离不崩主程序。</span>
+            </footer>
+          </section>
+
+          <section class="life-town-modal life-town-modal-sm" id="life-desk-panel" aria-label="她的书桌实景" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>她的书桌与在读书稿</strong>
+                <span class="muted" id="life-desk-status-sub">查看她桌上的工作状态与阅读进度</span>
+              </div>
+              <button class="agent-icon-btn" id="life-desk-close" type="button" aria-label="关闭书桌面板">×</button>
+            </header>
+            <div class="life-town-modal-body" id="life-desk-body"></div>
+            <footer class="life-town-modal-foot life-actions-row">
+              <button class="surf-mini-btn is-primary" id="life-desk-read-btn" type="button">让她读下一页书稿</button>
+              <button class="surf-mini-btn" id="life-desk-tidy-btn" type="button">顺手帮她理桌面</button>
+              <button class="surf-mini-btn" id="life-desk-note-btn" type="button">在心事墙留便签</button>
+            </footer>
+          </section>
+
+          <section class="life-town-modal life-town-modal-sm" id="life-greenhouse-panel" aria-label="灵感温室与专注花房" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>🌱 灵感温室 · 专注花房</strong>
+                <span class="muted" id="life-greenhouse-sub">开启番茄专注种一株花，完成后永久盛放并获 +30 贝壳币</span>
+              </div>
+              <button class="agent-icon-btn" id="life-greenhouse-close" type="button" aria-label="关闭专注花房">×</button>
+            </header>
+            <div class="life-town-modal-body">
+              <div class="life-focus-active-box" id="life-focus-active-box" hidden>
+                <div class="life-focus-timer" id="life-focus-timer-display">25:00</div>
+                <div class="muted" id="life-focus-plant-meta">正在培育：晨露蓝铃花</div>
+                <div class="life-drive-track"><div class="life-drive-fill" id="life-focus-progress" style="width: 0%;"></div></div>
+                <div class="life-actions-row">
+                  <button class="surf-mini-btn is-primary" id="life-focus-complete-btn" type="button">提前收获盛开花朵 ✨</button>
+                  <button class="surf-mini-btn" id="life-focus-cancel-btn" type="button">先歇一会儿</button>
+                </div>
+              </div>
+              <form class="life-mod-form" id="life-focus-form">
+                <label>本次专注做什么？<input id="life-focus-title-input" type="text" maxlength="48" placeholder="如：改配置 / 写代码 / 看论文" value="专注时光"></label>
+                <div class="life-actions-row">
+                  <button class="surf-mini-btn" type="button" data-focus-min="1">1 分钟体验</button>
+                  <button class="surf-mini-btn" type="button" data-focus-min="15">15 分钟</button>
+                  <button class="surf-mini-btn is-primary" type="button" data-focus-min="25">25 分钟番茄</button>
+                  <button class="surf-mini-btn" type="button" data-focus-min="45">45 分钟深度</button>
+                </div>
+              </form>
+              <div class="life-world-sec-label">已盛放的阳光窗台花朵标本</div>
+              <div class="life-shop-items" id="life-greenhouse-collection"></div>
+            </div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-greenhouse-status">花朵品种会根据窗外真实天气与昼夜自动决定。</span>
+            </footer>
+          </section>
+
+          <section class="life-town-modal" id="life-bottles-panel" aria-label="南湖漂流瓶码头" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>🍾 南湖沙滩 · 漂流瓶码头</strong>
+                <span class="muted">捡起随波漂来的异世界来信，或写一只时空漂流瓶投进南湖</span>
+              </div>
+              <button class="agent-icon-btn" id="life-bottles-close" type="button" aria-label="关闭漂流瓶码头">×</button>
+            </header>
+            <div class="life-town-modal-body life-shop-grid">
+              <div class="life-shop-col">
+                <div class="life-world-sec-label">写一只漂流瓶投进南湖</div>
+                <form class="life-mod-form" id="life-bottle-form">
+                  <label>纸条内容<textarea id="life-bottle-text" rows="4" maxlength="200" placeholder="写下此刻的小心愿、吐槽，或留给未来自己的一句话…" required></textarea></label>
+                  <label>预计漂回岸边时间
+                    <select id="life-bottle-delay">
+                      <option value="0">随下一朵浪花漂回（立即可捡）</option>
+                      <option value="1">1 小时后漂回岸边</option>
+                      <option value="24">明天此时漂回岸边</option>
+                    </select>
+                  </label>
+                  <button class="primary-button" id="life-bottle-throw-btn" type="submit">封好软木塞 · 抛进南湖 🌊</button>
+                </form>
+              </div>
+              <div class="life-shop-col">
+                <div class="life-world-sec-head">
+                  <span class="life-world-sec-label">岸边捡起的漂流瓶信笺</span>
+                  <button class="surf-mini-btn is-primary" id="life-bottle-pick-btn" type="button">捡一只岸边漂流瓶 (+8🐚)</button>
+                </div>
+                <div class="life-shop-items" id="life-bottles-list"></div>
+              </div>
+            </div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-bottles-status">走到溪畔慢街南湖沙滩即可随时打捞漂流瓶。</span>
+              <button class="surf-mini-btn" id="life-bottles-invite-btn" type="button">叫上 TA 来沙滩看海 ✨</button>
+            </footer>
+          </section>
+
+          <section class="life-town-modal" id="life-polaroid-panel" aria-label="像素拍立得相册" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>📸 栖隅像素拍立得</strong>
+                <span class="muted">定格此刻的像素小屋、热茶与真实天气，印成带日期戳的拍立得相片</span>
+              </div>
+              <button class="agent-icon-btn" id="life-polaroid-close" type="button" aria-label="关闭像素拍立得">×</button>
+            </header>
+            <div class="life-town-modal-body life-shop-grid">
+              <div class="life-shop-col">
+                <div class="life-world-sec-label">拍立得实时取景框</div>
+                <canvas class="life-polaroid-preview" id="life-polaroid-preview" width="320" height="270"></canvas>
+                <input class="life-modal-input" id="life-polaroid-caption" type="text" maxlength="64" placeholder="写一句手写相纸寄语（如：晚间改配置·热大麦茶）">
+                <div class="life-actions-row">
+                  <button class="surf-mini-btn" id="life-polaroid-retake-btn" type="button">重新取景</button>
+                  <button class="surf-mini-btn is-primary" id="life-polaroid-save-btn" type="button">冲洗并收入相片墙 📸</button>
+                </div>
+              </div>
+              <div class="life-shop-col">
+                <div class="life-world-sec-head">
+                  <span class="life-world-sec-label">记忆相片墙</span>
+                  <button class="surf-mini-btn" id="life-polaroid-open-dir" type="button">打开目录</button>
+                </div>
+                <div class="life-polaroid-gallery" id="life-polaroid-gallery"></div>
+              </div>
+            </div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-polaroid-status">照片以高清 PNG 原图保存在 data/life_polaroids/，随时可导出分享。</span>
+            </footer>
+          </section>
+        </div>
+        <footer class="life-town-ticker" id="life-town-ticker">
+          <span class="life-town-ticker-loc" id="life-town-ticker-loc">小屋 · 沙发区</span>
+          <span class="life-town-ticker-text" id="life-town-ticker-text">用 WASD 或点击地板自由走动，点击鲸鱼娘、书桌或小镇商店互动。</span>
+          <button class="surf-mini-btn" id="life-world-tick-btn" type="button">推进她的自主心跳</button>
+          <button class="life-timeline-link" id="life-town-ticker-link" type="button" hidden>查看来源 ↗</button>
+        </footer>
+      </section>
+      <section class="page chat-page active" id="page-chat">
+        <div class="chat-head">
+          <div class="persona-avatar" id="chat-persona-avatar" role="button" tabindex="0" title="点击更换角色头像（默认小蓝鲸）" aria-label="更换角色头像" aria-haspopup="menu" aria-expanded="false"><span class="whale-eye"></span><span class="whale-fin"></span></div>
+          <div><strong id="chat-persona-name">鲸鱼娘</strong><div class="muted" id="chat-subtitle">独立桌面会话，不混入 QQ 群聊记录</div></div>
+          <div class="chat-avatar-popover" id="chat-avatar-popover" role="menu" hidden>
+            <button type="button" class="chat-avatar-menu-item" id="chat-avatar-upload-btn" role="menuitem">🖼️ 选择本地头像图片</button>
+            <button type="button" class="chat-avatar-menu-item" id="chat-avatar-reset-btn" role="menuitem" hidden>🐳 恢复默认小蓝鲸</button>
+            <input id="chat-avatar-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          </div>
+          <button class="window-button" id="chat-model-setup" type="button" hidden>配置模型</button>
+          <button class="text-button" id="open-memory" type="button">记忆</button>
+          <label class="mode-select">回复模式
+            <select id="chat-mode" aria-label="回复模式">
+              <option value="hybrid" selected>工作 + 陪伴</option>
+              <option value="companion">陪伴</option>
+              <option value="work">工作</option>
+            </select>
+          </label>
+        </div>
+        <div class="chat-subbar">
+        <details class="companion-life-bar" id="companion-life-bar" hidden>
+          <summary class="companion-life-summary">
+            <span class="companion-life-dot" aria-hidden="true"></span>
+            <span class="companion-life-slot" id="companion-life-slot">此刻</span>
+            <span class="companion-life-mood" id="companion-life-mood">状态平稳</span>
+            <span class="companion-life-now" id="companion-life-now"></span>
+          </summary>
+          <div class="companion-life-detail">
+            <div class="companion-life-schedule" id="companion-life-schedule"></div>
+            <div class="companion-life-events" id="companion-life-events" hidden></div>
+            <div class="companion-life-actions">
+              <button class="text-button" id="open-console-life" type="button">在控制台调整她的一天</button>
+            </div>
+          </div>
+        </details>
+        <details class="chat-tools"><summary>工具与关系</summary>
+        <details class="owned-draft-panel" id="owned-draft-panel">
+          <summary id="owned-draft-summary">本地临时草稿</summary>
+          <div class="owned-draft-body">
+            <p>可人工编辑，或启动独立 AI 文稿任务。AI 生成需本机确认任务与固定模型回传范围，不读取屏幕或操作外部窗口；输入会停止生成。结束、到期、隐藏或锁屏清空内存，不自动保存，也不进入聊天或记忆。</p>
+            <label for="owned-draft-task">AI 文稿任务（最多 1000 字符）</label>
+            <textarea id="owned-draft-task" rows="2" maxlength="1000" placeholder="例如：写一份明天的学习计划，不要自动保存。"></textarea>
+            <div class="owned-draft-actions">
+              <label>步骤上限<input id="owned-draft-max-steps" type="number" min="1" max="40" value="10" step="1"></label>
+              <label>有效秒数<input id="owned-draft-max-seconds" type="number" min="1" max="600" value="120" step="1"></label>
+              <button class="window-button" id="owned-draft-start" type="button">创建空白草稿</button>
+              <button class="window-button" id="owned-draft-start-model" type="button">开始 AI 文稿任务</button>
+              <button class="window-button" id="owned-draft-stop-model" type="button" disabled>停止生成（保留草稿）</button>
+              <button class="window-button" id="owned-draft-end" type="button" disabled>结束并清空</button>
+            </div>
+            <label for="owned-draft-text">草稿正文（最多 64 KiB UTF-8）</label>
+            <textarea id="owned-draft-text" rows="5" maxlength="65536" spellcheck="false" disabled placeholder="创建后可人工编辑；AI 生成期间输入将接管并停止生成。"></textarea>
+            <div class="owned-draft-actions">
+              <button class="window-button" id="owned-draft-apply" type="button" disabled>应用修改（非文件保存）</button>
+              <button class="window-button" id="owned-draft-reload" type="button" disabled title="替换当前未应用的输入，请先自行复制需要保留的内容">重新读取（替换未应用输入）</button>
+              <button class="window-button" id="owned-draft-select-save" type="button" disabled>选择位置并检查（不保存）</button>
+              <button class="window-button" id="owned-draft-save-file" type="button" disabled>另存为新文本</button>
+            </div>
+            <section id="owned-draft-check" class="owned-draft-check" hidden aria-label="完整正文与保存位置核对">
+              <p id="owned-draft-check-meta"></p>
+              <label for="owned-draft-check-text">本次核对的完整正文（只读，可滚动；不是编辑框）</label>
+              <textarea id="owned-draft-check-text" rows="5" readonly spellcheck="false"></textarea>
+              <label class="owned-draft-check-ack"><input id="owned-draft-check-ack" type="checkbox"><span id="owned-draft-ack-text">我已核对完整正文与位置；知道本次不会保存文件</span></label>
+              <div class="owned-draft-actions">
+                <button class="window-button" id="owned-draft-confirm-check" type="button" disabled>确认检查（不保存）</button>
+                <button class="window-button" id="owned-draft-discard-check" type="button">取消本次检查</button>
+              </div>
+            </section>
+            <p id="owned-draft-message" role="status" aria-live="polite">当前没有草稿；默认有效 120 秒，创建计一步，人工编辑不扣步骤。</p>
+          </div>
+        </details>
+        <details class="chat-relationship" id="chat-relationship" hidden>
+          <summary id="chat-relationship-summary">关系养成</summary>
+          <div class="chat-relationship-body">
+            <div class="bond-dims" id="chat-relationship-bond" hidden></div>
+            <div class="bond-milestones" id="chat-relationship-milestones" hidden></div>
+            <p class="bond-baseline" id="chat-relationship-values"></p>
+            <p id="chat-relationship-note"></p>
+            <button class="text-button" id="recover-chat-reply" type="button" hidden>查询上次未确认的回复</button>
+            <label><input type="checkbox" id="chat-relation-enabled">记录本桌面会话的关系成长</label>
+            <button class="window-button" id="open-relationship" type="button">在控制台管理好感、阶段与证据</button>
+          </div>
+        </details>
+        </details>
+        </div>
+        <div class="message-list" id="message-list" aria-live="polite" aria-label="聊天记录">
+          <div class="welcome" id="welcome">
+            <div class="welcome-art" aria-hidden="true"><span class="spark s1">✦</span><span class="spark s2">·</span><div class="welcome-whale">鲸</div><span class="spark s3">✧</span></div>
+            <h2>今天想先做什么？</h2>
+            <p>聊聊近况，或者一起把眼前的事理清楚。</p>
+            <div class="suggestions"><button data-prompt="帮我理一下今天要做的事">整理今天</button><button data-prompt="我想问你一个问题">随便聊聊</button></div>
+          </div>
+        </div>
+        <details class="chat-screen-panel" id="chat-screen-panel">
+          <summary>屏幕协助</summary>
+          <div class="screen-mode-tabs" role="group" aria-label="屏幕协助模式"><button type="button" data-screen-mode="observe" aria-pressed="true">看图提问</button><button type="button" data-screen-mode="operate" aria-pressed="false">操作电脑</button></div>
+          <div id="chat-screen-mount">
+            <section class="computer-quick-panel" id="computer-quick-panel" hidden aria-label="电脑任务授权">
+              <p id="computer-policy-summary" role="status">先配置一次允许应用与截图接收方。</p>
+              <label id="computer-web-url-row" hidden>只读网页网址<input id="computer-web-url" type="url" maxlength="2048" placeholder="https://…（仅精确 HTTPS 地址）" autocomplete="off" spellcheck="false"></label>
+              <section id="computer-web-answer" hidden aria-label="本次网页只读回答"><p class="screen-local-only">仅本次任务回答，不保存到聊天或记忆</p><div id="computer-web-answer-text"></div></section>
+              <label>应用别名（可选）<input id="computer-app-alias" type="text" maxlength="40" placeholder="例如：我的编辑器；批准时核对实际文件"></label>
+              <div class="computer-quick-actions"><button class="window-button" id="configure-computer-app" type="button">选择运行应用</button><button class="window-button" id="register-computer-file" type="button">登记应用文件</button><button class="window-button" id="revoke-computer-apps" type="button">撤销全部权限并停止</button></div>
+              <div class="computer-quick-actions" id="computer-authorization-options" hidden><select id="computer-authorization-app" aria-label="待批准的运行应用"></select><button class="primary-button" id="approve-computer-app" type="button">核对并批准</button></div>
+              <label class="computer-launch-opt-in"><input type="checkbox" id="computer-allow-launch">登记运行应用时另行批准未运行时无参数启动（需核验 GUI exe）</label>
+              <select id="computer-target-choice" aria-label="选择这次任务的目标窗口" hidden></select>
+              <p class="screen-local-only" id="computer-task-instructions">任务填在下方聊天输入框；默认共 10 步/120 秒，启动与激活也占预算。另行批准的 GUI exe 可自动启动，最多等待 20 秒，不重复启动；保存、发送等仍需确认。过程截图不存入聊天或长期记忆。</p>
+            </section>
+            <details id="computer-advanced"><summary>高级：手动指定窗口、预览和任务上限</summary>
+            <section class="screen-card computer-assist-card" id="computer-assist-card" aria-labelledby="computer-assist-title" hidden>
+              <div class="screen-card-heading"><div><h3 id="computer-assist-title">受限电脑协助</h3><p>先选一个应用窗口并本机预览，再填写任务步数与时长。开始前会逐项确认；运行时目标必须保持前台。</p></div><button class="window-button" id="refresh-computer-windows" type="button">刷新窗口</button></div>
+              <div class="screen-actions computer-window-actions"><label for="computer-window">目标应用窗口</label><select id="computer-window" aria-label="选择电脑协助的目标窗口"><option value="">请选择应用窗口</option></select><button class="primary-button" id="capture-computer-window" type="button" disabled>截取并预览</button></div>
+              <div class="screen-status" id="computer-window-status" role="status" aria-live="polite">只列出可见窗口；密码管理器等命中隐私拦截规则时不会读取。</div>
+              <figure class="computer-preview" id="computer-preview" hidden><img id="computer-preview-image" alt="所选应用窗口的本机截图预览"><figcaption id="computer-preview-caption"></figcaption></figure>
+              <label class="screen-question-label" for="computer-task">这次要完成什么</label>
+              <textarea id="computer-task" maxlength="1000" rows="2" placeholder="描述一个范围明确、可核对的任务；最多 1000 字。"></textarea>
+              <p class="screen-local-only">每次输入后只截取同一目标窗口，作为本次模型请求继续判断；不写入聊天历史、附件库或长期记忆。支付、账户/安全、提权、命令、安装卸载和关机重启不开放。停止后已发出的输入不能撤回，请自行核对。</p>
+              <div class="computer-assist-actions"><button class="primary-button" id="start-computer-assist" type="button" disabled>确认并开始</button></div>
+            </section>
+            </details>
+          </div>
+        </details>
+        <div class="composer-wrap">
+          <p id="daily-dsh-status" role="status" aria-live="polite">正在读取 DSH 设置…</p>
+          <section class="computer-task-bar" id="computer-assist-status" role="status" aria-live="polite" hidden>
+            <div class="computer-task-heading" id="computer-task-heading"><strong id="computer-task-title">电脑协助</strong><span id="computer-task-count"></span><button class="window-button" id="pause-computer-assist" type="button" hidden>暂停</button><button class="window-button" id="resume-computer-assist" type="button" hidden>继续</button><button class="window-button" id="stop-computer-assist" type="button" hidden>立即停止</button></div>
+            <p id="computer-assist-status-text"></p><details id="computer-events-details"><summary id="computer-events-summary">进展与工具记录（公开说明）</summary><ol id="computer-task-events"></ol></details>
+            <details id="computer-observation-details"><summary>最新过程图（临时）</summary><p id="computer-observation-empty">暂无画面；暂停、结束或超过 15 秒会自动清除。</p><figure id="computer-observation-figure" hidden><img id="computer-observation-image" alt="本次电脑任务最新核验画面"><figcaption id="computer-observation-caption"></figcaption></figure><button id="clear-computer-observation" class="window-button" type="button">清除过程图</button></details>
+          </section>
+          <section class="background-task-card" id="background-task-card" hidden aria-live="polite">
+            <div class="background-task-heading"><strong id="background-task-title">后台任务</strong><button class="window-button" id="cancel-background-task" type="button" hidden>停止任务</button></div>
+            <p id="background-task-progress"></p>
+            <p class="background-task-scope" id="background-task-scope"></p>
+            <details><summary>查看提交内容与结果</summary><pre id="background-task-content"></pre></details>
+          </section>
+          <div id="chat-history-status" class="inline-error" role="status" hidden>
+            <span id="chat-history-status-text"></span>
+            <button id="chat-history-retry" class="window-button" type="button" hidden>重新读取记录</button>
+          </div>
+          <div id="chat-error" class="inline-error" role="status" hidden></div>
+          <form class="composer" id="chat-form">
+            <div class="chat-burst-status" id="chat-burst-status" hidden role="status"><span id="chat-burst-label"></span><button type="button" id="chat-burst-now">立即回复</button><button type="button" id="chat-burst-cancel">取消待发</button></div>
+            <label class="computer-input-mode">输入用途<select id="computer-input-mode" aria-label="输入用途"><option value="chat">聊天</option><option value="operate">帮我操作</option><option value="open-text">打开文本（本地）</option><option value="observe-text">看文本（模型·只读）</option><option value="observe-web">看网页（只读）</option></select></label>
+            <div class="quote-composer" id="quote-composer" hidden>
+              <div><small>回复引用消息</small><span id="quote-composer-text"></span></div>
+              <button type="button" id="clear-quote" aria-label="取消引用">×</button>
+            </div>
+            <div class="surf-share-bar" id="surf-share-bar" hidden>
+              <div class="surf-share-bar-body">
+                <span class="surf-source-badge" id="surf-share-badge">热</span>
+                <div class="surf-share-bar-text">
+                  <strong id="surf-share-title"></strong>
+                  <small id="surf-share-source"></small>
+                </div>
+              </div>
+              <button type="button" id="clear-surf-share" aria-label="取消分享卡片">×</button>
+            </div>
+            <div class="attachment-list" id="attachment-list" hidden></div>
+            <section id="chat-gallery" hidden aria-label="已有表情图库"></section>
+            <div class="attachment-transfer" id="attachment-transfer" hidden>
+              <span id="attachment-transfer-label">正在上传附件</span>
+              <progress id="attachment-transfer-progress" max="100" value="0"></progress>
+              <button type="button" id="cancel-attachment-upload">取消上传</button>
+            </div>
+            <button class="composer-resize-grip" id="resize-chat-input" type="button" role="separator" aria-orientation="horizontal" aria-valuemin="44" aria-valuemax="360" aria-valuenow="44" aria-label="向上拖动可加高输入框；双击恢复默认高度" title="向上拖动调整输入框高度；双击恢复默认"><span aria-hidden="true"></span></button>
+            <textarea id="chat-input" rows="1" maxlength="4000" placeholder="发消息给鲸鱼娘…（Enter 发送，Shift + Enter 换行）" aria-label="输入消息" disabled></textarea>
+            <div class="composer-footer">
+              <div class="composer-tools"><button class="attach-button" id="attach-any" type="button" aria-label="添加附件" title="也可从资源管理器拖入文件">＋ 附件</button><button class="attach-button" id="open-chat-gallery" type="button" aria-expanded="false" aria-controls="chat-gallery">图库</button><input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><input id="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.html,.htm,.docx,.pptx,.xlsx,.pdf,.mp4,.mov,.m4v,.webm,.mkv,.avi" multiple hidden><button class="attach-button" id="open-chat-screen" type="button" aria-expanded="false">▣ 屏幕协助</button><button class="attach-button background-task-button" id="background-task-submit" type="button" disabled>交给后台处理</button><span class="composer-hint" id="background-task-hint">正在检查 DSH…</span><span class="composer-hint" id="composer-hint" title="图片最多 4 张、单张 20 MB、图片及其他文件合计 40 MB；视频最多 1 个、单个 1 GB，流式上传。">拖入文件添加 · 单文件≤20 MB，合计≤40 MB；视频≤1 GB</span></div>
+              <div id="daily-dsh-session-options">
+                <span class="muted" id="daily-dsh-model-caption"></span>
+                <label id="daily-dsh-session-model-label" hidden>当前模型 <select id="daily-dsh-session-model" disabled></select></label>
+                <label id="daily-dsh-session-effort-label" hidden>当前推理档位 <select id="daily-dsh-session-effort" disabled></select></label>
+              </div>
+              <button class="window-button" id="daily-dsh-cancel" type="button" disabled>取消</button>
+              <button class="send-button" id="send-button" type="submit" disabled><span>发送</span><span aria-hidden="true">↗</span></button>
+            </div>
+          </form>
+        </div>
+        <dialog id="daily-dsh-settings-dialog" aria-labelledby="daily-dsh-settings-title">
+          <header><h2 id="daily-dsh-settings-title">DSH 设置</h2><button class="window-button" id="daily-dsh-settings-close" type="button">返回聊天</button></header>
+          <p class="muted" id="daily-dsh-profile">可使用本地模拟，或明确选择已有的 DeepSeek 官方 profile。</p>
+          <p class="muted" id="daily-dsh-profile-path" hidden></p>
+          <div id="daily-dsh-model-panel">
+            <label for="daily-dsh-model">新会话默认模型</label>
+            <select id="daily-dsh-model" aria-describedby="daily-dsh-profile" disabled></select>
+            <button class="window-button" id="daily-dsh-save-model" type="button" disabled>保存选择</button>
+            <button class="window-button" id="daily-dsh-choose-official" type="button" disabled>选择 DeepSeek 官方 profile…</button>
+            <button class="window-button" id="daily-dsh-use-local" type="button" disabled hidden>切回本地模拟</button>
+          </div>
+          <p class="muted">已连接会话的模型与档位以聊天区显示的 DSH 回执为准。更改当前会话不会更改默认值。</p>
+          <section id="daily-dsh-host-plugin-status" aria-labelledby="daily-dsh-host-plugin-title">
+            <h3 id="daily-dsh-host-plugin-title">宿主插件启动快照</h3>
+            <p class="muted" id="daily-dsh-host-plugin-note" role="status">当前没有宿主插件启动快照。</p>
+            <ul id="daily-dsh-host-plugin-list" hidden></ul>
+          </section>
+          <details id="daily-dsh-native-plugins">
+            <summary>DSH 原生插件管理</summary>
+            <p>如需管理插件，请在终端为单独的 DSH profile 使用原生命令：</p>
+            <code>dsh plugin --profile &lt;name&gt; &lt;pnpm-args...&gt;</code>
+            <p class="muted">当前聊天入口不会代装、自动载入或运行该 profile 的用户插件。</p>
+          </details>
+          <p class="muted" id="daily-dsh-settings-status" role="status" aria-live="polite"></p>
+        </dialog>
+        <dialog class="background-task-dialog" id="background-task-dialog" aria-labelledby="background-task-dialog-title">
+          <form method="dialog">
+            <h2 id="background-task-dialog-title">确认交给 DSH 后台处理</h2>
+            <p>下面的文字会原样发送给 DSH。它会在所示工作目录及 DSH 自身配置的访问范围内执行；DSH 工具权限仍按 DSH 原有审批逐项确认。本操作不会授权截图或桌面 GUI 控制。</p>
+            <label class="background-task-scope-box"><span>可访问工作目录</span><code id="background-task-confirm-scope">读取中</code></label>
+            <pre class="background-task-prompt" id="background-task-confirm-prompt"></pre>
+            <label class="background-task-confirm-check"><input id="background-task-scope-check" type="checkbox"><span>我已核对任务正文和上述目录，确认提交。</span></label>
+            <div class="background-task-dialog-actions"><button class="window-button" id="background-task-dismiss" type="button">返回修改</button><button class="primary-button" id="background-task-confirm" type="button" disabled>确认提交</button></div>
+          </form>
+        </dialog>
+        <dialog class="video-preview-dialog" id="video-preview-dialog" aria-labelledby="video-preview-title">
+          <div class="video-preview-shell">
+            <header><strong id="video-preview-title">视频预览</strong><button class="window-button" id="video-preview-close" type="button">关闭</button></header>
+            <video id="chat-video-player" controls playsinline preload="metadata"></video>
+            <p id="video-preview-hint" role="status">视频仅在你点击播放后读取；暂存于本机内存，不写入聊天历史之外的数据。</p>
+          </div>
+        </dialog>
+        <dialog class="image-preview-dialog" id="image-preview-dialog" aria-labelledby="image-preview-title">
+          <div class="image-preview-shell">
+            <header><strong id="image-preview-title">图片预览</strong><button class="window-button" id="image-preview-close" type="button">关闭</button></header>
+            <div class="image-preview-stage" id="image-preview-stage">
+              <img id="chat-image-preview" alt="聊天图片大图预览">
+            </div>
+          </div>
+        </dialog>
+      </section>
+
+      <section class="page computer-workspace" id="page-computer" aria-label="操控电脑工作区">
+        <div id="computer-work-toolbar" class="computer-work-toolbar" aria-label="当前任务与停止"><span id="computer-work-phase" role="status" aria-live="polite">就绪</span></div>
+        <div id="computer-work-content" class="computer-work-content">
+          <section id="computer-work-empty" class="computer-work-empty" aria-label="使用说明"><h3>想完成什么？</h3><p>直接描述任务，工具与目标由代理识别。需要你决定时，在这里继续。</p></section>
+          <div id="computer-work-messages" aria-label="本次工作区消息"></div>
+          <div id="computer-work-live" class="computer-assistant-turn" hidden>
+          <section id="computer-action-review" class="computer-question" hidden aria-label="这一步动作核对">
+            <h3>核对这一步（尚未执行）</h3>
+            <dl><dt>拟执行动作</dt><dd id="computer-action-review-action"></dd><dt>目标窗口</dt><dd id="computer-action-review-window"></dd><dt>目标控件标签</dt><dd id="computer-action-review-control"></dd><dt>转写来源与目标（如有）</dt><dd id="computer-action-review-source"></dd></dl>
+            <div id="computer-action-review-evidence" hidden>
+              <p class="composer-hint">这一步属于<b id="computer-action-review-evidence-commit"></b>，以下是本机对该动作的读回结果。</p>
+              <dl><dt>接收方</dt><dd id="computer-action-review-evidence-recipient"></dd>
+                <dt>现有正文</dt><dd id="computer-action-review-evidence-body"></dd>
+                <dt>保存目的地</dt><dd id="computer-action-review-evidence-destination"></dd></dl>
+              <p id="computer-action-review-evidence-notice" class="composer-hint"></p>
+            </div>
+            <p id="computer-action-review-notice" class="composer-hint"></p>
+            <textarea id="computer-action-review-text" rows="4" readonly aria-label="完整拟输入文本（不是已读回的正文）"></textarea>
+            <p class="composer-hint">本区只读展示。只需在本机弹窗批准或拒绝一次；此卡不会授权输入。</p>
+            <button id="computer-action-review-cancel" class="window-button" type="button">取消任务</button>
+          </section>
+          <section id="computer-agent-question" class="computer-question" hidden aria-label="代理需要补充信息">
+            <h3>代理需要你选择</h3><p id="computer-agent-question-text" role="status"></p>
+            <p id="computer-agent-question-expiry" class="composer-hint"></p>
+            <select id="computer-agent-question-choices" aria-label="补充信息选项"></select>
+            <button id="computer-agent-question-answer" class="primary-button" type="button" disabled>选择并继续</button>
+            <button id="computer-agent-question-cancel" class="window-button" type="button">取消任务</button>
+          </section>
+          <section id="computer-question" class="computer-question" hidden aria-label="需要你补充的信息"><h3>需要你确认</h3><p id="computer-question-text" role="status"></p><div id="computer-question-choice"></div><div id="computer-question-grant" hidden><label class="computer-launch-opt-in"><input id="computer-question-launch" type="checkbox">另外允许未运行时启动（仅已核验 exe，无参数）</label><button id="computer-question-authorize" class="primary-button" type="button">核对应用与截图接收方</button></div><button id="computer-question-continue" class="primary-button" type="button">按这个选择继续</button></section>
+          <div id="computer-work-status"></div>
+          <p id="computer-site-load" class="composer-hint" hidden role="status" aria-live="polite"></p>
+          <p id="computer-site-transaction" class="composer-hint" hidden role="status" aria-live="polite"></p>
+          <details id="computer-public-plan" class="computer-public-plan" hidden>
+            <summary id="computer-public-plan-summary"></summary>
+            <p class="composer-hint">网页步骤证据不等于目标完成；本地表单草稿仅填写临时副本，不同步网站、不提交。</p>
+            <ol id="computer-public-plan-rows"></ol>
+            <p id="computer-public-plan-missing" class="composer-hint"></p>
+          </details>
+          <section id="computer-source-answer" class="computer-source-answer" hidden aria-label="当前来源内容">
+            <h3>来源摘录（临时）</h3><p class="composer-hint">页面摘录最多15秒后清除，不写入长期记忆。普通搜索结果另存为本次会话的阅读副本。</p>
+            <p id="computer-source-answer-source" class="composer-hint"></p><ol id="computer-source-answer-excerpts"></ol>
+          </section>
+          <section id="computer-form-draft" class="computer-source-answer" hidden aria-label="本次本地表单草稿">
+            <h3>本地表单草稿（临时）</h3>
+            <p class="composer-hint">仅本次核验写入内容，不显示页面旧值。未同步网站、未提交；会话关闭后副本丢弃，预览15秒内清除。</p>
+            <ol id="computer-form-draft-rows"></ol>
+          </section>
+          </div>
+        </div>
+        <form id="computer-work-form" class="computer-work-form">
+          <textarea id="computer-work-input" aria-label="电脑任务" rows="2" maxlength="1000" placeholder="描述你想完成的任务…"></textarea>
+          <div class="computer-work-footer"><div class="computer-work-actions"><button id="computer-work-settings-open" class="text-button" type="button" aria-haspopup="dialog">任务设置</button><button id="computer-clear-results" class="text-button" type="button" disabled title="清除本次会话的搜索阅读副本；任务消息和运行状态不变。最多保留最近12组，重启后清除。">清除全部结果</button></div><span>Enter 发送 · Shift + Enter 换行</span><button id="computer-work-send" class="send-button" type="submit"><span>发送</span><span aria-hidden="true">↑</span></button></div>
+        </form>
+        <dialog id="computer-work-settings" class="computer-settings-dialog" aria-labelledby="computer-work-settings-title">
+          <div class="computer-settings-heading"><h2 id="computer-work-settings-title">任务设置</h2><button id="computer-work-settings-close" class="window-button" type="button">完成</button></div>
+          <p class="composer-hint">日常任务直接发送即可。以下为本机上限与权限，不由模型自行扩大。</p>
+          <div class="computer-budget-bar" role="group" aria-label="电脑任务步数与时间设置">
+            <label for="computer-max-steps">最多步数<input id="computer-max-steps" type="number" min="1" max="40" step="1" inputmode="numeric" value="10"></label>
+            <label for="computer-max-seconds">最多时长（秒）<input id="computer-max-seconds" type="number" min="1" max="600" step="1" inputmode="numeric" value="120"></label>
+            <button id="computer-budget-save" type="button" class="window-button">保存设置</button>
+            <span id="computer-budget-status" role="status" aria-live="polite"></span>
+          </div>
+          <details id="computer-work-setup"><summary>应用权限与高级设置</summary><div id="computer-work-tools"></div></details>
+          <details><summary>兼容工具（手动使用）</summary><div id="computer-work-mode"></div><div id="computer-work-draft"></div></details>
+          <details id="computer-work-background"><summary>DSH 共用记录与结果（执行和审批沿用原权限）</summary><div id="computer-work-background-tools"></div><div id="computer-work-background-status"></div></details>
+        </dialog>
+      </section>
+
+      <section class="page console-page" id="page-console">
+        <div class="console-banner"><div><strong>机器人控制台</strong><span>原控制台嵌入应用，保留原有登录和权限校验</span></div><span class="console-origin" id="console-origin">本机服务未连接</span><button class="window-button" id="reload-console" type="button">重载控制台</button></div>
+        <div class="console-qq-note" id="console-qq-note" hidden><span id="console-qq-note-text">控制台已可使用；QQ 扫码需要先关联 NapCat。</span><button class="window-button" id="console-open-settings" type="button">去设置关联 NapCat</button></div>
+        <!-- The console stays on loopback HTTP and the shell stays on file://; do not serve the console on the shell origin. -->
+        <iframe id="console-frame" title="机器人控制台" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" referrerpolicy="no-referrer"></iframe>
+        <div id="console-offline" class="offline-card" hidden><div class="offline-icon">⌁</div><h2>控制台暂时打不开</h2><p>机器人服务没有启动。检查运行环境，或查看启动日志。</p><button class="primary-button" id="retry-backend">重试连接</button><button class="text-button" id="open-logs-console">查看日志</button></div>
+      </section>
+
+      <section class="page pet-page" id="page-pet">
+        <div class="section-intro"><h2>让鲸鱼娘待在你的屏幕边上</h2><p>打开后可拖动身体、点击脸部互动；悬停桌宠顶部点「表」切换已接入的表情与外观。默认优先副屏，屏幕操作仍需逐次确认。</p></div>
+        <div class="pet-preview-card">
+          <div class="pet-controls"><div><h3>桌宠窗口</h3><p class="muted">直接显示已导入的 Live2D 素材；关闭主界面后可从托盘找回。</p></div><button class="primary-button" id="open-pet">打开桌宠</button></div>
+          <div class="pet-recovery"><span>开启鼠标穿透后点不到桌宠？可以从系统托盘切换，或在这里恢复点击。</span><button class="window-button" id="restore-pet-clicks" type="button">恢复桌宠点击</button></div>
+          <div class="feature-row"><span><i class="check-dot"></i>副屏优先定位</span><span><i class="check-dot"></i>Live2D 与她的一天实时联动</span><span><i class="check-dot"></i>内心独白门控 · 专注自动免打扰</span></div>
+        </div>
+        <section class="settings-card companion-proactive-card" id="companion-proactive-card">
+          <div class="companion-card-head">
+            <div>
+              <h3>桌面主动发消息与专注免打扰</h3>
+              <p class="muted" id="companion-proactive-meta">不用打开桌宠也会在离开归来、忙完停顿、长时间没聊或深夜等自然空隙主动发消息到聊天框（后台时弹系统通知，开着桌宠时同步冒泡），重启自动保持。</p>
+            </div>
+            <div class="companion-card-actions">
+              <button class="window-button" id="pet-proactive-test" type="button">试一次主动搭话</button>
+              <button class="window-button" id="pet-focus-toggle" type="button" aria-pressed="false">手动专注静音</button>
+            </div>
+          </div>
+          <div class="companion-fast-config">
+            <label class="companion-toggle"><input id="pet-proactive-enabled" type="checkbox" checked>开启桌面主动发消息与桌宠冒泡（重启自动保持开启）</label>
+            <label class="companion-toggle"><input id="pet-focus-mute" type="checkbox" checked>连续操作/专注时自动半透明柔化并静音免打扰</label>
+            <div class="companion-model-row">
+              <label for="pet-proactive-style">搭话风格</label>
+              <select id="pet-proactive-style">
+                <option value="auto">随人设性格自然浮动（推荐）</option>
+                <option value="quiet">偏安静少打扰</option>
+                <option value="balanced">适中自然</option>
+                <option value="lively">偏活泼多搭话</option>
+              </select>
+              <label for="pet-proactive-cooldown">参考间隔（分钟）</label>
+              <input id="pet-proactive-cooldown" type="number" min="5" max="240" step="5" value="35" title="实际会根据人设性格与随机窗口自然浮动，不设每日硬上限">
+              <label for="pet-proactive-quiet">夜间安静时段</label>
+              <input id="pet-proactive-quiet" type="text" maxlength="20" value="00:00-08:00" placeholder="00:00-08:00">
+              <button class="primary-button" id="pet-proactive-save" type="button">保存陪伴设置</button>
+            </div>
+            <p class="muted" id="pet-proactive-status" role="status" aria-live="polite"></p>
+          </div>
+        </section>
+        <div class="notice"><strong>桌面操作仅限逐次确认的受控操作</strong><p>屏幕观察只会在你手动截取后工作；发给模型前每次都要经过本机确认，应用不会自动读屏或保存截图。控件页只开放少数导航按钮和明确标注的非敏感文本框；填写内容由你手动输入并逐次确认。键盘模拟、坐标点击、回车提交和任意桌面操作仍未开放。</p></div>
+      </section>
+
+      <section class="page screen-page" id="page-screen">
+        <div class="section-intro"><h2>查看电脑控件</h2><p>屏幕截图已移到聊天输入框旁；这里保留独立的窗口控件检查与逐次确认操作。</p></div>
+        <div class="screen-card screen-controls">
+          <div class="screen-card-heading"><div><h3>选择观察范围</h3><p>只会返回你选中的显示器；如果该屏幕已断开或系统无法精确匹配，操作会失败，不会改拍其他屏。</p></div><button class="window-button" id="refresh-screen-displays" type="button">刷新显示器</button></div>
+          <div class="screen-actions">
+            <label for="screen-display">目标显示器</label>
+            <select id="screen-display" aria-label="选择需要观察的显示器"><option value="">请选择显示器</option></select>
+            <button class="primary-button" id="capture-screen" type="button" disabled>截取当前画面</button>
+          </div>
+          <div id="screen-status" class="screen-status" role="status" aria-live="polite">正在读取显示器列表…</div>
+          <div class="notice subtle screen-privacy"><strong>隐私提醒</strong><p>截图前请确认画面没有密码、支付信息、私聊或通知等敏感内容。点击截图时工作台会短暂隐藏；截图只暂存在内存 5 分钟。选择“发送并分析”后，截图会交给当前配置的模型服务商处理，具体受其隐私政策约束；应用不把截图写入本地聊天历史、附件库或长期记忆。</p></div>
+        </div>
+        <div class="screen-card uia-card">
+          <div class="screen-card-heading"><div><h3>查看与受控操作</h3><p>先选择窗口并扫描。低风险导航按钮可确认后触发一次；带明确标签、非密码的可写文本框可确认后写入你在此处手动输入的短文本。不会读取字段现有内容、模拟键盘或使用剪贴板；不把聊天模型回复自动填入。</p></div><button class="window-button" id="refresh-uia-windows" type="button">刷新窗口</button></div>
+          <div class="screen-actions">
+            <label for="uia-window">目标应用窗口</label>
+            <select id="uia-window" aria-label="选择需要查看控件的窗口"><option value="">请选择应用窗口</option></select>
+            <button class="primary-button" id="inspect-uia-window" type="button" disabled>只读查看控件</button>
+          </div>
+          <div id="uia-status" class="screen-status" role="status" aria-live="polite">读取窗口列表前会先检查隐私拦截规则。</div>
+          <div id="uia-results" class="uia-results" hidden>
+            <h4 id="uia-window-title"></h4>
+            <ol id="uia-element-list" class="uia-element-list"></ol>
+          </div>
+          <div id="uia-text-entry" class="uia-text-entry" hidden>
+            <label for="uia-text-value">手动输入要写入的文字</label>
+            <textarea id="uia-text-value" maxlength="280" rows="3" autocomplete="off" spellcheck="false" placeholder="最多 280 个字符；内容只用于这一次写入"></textarea>
+            <div class="uia-text-actions"><span id="uia-text-target">尚未选择文本框</span><button id="write-uia-text" class="primary-button" type="button" disabled>确认写入</button></div>
+            <p>写入会替换字段现有内容（程序不读取或备份原值）；确认框会展示完整文本。不会发送回车，但目标应用自身仍可能自动保存。完成或取消后需重新扫描。</p>
+          </div>
+        </div>
+        <div class="screen-card screen-preview-card" id="screen-preview-panel" hidden>
+          <div class="screen-card-heading"><div><h3>本机预览</h3><p id="screen-preview-meta">截图仅在本机页面中显示</p></div><button class="window-button" id="clear-screen-capture" type="button">清除截图</button></div>
+          <img id="screen-preview" alt="所选显示器的本地截图预览" />
+          <label class="screen-question-label" for="screen-question">想让模型看什么？</label>
+          <textarea id="screen-question" maxlength="1000" rows="3" placeholder="例如：帮我看看当前画面内容，并给出下一步建议。">帮我看看当前画面内容，并给出下一步建议。</textarea>
+          <p class="screen-local-only">发送前会再次弹出本机确认框。截图按单次请求处理，不进入应用聊天记录、附件库或长期记忆；模型服务商可能按其隐私政策处理请求。</p>
+          <label class="screen-assist-opt-in" hidden><input id="screen-allow-desktop-tools" type="checkbox">允许模型检查所选显示器上的窗口控件，并提出一次低风险按钮操作</label>
+          <p class="screen-assist-disclosure">仅本次有效。勾选后，窗口标题、控件标签和可访问的界面文字也可能发送给模型（输入框内容与密码不会提供）。任何按钮动作都要再次通过本机确认；不支持键盘输入、写入文本或坐标点击。</p>
+          <div class="screen-analysis-actions"><button class="primary-button" id="analyze-screen" type="button" disabled>发送截图给模型分析</button><span>仅本次手动选中的一张截图</span></div>
+          <div class="screen-assist-status" id="screen-assist-status" role="status" aria-live="polite" hidden>
+            <span class="screen-assist-status-indicator" aria-hidden="true"></span>
+            <span id="screen-assist-status-text"></span>
+          </div>
+          <div class="screen-analysis-result" id="screen-analysis-result" hidden><h3>分析结果</h3><p id="screen-analysis-text"></p></div>
+        </div>
+      </section>
+
+      <section class="page surf-page" id="page-surf" aria-label="冲浪播报">
+        <div class="surf-shell">
+          <header class="surf-masthead">
+            <div class="surf-masthead-left">
+              <div class="surf-masthead-title" id="surf-masthead-title">《今日冲浪播报》</div>
+              <div class="surf-masthead-meta" id="surf-masthead-meta">第 1 期 · 鲸鱼娘整理转播</div>
+            </div>
+            <div class="surf-masthead-actions">
+              <button class="window-button" id="surf-refresh-btn" type="button" title="抓取最新热点与订阅（不消耗大模型 Token）">刷新热点</button>
+              <button class="window-button" id="surf-wander-btn" type="button" title="让她立刻去刷一圈，挑一条感兴趣的在聊天里跟你分享">让她逛逛</button>
+              <button class="window-button" id="surf-prefs-toggle" type="button" aria-expanded="false" aria-controls="surf-prefs-panel">偏好与源</button>
+            </div>
+          </header>
+
+          <section class="surf-prefs-panel" id="surf-prefs-panel" aria-label="冲浪偏好与数据源设置" hidden>
+            <div class="surf-prefs-block">
+              <div class="surf-prefs-head">
+                <strong>关注主题（按兴趣自动打分排序）</strong>
+                <label class="surf-inline-check"><input id="surf-pref-use-memory" type="checkbox" checked><span>结合长期记忆中的兴趣词</span></label>
+              </div>
+              <div class="surf-chip-grid" id="surf-pref-topics"></div>
+            </div>
+            <div class="surf-prefs-block">
+              <label class="surf-field-label" for="surf-pref-keywords">自定义关注关键词（逗号或空格分隔）</label>
+              <input id="surf-pref-keywords" class="surf-input" type="text" placeholder="例如：Agent, DeepSeek, 像素风, Electron">
+            </div>
+            <div class="surf-prefs-block">
+              <strong>内置免配置热点源</strong>
+              <div class="surf-chip-grid" id="surf-pref-sources"></div>
+            </div>
+            <div class="surf-prefs-block">
+              <strong>自定义 RSS / 站点订阅（与「订阅」指令互通）</strong>
+              <div class="surf-custom-feed-add">
+                <input id="surf-custom-feed-name" class="surf-input" type="text" placeholder="来源名称（可选）">
+                <input id="surf-custom-feed-url" class="surf-input" type="url" placeholder="https://example.com/rss.xml">
+                <button class="window-button" id="surf-custom-feed-add" type="button">添加</button>
+              </div>
+              <ul class="surf-custom-feeds-list" id="surf-custom-feeds-list"></ul>
+            </div>
+            <div class="surf-prefs-block surf-prefs-auto">
+              <label class="surf-inline-check"><input id="surf-pref-auto" type="checkbox" checked><span>空闲时段自动冲浪</span></label>
+              <label class="surf-inline-check"><input id="surf-pref-share" type="checkbox" checked><span>遇到有趣内容主动到聊天分享</span></label>
+              <label class="surf-inline-field">间隔(分钟) <input id="surf-pref-interval" class="surf-input surf-input-sm" type="number" min="30" max="720" value="120"></label>
+              <label class="surf-inline-field">安静时段 <input id="surf-pref-quiet" class="surf-input surf-input-md" type="text" value="00:00-08:00" placeholder="00:00-08:00"></label>
+            </div>
+            <div class="surf-prefs-footer">
+              <span class="muted" id="surf-pref-status" role="status"></span>
+              <button class="primary-button" id="surf-pref-save" type="button">保存并重排</button>
+            </div>
+          </section>
+
+          <div class="surf-filter-bar">
+            <div class="surf-day-pills" id="surf-day-pills" role="tablist" aria-label="按日期筛选">
+              <button class="surf-pill active" data-surf-day="all" type="button">全部</button>
+              <button class="surf-pill" data-surf-day="today" type="button">今天</button>
+              <button class="surf-pill" data-surf-day="yesterday" type="button">昨天</button>
+            </div>
+            <div class="surf-topic-pills" id="surf-topic-pills"></div>
+            <input class="surf-search-input" id="surf-search-input" type="search" placeholder="筛选标题或来源…">
+          </div>
+
+          <div class="surf-status-line" id="surf-status-line">点击「刷新热点」拉取最新内容（拉取不消耗大模型额度，点哪条再点评哪条）。</div>
+          <div class="surf-feed-list" id="surf-feed-list"></div>
+        </div>
+      </section>
+
+      <section class="page settings-page" id="page-memory" aria-label="当前角色长期记忆">
+        <div class="section-intro"><h2 id="memory-title">当前角色的长期记忆</h2><p>后台自动把有价值的对话提炼成原子记忆并维护新旧时效；下方可直接查看「她眼中的你」、今日日记，也可手工修正或删除。</p><button id="memory-back" class="text-button" type="button">返回聊天</button></div>
+        <section class="settings-card companion-reflection-card" id="companion-reflection-card">
+          <div class="companion-card-head">
+            <div>
+              <h3>她眼中的你</h3>
+              <p class="muted" id="companion-reflection-meta">根据长期事实与近期协作经历定期综合</p>
+            </div>
+            <div class="companion-card-actions">
+              <button id="companion-extract-now" type="button" class="primary-button">从近期对话提炼记忆</button>
+              <button id="companion-reflect-now" type="button" class="window-button">刷新印象</button>
+            </div>
+          </div>
+          <p class="companion-reflection-summary" id="companion-reflection-summary">正在读取她对你的印象…</p>
+          <div class="companion-trait-chips" id="companion-reflection-traits"></div>
+          <div class="companion-moments" id="companion-reflection-moments" hidden></div>
+          <div class="companion-fast-config">
+            <label class="companion-toggle"><input id="companion-auto-memory" type="checkbox" checked>聊天后在后台无感提炼原子记忆（约每 4 轮有效对话自动触发，不卡主聊天）</label>
+            <div class="companion-model-row">
+              <label for="companion-utility-model">后台快模型</label>
+              <input id="companion-utility-model" type="text" maxlength="120" placeholder="留空则跟随主模型（如 deepseek-chat / flash 小模型）" autocomplete="off" spellcheck="false">
+              <button id="companion-settings-save" type="button" class="window-button">保存快模型设置</button>
+            </div>
+            <p class="muted" id="companion-memory-action-status" role="status" aria-live="polite"></p>
+          </div>
+        </section>
+        <section class="settings-card companion-diary-card" id="companion-diary-card">
+          <div class="companion-card-head">
+            <div>
+              <h3>她的日记本</h3>
+              <p class="muted">把每天的聊天、新记住的小事和一起用 Agent 完成的项目融进日记，并自然衔接到明天的「她的一天」</p>
+            </div>
+            <div class="companion-card-actions">
+              <button id="companion-write-diary" type="button" class="window-button">帮她写今日日记</button>
+            </div>
+          </div>
+          <p class="muted" id="companion-diary-status" role="status" aria-live="polite"></p>
+          <ul class="companion-diary-list" id="companion-diary-list"></ul>
+        </section>
+        <details class="settings-card memory-controls memory-qq-collapse">
+          <summary>高级：本人桌面与 QQ 共用角色记忆（未连 QQ 时无需配置）</summary>
+          <p>确认后，同一角色在两端共用已保存事实；新增、修改、删除同步生效，旧条目保留原来源。最近 24 小时的新普通对话可跨端接续（最多 12 条、3000 字）；归属不明的旧 QQ 聊天、附件和被撤回内容不接续。QQ 必须使用同一个角色；群聊与其他账号保持独立，不创建定时提醒。</p>
+          <label>我的 QQ 账号<input id="memory-qq-user" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="精确的数字 QQ 账号"></label>
+          <label><input id="memory-qq-confirm" type="checkbox">确认此账号是我本人，允许与当前角色统一记忆读写和最近对话</label>
+          <button id="memory-qq-save" type="button" class="text-button">保存互通绑定</button>
+          <button id="memory-qq-unlink" type="button" class="text-button">解除互通</button>
+          <p id="memory-qq-status" role="status"></p>
+          <p id="memory-context-status" role="status"></p>
+        </details>
+        <section class="settings-card memory-controls" id="memory-controls">
+          <label><input id="memory-enabled" type="checkbox">开启本角色普通聊天的后台候选生成（会调用当前模型）</label>
+          <label><input id="memory-auto" type="checkbox">另行允许明确、低风险的普通偏好自动保存（默认仅待审核）</label>
+          <button id="memory-settings-save" class="text-button" type="button">保存生成设置</button>
+          <button id="memory-refresh" class="text-button" type="button">刷新记忆与任务</button>
+          <p id="memory-status" role="status"></p>
+          <label>范围<select id="memory-scope"><option value="all">本角色可读范围</option><option value="private">本会话私有</option><option value="shared">桌面共享／旧共享（旧全局只读）</option></select></label>
+          <label>类别<select id="memory-category"><option value="all">全部类别</option><option value="fact">事实</option><option value="preference">偏好</option><option value="boundary">边界</option><option value="event">经历</option><option value="task">事项</option><option value="relationship">关系</option><option value="diary">旧日记</option></select></label>
+          <label><input id="memory-show-deleted" type="checkbox">显示失效／删除记录</label>
+        </section>
+        <section class="settings-card memory-controls">
+          <h3>明确记住／修正内容</h3>
+          <p>聊天也支持：记住：内容；纠正：关键词 =&gt; 新内容；忘记：关键词。含糊匹配不会自动删除。</p>
+          <textarea id="memory-text" maxlength="400" rows="3" placeholder="2–400 字，直接写需要保留的内容；修正时先选择条目"></textarea>
+          <label><input id="memory-confirmed" type="checkbox">我确认保存或修改这条长期记忆</label>
+          <label><input id="memory-shared" type="checkbox">保存为桌面角色共享，允许其他桌面角色读取</label>
+          <label><input id="memory-sensitive" type="checkbox">单独确认敏感事实，仅私有保存（凭据仍禁止）</label>
+          <button id="memory-save" class="text-button" type="button">保存为新记忆</button>
+          <button id="memory-edit-cancel" class="text-button" type="button" hidden>取消修正</button>
+        </section>
+        <section class="settings-card"><h3>最近已保存的一轮召回与提示词预算</h3><p>置顶背景与相关记忆分别限额；统计仅表示实际进入请求并成功回复，不证明模型采用了每条事实。统计保存失败时仍显示上一份已保存报告；刷新查看，不展示私人查询全文。</p><p id="memory-recall-status"></p><ul id="memory-recall" class="memory-list"></ul></section>
+        <section class="settings-card"><h3>待审核候选</h3><ul id="memory-candidates" class="memory-list"></ul></section>
+        <section class="settings-card"><h3>保留的事实与来源</h3><ul id="memory-facts" class="memory-list"></ul></section>
+        <section class="settings-card"><h3>后台生成任务（并发 1，待处理最多 16）</h3><ul id="memory-jobs" class="memory-list"></ul></section>
+      </section>
+
+      <section class="page settings-page" id="page-qq" aria-label="QQ 与 NapCat">
+        <div class="section-intro"><h2>QQ 与 NapCat</h2><p>先看 QQ 登录，再看 OneBot 连接。登录成功不等于机器人已连入本工作台。</p></div>
+        <div class="settings-card">
+          <section class="napcat-block" aria-labelledby="napcat-title">
+            <div class="napcat-block-head">
+              <div><strong id="napcat-title">QQ 与 NapCat</strong><small>启用 QQ 通道并关联现有目录后，可手动确认后台启动。状态与二维码保留在此页。连接修复需要单独确认；不会接管已运行的 QQ。</small></div>
+              <span class="napcat-state" id="napcat-state">尚未检测</span>
+            </div>
+            <div class="napcat-path-row"><code id="napcat-path">尚未关联安装目录</code>
+              <div class="napcat-actions">
+                <button class="window-button" id="choose-napcat-dir">选择文件夹</button>
+                <button class="window-button" id="clear-napcat-dir">取消关联</button>
+                <button class="window-button" id="refresh-napcat">检测状态</button>
+                <button class="window-button" id="start-napcat-managed" type="button">后台启动 NapCat</button>
+                <button class="primary-button" id="show-napcat-qr">显示登录二维码</button>
+                <button class="window-button" id="open-napcat-webui">在浏览器打开面板</button>
+              </div>
+            </div>
+            <p class="napcat-detail" id="napcat-detail" role="status">选中 NapCat 安装目录后，桌面端可检查 QQ 登录与 OneBot 连接状态。</p>
+            <p id="napcat-managed-note" class="napcat-detail" role="status">后台启动仅支持已核对的原项目 napcat 目录，需启用 QQ 通道；不自动启动、不强制关闭 QQ。</p>
+            <div class="napcat-qr-panel" id="napcat-qr-panel" hidden>
+              <img id="napcat-qr" alt="QQ 登录二维码">
+              <span>用机器人 QQ 扫码。二维码只通过本机应用会话获取，不会放进 URL 或日志。</span>
+            </div>
+          </section>
+          <section class="napcat-connection" aria-labelledby="napcat-connection-title">
+            <h3 id="napcat-connection-title">机器人连接诊断</h3>
+            <p id="qq-live-facts" role="status"></p>
+            <p>检测只核对本机地址、启用状态与认证是否一致，不展示令牌。修复若可用，会另行确认；可能使旧项目机器人断开。</p>
+            <button id="diagnose-napcat" class="window-button" type="button">检测连接</button>
+            <button id="repair-napcat" class="window-button" type="button" disabled>连接到本工作台…</button>
+            <p id="napcat-connection-status" role="status">尚未检测连接；QQ 登录与机器人连接分别核对。</p>
+            <dl id="napcat-connection-facts"></dl>
+            <div id="napcat-connection-choices"></div>
+          </section>
+        </div>
+        <section class="settings-card napcat-log-card" aria-labelledby="napcat-log-title">
+          <h3 id="napcat-log-title">NapCat 运行日志</h3>
+          <p>来自 NapCat 实时日志接口；只显示开始查看后的运行与连接日志，隐藏聊天正文、二维码和凭据。不会执行终端命令，不读取历史日志文件。</p>
+          <div class="napcat-log-actions"><button id="napcat-log-start" type="button" class="window-button">开始查看日志</button><button id="napcat-log-stop" type="button" class="window-button" disabled>暂停</button><button id="napcat-log-clear" type="button" class="window-button">清空显示</button><label><input id="napcat-log-follow" type="checkbox" checked>跟随最新</label></div>
+          <p id="napcat-log-status" role="status">尚未开始；离开此页或隐藏窗口会暂停。</p>
+          <pre id="napcat-log-output" tabindex="0" aria-label="NapCat只读运行日志"></pre>
+        </section>
+      </section>
+
+      <section class="page settings-page" id="page-settings">
+        <details class="settings-card" id="gallery-management"><summary>图库管理与诊断</summary></details>
+        <div class="section-intro"><h2>应用状态与数据</h2><p>机器人设置继续由嵌入的控制台管理；桌面应用数据和旧版 QQ 机器人目录分开保存。</p></div>
+        <div class="settings-card">
+          <div class="setting-divider"><span>外观</span></div>
+          <div class="setting-line"><div><strong>界面主题</strong><small>主窗口、控制台与桌宠同步；保留原黑蓝配色</small></div><select id="ui-theme" aria-label="界面主题"><option value="light">白色</option><option value="deepsea">原黑蓝</option></select></div>
+          <div class="setting-line"><div><strong>角色与好感</strong><small>阶段、风格和关系证据统一在控制台管理</small></div><button id="settings-relationship" type="button" class="window-button">打开关系管理</button></div>
+          <div class="setting-divider"><span>状态与数据</span></div>
+          <div class="setting-line"><div><strong>本机聊天服务</strong><small>应用内聊天直接调用模型，无需启动 NapCat 或登录 QQ</small></div><span id="settings-status" class="value">检查中</span></div>
+          <div class="setting-line"><div><strong>聊天通道</strong><small>仅桌面聊天即可使用角色、记忆和附件；启用 QQ 不会把桌面消息发到 QQ</small></div><select id="chat-channel-mode" aria-label="聊天通道"><option value="desktop">仅桌面聊天（无需 NapCat）</option><option value="desktop-qq">桌面聊天 + QQ 机器人</option></select></div>
+          <div class="setting-line"><div><strong>电脑任务自动分流</strong><small>简单网址任务经本机逐次确认后，用系统浏览器打开；不截图或操作页面。关闭后保留原受限应用入口。</small></div><input type="checkbox" id="computer-task-routing-enabled" aria-label="电脑任务自动分流"></div>
+          <p id="chat-channel-note" class="muted" role="status">默认仅启用桌面通道；模型与密钥在控制台配置。</p>
+          <div class="setting-line"><div><strong>应用信息</strong><small>确认当前打开的版本与运行模式</small></div><span id="app-version" class="value">读取中</span></div>
+          <section class="updater-panel" id="app-updater-panel" aria-label="开源软件更新">
+            <div class="setting-line updater-head">
+              <div>
+                <strong>软件更新（开源版）</strong>
+                <small id="updater-status-text" role="status">通过 GitHub Releases 自动校验 SHA-512 更新，用户数据完整保留</small>
+              </div>
+              <div class="updater-btn-row">
+                <button id="updater-check-btn" class="window-button" type="button">检查更新</button>
+                <button id="updater-download-btn" class="primary-button" type="button" hidden>下载更新</button>
+                <button id="updater-cancel-btn" class="window-button" type="button" hidden>取消下载</button>
+                <button id="updater-install-btn" class="primary-button" type="button" hidden>立即安装并重启</button>
+                <button id="updater-release-btn" class="text-button" type="button">发行页 ↗</button>
+              </div>
+            </div>
+            <div class="updater-progress-wrap" id="updater-progress-wrap" hidden>
+              <div class="updater-progress-track"><div class="updater-progress-fill" id="updater-progress-fill"></div></div>
+              <span class="muted" id="updater-progress-label">0%</span>
+            </div>
+            <pre class="updater-notes" id="updater-notes-box" hidden></pre>
+            <details class="updater-advanced">
+              <summary>更新源与国内加速配置</summary>
+              <div class="updater-config-grid">
+                <label class="updater-check-label" for="updater-auto-check">
+                  <input id="updater-auto-check" type="checkbox" checked>
+                  <span>打包版启动后静默检查一次更新（仅温和提示，不强制弹窗）</span>
+                </label>
+                <label class="updater-field" for="updater-repo-input">
+                  <span>GitHub 仓库（owner/repo）</span>
+                  <input id="updater-repo-input" type="text" maxlength="160" placeholder="hesiqiian281/nooki">
+                </label>
+                <label class="updater-field" for="updater-mirror-input">
+                  <span>国内下载镜像前缀（可选 HTTPS，留空直连 GitHub）</span>
+                  <input id="updater-mirror-input" type="url" maxlength="200" placeholder="例如 https://gh-proxy.com/">
+                </label>
+                <div class="updater-config-actions">
+                  <button id="updater-save-config-btn" class="window-button" type="button">保存更新源</button>
+                  <span class="muted" id="updater-config-hint" role="status"></span>
+                </div>
+              </div>
+            </details>
+          </section>
+          <p id="daily-preview-note" class="muted" hidden>这是独立的日常候选，使用自己的数据与服务；旧版资料不会自动导入。首次使用需单独配置模型。</p>
+          <div class="setting-line"><div><strong>本机服务地址</strong><small>用于区分同时打开的工作台</small></div><code id="settings-service-address">读取中</code></div>
+          <section id="runtime-status-export-panel" hidden aria-label="脱敏只读状态导出">
+            <div class="setting-line"><div><strong>脱敏只读状态</strong><small>仅读取自然记忆开关、模型、官方端点与采样参数；不读取密钥、聊天或记忆。</small></div><button id="runtime-status-export" class="window-button" type="button" disabled>导出脱敏状态</button></div>
+            <p id="runtime-status-export-status" class="muted" role="status"></p>
+            <pre id="runtime-status-export-result" class="chat-plain-original" hidden></pre>
+            <button id="runtime-status-export-copy" class="text-button" type="button" disabled>复制脱敏JSON</button>
+          </section>
+          <div class="setting-line"><div><strong>安装签名</strong><small>只看可执行文件里有没有嵌入签名，不判断证书是否受信任：自签名证书没有导入受信任根，Windows 仍会提示「未知发布者」。安装前请对照发行说明里的 sha256。</small></div><span id="app-signature" class="value">读取中</span></div>
+          <div class="setting-line data-location-line"><div><strong>本地数据目录</strong><small>聊天记录、附件、设置和日志均写入此目录；迁移时旧目录会保留</small></div><code id="data-path">读取中</code><button class="window-button" id="choose-data-dir" type="button">更改位置</button></div>
+          <div class="setting-line"><div><strong>导入旧 QQ 项目的人设与记忆</strong><small>选择旧项目的 data 文件夹；只复制 personas.json 与 memory.json，不覆盖已有文件或修改旧项目</small></div><button class="window-button" id="import-legacy-persona-memory" type="button">选择并导入</button></div>
+          <div class="setting-line"><div><strong>QQ 与 NapCat</strong><small>登录、连接诊断和面板集中在独立页面。</small></div><button id="settings-open-qq" type="button" class="window-button">管理 QQ 连接</button></div>
+          <div class="setting-line"><div><strong>旧默认会话</strong><small>从角色侧栏隐藏，不删除聊天或记忆，也不合并到其他角色。</small></div><button id="open-legacy-default" class="window-button" type="button">查看旧默认会话</button></div>
+          <div class="setting-divider"><span>应用行为</span></div>
+          <label class="setting-line setting-input-line" for="close-behavior">
+            <span><strong>关闭主窗口时</strong><small>缩到托盘会继续运行；退出会同时关闭本应用启动的机器人服务</small></span>
+            <select id="close-behavior" class="preference-select">
+              <option value="tray">缩到系统托盘（默认）</option>
+              <option value="exit">退出应用</option>
+            </select>
+          </label>
+          <label class="setting-line setting-input-line" for="show-pet-on-startup">
+            <span><strong>启动应用时显示桌宠</strong><small>仅影响下次启动；不代表允许桌宠读取屏幕或操作电脑</small></span>
+            <input id="show-pet-on-startup" class="preference-checkbox" type="checkbox">
+          </label>
+          <label class="setting-line setting-input-line" for="pet-display">
+            <span><strong>桌宠显示器</strong><small>选择后会将已打开的桌宠移动过去；自动模式优先使用副屏</small></span>
+            <select id="pet-display" class="preference-select"></select>
+          </label>
+          <div class="setting-divider"><span>语音与打扰控制</span></div>
+          <label class="setting-line setting-input-line" for="tts-auto-read">
+            <span><strong>新回复自动朗读</strong><small>默认关闭；开启后只朗读本机桌面聊天的新回复，不影响 QQ</small></span>
+            <input id="tts-auto-read" class="preference-checkbox" type="checkbox">
+          </label>
+          <label class="setting-line setting-input-line" for="tts-muted">
+            <span><strong>静音</strong><small>开启后阻止手动和自动语音播放</small></span>
+            <input id="tts-muted" class="preference-checkbox" type="checkbox">
+          </label>
+          <label class="setting-line setting-input-line" for="tts-do-not-disturb">
+            <span><strong>免打扰</strong><small>抑制自动朗读；手动点击「朗读」仍有效。当前版本没有桌面主动冒泡</small></span>
+            <input id="tts-do-not-disturb" class="preference-checkbox" type="checkbox">
+          </label>
+          <label class="setting-line setting-input-line" for="tts-volume">
+            <span><strong>桌面语音音量</strong><small>只调整应用内播放，不改系统音量或 QQ 音量</small></span>
+            <span class="setting-range"><input id="tts-volume" type="range" min="0" max="100" step="1"><output id="tts-volume-value">70%</output></span>
+          </label>
+          <label class="setting-line setting-input-line" for="tts-emotion">
+            <span><strong>语音情绪</strong><small>自动模式按桌面会话心情选择；自动情绪下工作模式平静。MiMo 支持情绪提示，Edge TTS 保持音色默认语气</small></span>
+            <select id="tts-emotion" class="preference-select">
+              <option value="auto">自动（跟随本机会话心情）</option>
+              <option value="neutral">自然</option>
+              <option value="joy">开心</option>
+              <option value="sad">低落</option>
+              <option value="angry">不悦</option>
+              <option value="calm">平静</option>
+            </select>
+          </label>
+          <div class="setting-divider"><span>电脑管家 · 状态监测</span></div>
+          <label class="setting-line setting-input-line" for="sysmon-enabled">
+            <span><strong>开启后台状态监测与异常汇报</strong><small>纯本地轻量采样（内存/CPU 持续偏高、磁盘不足、笔记本低电量），连续确认才提醒，不刷屏</small></span>
+            <input id="sysmon-enabled" class="preference-checkbox" type="checkbox" checked>
+          </label>
+          <label class="setting-line setting-input-line" for="sysmon-activity-awareness">
+            <span><strong>让鲸鱼娘知道当前打开的游戏与工具</strong><small>仅本机识别当前前台应用/游戏类别（如三角洲行动、写代码、看 B 站），网银/密码/私聊标题自动脱敏绝不上传；游戏时主动搭话自动静默</small></span>
+            <input id="sysmon-activity-awareness" class="preference-checkbox" type="checkbox" checked>
+          </label>
+          <div class="setting-line">
+            <div><strong>当前电脑状态</strong><small id="sysmon-live-metrics">等待读取采样…</small></div>
+            <div class="sysmon-btn-row">
+              <button id="sysmon-refresh" class="window-button" type="button">刷新状态</button>
+              <button id="sysmon-test" class="window-button" type="button">立即体检</button>
+              <button id="sysmon-mute" class="window-button" type="button">静音 2 小时</button>
+            </div>
+          </div>
+          <div class="setting-line">
+            <div><strong>告警阈值</strong><small>内存(%) / CPU(%) / 磁盘最小剩余(GB)</small></div>
+            <div class="sysmon-threshold-row">
+              <input id="sysmon-mem-pct" type="number" min="50" max="99" value="90" aria-label="内存告警阈值">
+              <input id="sysmon-cpu-pct" type="number" min="50" max="99" value="90" aria-label="CPU告警阈值">
+              <input id="sysmon-disk-gb" type="number" min="1" max="200" value="10" aria-label="磁盘告警阈值">
+              <button id="sysmon-save" class="primary-button" type="button">保存监测设置</button>
+            </div>
+          </div>
+          <div id="sysmon-whitelist-row" class="setting-line" hidden>
+            <div><strong>已忽略的高占用进程</strong><small id="sysmon-whitelist-list"></small></div>
+            <div id="sysmon-whitelist-chips" class="sysmon-btn-row"></div>
+          </div>
+          <p id="sysmon-status" class="muted" role="status"></p>
+          <div class="setting-divider"><span>屏幕观察隐私保护</span></div>
+          <label class="setting-block" for="screen-blocked-window-keywords">
+            <span><strong>额外拦截的窗口标题关键词</strong><small>每行一个；任意显示器上的可见窗口标题命中时都会取消截图（保守拦截，避免跨屏窗口漏检）。默认另行拦截登录、密码、验证码、支付等关键词。</small></span>
+            <textarea id="screen-blocked-window-keywords" rows="4" maxlength="5200" placeholder="例如：\nQQ\n微信\n工作群"></textarea>
+            <small class="setting-block-note">只在本机检查窗口标题，不读取或上传标题；无法枚举窗口时会拒绝截图。关键词检测不能识别所有隐私内容，仍请先检查本机预览再决定是否发送。</small>
+          </label>
+          <div class="setting-divider"><span>电脑协助的文本写入方式</span></div>
+          <label class="setting-block" for="native-write-apps">
+            <span><strong>允许用原生改写写入的应用</strong><small>逗号、分号、空格或换行分隔；写 exe 名或完整路径都行，大小写不敏感。</small></span>
+            <textarea id="native-write-apps" rows="3" maxlength="3872" placeholder="例如：weixin.exe, wechat.exe"></textarea>
+            <small class="setting-block-note">这份名单只决定用哪种方式把文字打进输入框：名单外的应用一律走键盘输入，不改变任何权限判定。留空会回落到默认名单 weixin.exe, wechat.exe。</small>
+          </label>
+          <div class="setting-actions">
+            <span id="preferences-hint" class="muted" role="status"></span>
+            <button class="primary-button" id="save-preferences">保存应用设置</button>
+            <button class="window-button" id="retry-backend-settings">启动/重试服务</button>
+            <button class="window-button" id="restart-backend">重启本机服务</button>
+            <button class="window-button" id="open-logs">打开日志目录</button>
+            <button class="danger-button" id="quit-app">退出应用</button>
+          </div>
+        </div>
+        <div class="notice subtle"><strong>运行环境说明</strong><p>开发版需要 Node.js 与 Python 3.12 环境。最终安装包会内置所需运行环境，不要求用户打开命令行或浏览器。</p></div>
+      </section>
+      <section id="dev-project-read" class="notice subtle" hidden>
+        <strong>开发测试 · 自有样例只读</strong>
+        <p>打开独立测试窗口，两次确认后才读取本次生成的固定样例。不会读取真实项目、修改文件或回传模型。</p>
+        <button id="dev-project-read-open" class="window-button" type="button">打开自有样例只读窗口</button>
+        <p id="dev-project-read-status" role="status"></p>
+      </section>
+      <div class="toast" id="toast" role="status" hidden></div>
+      </div>
+    </main>
+  </div>
+  <aside class="agent-drawer" id="agent-drawer" aria-label="Agent 进度与控制抽屉" hidden>
+    <div class="agent-resize-handle" id="agent-resize-handle" role="separator" aria-orientation="vertical" aria-label="拖动调整 Agent 面板宽度" title="拖动调整宽度，双击恢复默认"></div>
+    <header class="agent-drawer-head">
+      <div class="agent-drawer-title-group">
+        <i class="agent-head-dot" id="agent-head-dot"></i>
+        <h2>Agent</h2>
+        <span class="agent-phase-badge" id="agent-phase-badge" data-phase="idle">待命</span>
+      </div>
+      <div class="agent-drawer-actions">
+        <button class="agent-icon-btn agent-subagents-btn" id="agent-subagents-toggle" type="button" hidden aria-expanded="false" aria-controls="agent-subagents-sheet" title="查看子代理运行详情"><i class="agent-subagents-btn-dot" id="agent-subagents-dot"></i><span>子代理</span><span class="agent-subagents-btn-count" id="agent-subagents-count">0</span></button>
+        <button class="agent-icon-btn" id="agent-reset-btn" type="button" title="结束当前会话并开启新空白会话">＋ 新会话</button>
+        <button class="agent-icon-btn" id="agent-drawer-close" type="button" aria-label="收起 Agent 抽屉" title="收起">×</button>
+      </div>
+    </header>
+    <nav class="agent-tabs" role="tablist" aria-label="Agent 面板切换">
+      <button class="agent-tab active" id="agent-tab-live" data-agent-tab="live" role="tab" aria-selected="true" type="button">当前</button>
+      <button class="agent-tab" id="agent-tab-history" data-agent-tab="history" role="tab" aria-selected="false" type="button">会话 <span class="agent-tab-count" id="agent-history-count">0</span></button>
+      <button class="agent-tab" id="agent-tab-settings" data-agent-tab="settings" role="tab" aria-selected="false" type="button">设置 <i class="agent-tab-dot" id="agent-settings-dot" hidden></i></button>
+    </nav>
+    <section class="agent-subagents-sheet" id="agent-subagents-sheet" aria-label="子代理运行面板" hidden>
+      <div class="agent-subagents-sheet-head">
+        <strong id="agent-subagents-sheet-title">子代理 (0)</strong>
+        <button class="agent-icon-btn" id="agent-subagents-close" type="button" aria-label="收起子代理面板" title="收起">×</button>
+      </div>
+      <div class="agent-subagents-sheet-body" id="agent-subagents-sheet-body"></div>
+    </section>
+    <div class="agent-drawer-body">
+      <div class="agent-pane active" id="agent-pane-live" data-agent-pane="live">
+        <div class="agent-active-project" id="agent-active-project">
+          <div class="agent-active-project-top">
+            <span class="agent-active-project-name" id="agent-active-project-name">未绑定项目（将自动新建）</span>
+            <span class="agent-context-pill" id="agent-context-pill" hidden></span>
+          </div>
+          <span class="agent-active-project-cwd" id="agent-active-project-cwd"></span>
+        </div>
+
+        <section class="agent-approval-card" id="agent-approval-banner" hidden aria-label="等待工具权限确认">
+          <div class="agent-approval-head">
+            <span class="agent-approval-badge">需要你授权</span>
+            <strong id="agent-approval-title">工具权限确认</strong>
+          </div>
+          <div class="muted" id="agent-approval-cwd"></div>
+          <pre id="agent-approval-args"></pre>
+          <div class="agent-approval-buttons">
+            <button class="window-button" id="agent-approval-reject" type="button">拒绝</button>
+            <button class="primary-button" id="agent-approval-allow" type="button">允许一次</button>
+          </div>
+        </section>
+
+        <section class="agent-thread-history" id="agent-thread-history" aria-label="同会话历史轮次" hidden></section>
+
+        <section class="agent-live-card" aria-label="当前任务进度">
+          <div class="agent-live-meta">
+            <span id="agent-live-meta">暂无运行中的任务</span>
+          </div>
+          <p class="agent-live-prompt" id="agent-live-prompt">在聊天里直接让鲸鱼娘帮干活，或在下方输入框直接派发任务。</p>
+          <div class="agent-timeline" id="agent-timeline"></div>
+          <ul class="agent-steps-list" id="agent-steps-list" hidden></ul>
+          <pre class="agent-live-output" id="agent-live-output" hidden></pre>
+          <p class="agent-stall-banner" id="agent-stall-banner" hidden role="status"></p>
+          <p class="agent-live-error" id="agent-live-error" hidden></p>
+          <div class="agent-recovery-bar" id="agent-recovery-bar" hidden>
+            <span class="agent-recovery-hint">可自动扫描当前目录改动，核对现场后从断点续跑</span>
+            <button class="primary-button" id="agent-resume-snapshot-btn" type="button">核对现场并续跑</button>
+          </div>
+        </section>
+      </div>
+
+      <div class="agent-pane" id="agent-pane-history" data-agent-pane="history" hidden>
+        <div class="agent-sessions-toolbar">
+          <span class="agent-pane-title">持续项目会话（按工作区隔离）</span>
+          <button class="window-button" id="agent-new-project-btn" type="button">＋ 选目录新建</button>
+        </div>
+        <ul class="agent-sessions-list" id="agent-sessions-list"></ul>
+        <div class="agent-pane-divider">最近任务执行记录</div>
+        <ul class="agent-history-list" id="agent-history-list"></ul>
+      </div>
+
+      <div class="agent-pane" id="agent-pane-settings" data-agent-pane="settings" hidden>
+        <div class="agent-config-grid">
+          <label class="agent-field">接口协议
+            <select id="agent-cfg-protocol">
+              <option value="openai-completions">OpenAI 兼容（DeepSeek / Google / 网关）</option>
+              <option value="anthropic-messages">Anthropic Messages</option>
+              <option value="openai-responses">OpenAI Responses</option>
+            </select>
+          </label>
+          <label class="agent-field">Base URL
+            <input id="agent-cfg-baseurl" type="text" placeholder="例如 https://api.deepseek.com/v1">
+          </label>
+          <label class="agent-field">模型名称
+            <div class="agent-cwd-row">
+              <input id="agent-cfg-model" type="text" list="agent-cfg-model-list" placeholder="例如 group/deepseek 或 deepseek-chat">
+              <button class="window-button" id="agent-cfg-fetch-models" type="button" title="从当前 Base URL 拉取可用模型">拉取</button>
+            </div>
+            <datalist id="agent-cfg-model-list"></datalist>
+          </label>
+          <label class="agent-field">API Key
+            <input id="agent-cfg-apikey" type="password" autocomplete="off" placeholder="填写 API Key">
+          </label>
+          <label class="agent-field">默认工作目录
+            <div class="agent-cwd-row">
+              <input id="agent-cfg-cwd" type="text" placeholder="选择 Agent 可访问的工作目录">
+              <button class="window-button" id="agent-cfg-choose-cwd" type="button">选择</button>
+            </div>
+          </label>
+          <label class="agent-field">默认权限模式（DSH 原生）
+            <select id="agent-cfg-permission">
+              <option value="read-only">仅可查看（只读分析，写入/命令需确认）</option>
+              <option value="workspace-write">工作区内修改（默认，工作区内可读写）</option>
+              <option value="danger-full-access">完全权限（无沙箱、免逐次审批）</option>
+            </select>
+          </label>
+          <label class="agent-toggle-row">
+            <input id="agent-cfg-autodispatch" type="checkbox" checked>
+            <span>聊天时由模型自动判断并按工作区安全派发</span>
+          </label>
+          <label class="agent-toggle-row">
+            <input id="agent-cfg-autoread" type="checkbox" checked>
+            <span>只读查文件自动放行（改文件与终端命令仍在本面板内向你授权）</span>
+          </label>
+          <label class="agent-toggle-row">
+            <input id="agent-cfg-image-input" type="checkbox" checked>
+            <span>允许把聊天图片直传给 Agent（多模态模型如 Gemini / Claude / GPT-4o 建议开启）</span>
+          </label>
+          <label class="agent-field">单步静默超时上限（分钟，0 = 不限时；推荐做大项目保持 0）
+            <input id="agent-cfg-idle-min" type="number" min="0" max="240" value="0">
+          </label>
+          <div class="agent-config-actions">
+            <button class="primary-button" id="agent-cfg-save" type="button">保存设置</button>
+            <button class="window-button" id="agent-cfg-open-profile" type="button">打开插件目录</button>
+          </div>
+          <div class="agent-config-status" id="agent-cfg-status" role="status"></div>
+
+          <div class="agent-pane-divider">DSH 插件管理（原生 dsh plugin）</div>
+          <div class="agent-config-status muted" id="agent-plugins-note"></div>
+          <div class="agent-cwd-row">
+            <input id="agent-plugin-spec" type="text" placeholder="包名、GitHub 地址或本地目录路径（如 dsh-plugin-...）">
+            <button class="primary-button" id="agent-plugin-install" type="button">安装</button>
+          </div>
+          <div class="agent-config-status" id="agent-plugin-status" role="status"></div>
+          <ul class="agent-plugins-list" id="agent-plugins-list"></ul>
+        </div>
+      </div>
+    </div>
+    <div class="agent-status-dock" id="agent-status-dock" hidden>
+      <div class="agent-progress-bar" id="agent-progress-bar" hidden>
+        <i class="agent-progress-dot" id="agent-progress-dot"></i>
+        <span class="agent-progress-text" id="agent-progress-text">思考中…</span>
+        <span class="agent-progress-timer" id="agent-progress-timer" hidden>00:00</span>
+      </div>
+      <div class="agent-usage-strip" id="agent-usage-strip" hidden></div>
+    </div>
+    <footer class="agent-drawer-footer" id="agent-drawer-footer">
+      <div class="agent-perm-confirm" id="agent-perm-confirm" hidden>
+        <div class="agent-perm-confirm-title">确认启用「完全权限」？</div>
+        <div class="agent-perm-confirm-desc">启用后 Agent 将减少确认步骤，可直接执行命令与文件修改。仅建议在信任当前任务时开启。</div>
+        <div class="agent-perm-confirm-actions">
+          <button class="window-button" id="agent-perm-confirm-cancel" type="button">取消</button>
+          <button class="danger-button" id="agent-perm-confirm-ok" type="button">启用完全权限</button>
+        </div>
+      </div>
+      <form class="agent-interject-form" id="agent-interject-form">
+        <textarea id="agent-interject-input" rows="2" placeholder="直接给 Agent 下达任务…"></textarea>
+        <button class="primary-button" id="agent-interject-send" type="submit">执行</button>
+      </form>
+      <div class="agent-footer-controls">
+        <div class="agent-perm-wrap" id="agent-perm-wrap">
+          <button class="agent-perm-trigger" id="agent-perm-trigger" type="button" aria-haspopup="menu" aria-expanded="false" title="切换 DSH 权限模式">
+            <span class="agent-perm-icon" id="agent-perm-icon">🛡</span>
+            <span class="agent-perm-label" id="agent-perm-label">工作区内修改</span>
+            <span class="agent-perm-chevron">⌄</span>
+          </button>
+          <div class="agent-perm-menu" id="agent-perm-menu" role="menu" hidden>
+            <button class="agent-perm-option" type="button" role="menuitemradio" data-perm-mode="read-only">
+              <span class="agent-perm-opt-icon">👁</span>
+              <span class="agent-perm-opt-body">
+                <strong>仅可查看</strong>
+                <small>只读分析，不直接改动文件</small>
+              </span>
+              <span class="agent-perm-check" aria-hidden="true">✓</span>
+            </button>
+            <button class="agent-perm-option" type="button" role="menuitemradio" data-perm-mode="workspace-write">
+              <span class="agent-perm-opt-icon">🛡</span>
+              <span class="agent-perm-opt-body">
+                <strong>工作区内修改</strong>
+                <small>工作区内读写，高风险动作仍需确认</small>
+              </span>
+              <span class="agent-perm-check" aria-hidden="true">✓</span>
+            </button>
+            <button class="agent-perm-option" type="button" role="menuitemradio" data-perm-mode="danger-full-access">
+              <span class="agent-perm-opt-icon">⚠</span>
+              <span class="agent-perm-opt-body">
+                <strong>完全权限</strong>
+                <small>无沙箱且自动放行所有工具</small>
+              </span>
+              <span class="agent-perm-check" aria-hidden="true">✓</span>
+            </button>
+          </div>
+        </div>
+        <div class="agent-footer-right">
+          <span class="agent-footer-hint" id="agent-footer-hint">准备就绪</span>
+          <button class="window-button" id="agent-stop-btn" type="button" disabled>停止</button>
+        </div>
+      </div>
+    </footer>
+  </aside>
+  <aside class="surf-drawer" id="surf-drawer" aria-label="冲浪热点详情抽屉" hidden>
+    <div class="surf-resize-handle" id="surf-resize-handle" role="separator" aria-orientation="vertical" aria-label="拖动调整冲浪详情宽度" title="拖动调整宽度，双击恢复默认"></div>
+    <header class="surf-drawer-head">
+      <div class="surf-drawer-source-wrap">
+        <span class="surf-source-badge" id="surf-drawer-badge">热</span>
+        <span class="surf-drawer-source" id="surf-drawer-source">来源</span>
+        <span class="surf-drawer-time" id="surf-drawer-time">今天</span>
+      </div>
+      <div class="surf-drawer-actions">
+        <button class="agent-icon-btn" id="surf-drawer-open-top" type="button" title="在系统浏览器中打开原帖">原帖 ↗</button>
+        <button class="agent-icon-btn" id="surf-drawer-close" type="button" aria-label="收起详情抽屉" title="收起">×</button>
+      </div>
+    </header>
+    <div class="surf-drawer-body" id="surf-drawer-body">
+      <div class="surf-drawer-cover" id="surf-drawer-cover" data-tone="teal">
+        <div class="surf-cover-monogram" id="surf-drawer-monogram">热</div>
+      </div>
+      <div class="surf-drawer-tags" id="surf-drawer-tags"></div>
+      <h2 class="surf-drawer-title" id="surf-drawer-title">请选择一条热点</h2>
+      <section class="surf-drawer-detail-section" id="surf-drawer-detail-section">
+        <div class="surf-section-label">正文内容</div>
+        <div class="surf-drawer-detail" id="surf-drawer-detail"></div>
+      </section>
+      <section class="surf-drawer-netizen-box" id="surf-drawer-netizen-box"></section>
+      <section class="surf-drawer-thread-box" id="surf-drawer-thread-box"></section>
+    </div>
+    <footer class="surf-drawer-footer">
+      <button class="primary-button" id="surf-drawer-chat-btn" type="button">分享到聊天</button>
+      <button class="window-button" id="surf-drawer-open-btn" type="button">打开原帖 ↗</button>
+    </footer>
+  </aside>
+  <aside class="life-world-drawer" id="life-world-drawer" data-town-skin="walnut" aria-label="小镇看板抽屉" hidden>
+    <header class="life-world-head">
+      <div class="life-world-title-wrap">
+        <strong>小镇看板</strong>
+        <span class="muted" id="life-world-drawer-loc">小屋 · 沙发区</span>
+      </div>
+      <button class="agent-icon-btn" id="life-world-close" type="button" aria-label="收起看板抽屉" title="收起">×</button>
+    </header>
+    <div class="life-board-town-status" id="life-board-town-status" aria-label="小镇实时状态总览"></div>
+    <div class="life-board-tabs" role="tablist" aria-label="小镇看板分页">
+      <button class="life-board-tab is-active" type="button" role="tab" aria-selected="true" data-board-tab="journal">📔 手账</button>
+      <button class="life-board-tab" type="button" role="tab" aria-selected="false" data-board-tab="residents">👥 住民档案</button>
+      <button class="life-board-tab" type="button" role="tab" aria-selected="false" data-board-tab="mods">🧩 Mod 管理</button>
+    </div>
+    <div class="life-world-body">
+      <div class="life-board-pane" data-board-pane="journal">
+      <section class="life-world-section">
+        <div class="life-world-sec-head">
+          <span class="life-world-sec-label">当前驱力状态</span>
+          <button class="surf-mini-btn" id="life-drawer-tick-btn" type="button">推进心跳</button>
+        </div>
+        <div class="life-drives-grid" id="life-world-drives"></div>
+      </section>
+      <section class="life-world-section">
+        <div class="life-world-sec-head">
+          <span class="life-world-sec-label">交互物件与 Mod（Smart Objects）</span>
+          <button class="surf-mini-btn" id="life-world-reload-mods" type="button">重载 Mod</button>
+        </div>
+        <div class="life-actions-row" id="life-world-objects-list"></div>
+      </section>
+      <section class="life-world-section">
+        <span class="life-world-sec-label">置物架藏品与赠礼</span>
+        <div class="life-shelf-list" id="life-world-shelf-list"></div>
+        <form class="life-shelf-form" id="life-shelf-form">
+          <input id="life-shelf-title" type="text" maxlength="40" placeholder="送她一件小物件（如：海盐汽水、毛绒小鲸鱼）" required>
+          <div class="life-shelf-form-row">
+            <input id="life-shelf-note" type="text" maxlength="120" placeholder="附带一句寄语（可选）">
+            <button class="surf-mini-btn is-primary" id="life-shelf-submit" type="submit">放上置物架</button>
+          </div>
+        </form>
+      </section>
+      <section class="life-world-section">
+        <span class="life-world-sec-label">书桌在读与未发出的便签</span>
+        <div class="life-arcs-drafts" id="life-world-arcs-drafts"></div>
+      </section>
+      <section class="life-world-section">
+        <span class="life-world-sec-label">真实经历流水</span>
+        <div class="life-timeline-list" id="life-world-timeline"></div>
+      </section>
+      </div>
+      <div class="life-board-pane" data-board-pane="residents" hidden>
+        <section class="life-world-section">
+          <div class="life-world-sec-head">
+            <span class="life-world-sec-label">栖隅住民人设与实时去向</span>
+            <button class="surf-mini-btn" id="life-board-residents-refresh" type="button">刷新</button>
+          </div>
+          <div class="life-residents-list" id="life-board-residents-list"></div>
+        </section>
+      </div>
+      <div class="life-board-pane" data-board-pane="mods" hidden>
+        <section class="life-world-section">
+          <div class="life-world-sec-head">
+            <span class="life-world-sec-label">🔌 地标实源与只读 MCP 插座</span>
+            <button class="surf-mini-btn" id="life-board-mcp-refresh" type="button">刷新状态</button>
+          </div>
+          <div class="life-board-mcp-list" id="life-board-mcp-list"></div>
+        </section>
+        <section class="life-world-section">
+          <div class="life-world-sec-head">
+            <span class="life-world-sec-label">已安装 Mod 开关与卸载</span>
+            <div class="life-actions-row">
+              <button class="surf-mini-btn" id="life-board-open-workshop" type="button">Mod 工坊</button>
+              <button class="surf-mini-btn" id="life-board-mods-reload" type="button">重载</button>
+            </div>
+          </div>
+          <div class="life-board-mods-list" id="life-board-mods-list"></div>
+        </section>
+      </div>
+    </div>
+    <footer class="life-world-footer">
+      <span class="muted">仅记录真实发生的事件</span>
+      <button class="window-button" id="life-world-open-surf" type="button">打开冲浪播报 ↗</button>
+    </footer>
+  </aside>
+  <script src="attachment-limits.js"></script>
+  <script src="video-preview-policy.js"></script>
+  <script src="attachment-state.js"></script>
+  <script src="chat-scroll.js"></script>
+  <script src="chat-presentation.js"></script>
+  <script src="chat-delivery.js"></script>
+  <script src="chat-burst.js"></script>
+  <script src="chat-interactions.js"></script>
+  <script src="memory-panel.js"></script>
+  <script src="computer-task-ui.js"></script>
+  <script src="computer-budget.js"></script>
+  <script src="computer-clarification-ui.js"></script>
+  <script src="computer-public-plan-ui.js"></script>
+  <script src="computer-action-review-ui.js"></script>
+  <script src="computer-preview-ui.js"></script>
+  <script src="computer-owned-draft-ui.js"></script>
+  <script src="computer-workspace-ui.js"></script>
+  <script src="sidebar-order.js"></script>
+  <script src="runtime-status-export.js"></script>
+  <script src="r26-capabilities.js"></script>
+  <script src="daily-dsh.js"></script>
+  <script src="agent-drawer.js"></script>
+  <script src="surf.js"></script>
+  <script src="life-town-renderer.js"></script>
+  <script src="life-terrarium.js"></script>
+  <script src="desktop-sticker-view.js"></script>
+  <script src="r29-gallery-ui.js"></script>
+  <script src="app.js"></script>
+  <script src="feature-diagnostics.js"></script>
+  <script src="qq-page.js"></script>
+  <script src="project-read-dev-entry.js"></script>
+</body>
+</html>

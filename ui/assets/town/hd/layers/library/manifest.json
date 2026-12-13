@@ -1,0 +1,239 @@
+{
+  "scene": "library",
+  "worldWidthPx": 768,
+  "worldHeightPx": 512,
+  "artPxPerTile": 32,
+  "ground": "assets/town/hd/layers/library/ground.png",
+  "windowBackdrop": {
+    "artRect": [
+      320,
+      24,
+      510,
+      140
+    ],
+    "x": 160.0,
+    "y": 12.0,
+    "w": 95.0,
+    "h": 58.0,
+    "variants": {
+      "day_clear": "assets/town/hd/layers/library/windows/day_clear.png",
+      "dawn": "assets/town/hd/layers/library/windows/dawn.png",
+      "dusk": "assets/town/hd/layers/library/windows/dusk.png",
+      "night_clear": "assets/town/hd/layers/library/windows/night_clear.png",
+      "cloudy": "assets/town/hd/layers/library/windows/cloudy.png",
+      "rain": "assets/town/hd/layers/library/windows/rain.png",
+      "night_rain": "assets/town/hd/layers/library/windows/night_rain.png",
+      "snow": "assets/town/hd/layers/library/windows/snow.png"
+    }
+  },
+  "props": [
+    {
+      "id": "window_pot",
+      "sprite": "window_pot",
+      "file": "assets/town/hd/layers/library/window_pot.png",
+      "artRect": [
+        458,
+        108,
+        500,
+        162
+      ],
+      "x": 229.0,
+      "y": 54.0,
+      "w": 21.0,
+      "h": 27.0,
+      "footY": 78.0
+    },
+    {
+      "id": "shelf_workshop",
+      "sprite": "shelf_workshop",
+      "file": "assets/town/hd/layers/library/shelf_workshop.png",
+      "artRect": [
+        28,
+        18,
+        176,
+        204
+      ],
+      "x": 14.0,
+      "y": 9.0,
+      "w": 74.0,
+      "h": 93.0,
+      "footY": 82.0
+    },
+    {
+      "id": "shelf_memory",
+      "sprite": "shelf_memory",
+      "file": "assets/town/hd/layers/library/shelf_memory.png",
+      "artRect": [
+        196,
+        30,
+        312,
+        196
+      ],
+      "x": 98.0,
+      "y": 15.0,
+      "w": 58.0,
+      "h": 83.0,
+      "footY": 82.0
+    },
+    {
+      "id": "shelf_chronicle",
+      "sprite": "shelf_chronicle",
+      "file": "assets/town/hd/layers/library/shelf_chronicle.png",
+      "artRect": [
+        548,
+        26,
+        686,
+        208
+      ],
+      "x": 274.0,
+      "y": 13.0,
+      "w": 69.0,
+      "h": 91.0,
+      "footY": 82.0
+    },
+    {
+      "id": "librarian_chair",
+      "sprite": "librarian_chair",
+      "file": "assets/town/hd/layers/library/librarian_chair.png",
+      "artRect": [
+        120,
+        184,
+        168,
+        246
+      ],
+      "x": 60.0,
+      "y": 92.0,
+      "w": 24.0,
+      "h": 31.0,
+      "footY": 98.0
+    },
+    {
+      "id": "floor_lamp",
+      "sprite": "floor_lamp",
+      "file": "assets/town/hd/layers/library/floor_lamp.png",
+      "artRect": [
+        688,
+        182,
+        730,
+        292
+      ],
+      "x": 344.0,
+      "y": 91.0,
+      "w": 21.0,
+      "h": 55.0,
+      "footY": 140.0
+    },
+    {
+      "id": "terracotta_armchair",
+      "sprite": "terracotta_armchair",
+      "file": "assets/town/hd/layers/library/terracotta_armchair.png",
+      "artRect": [
+        608,
+        220,
+        694,
+        316
+      ],
+      "x": 304.0,
+      "y": 110.0,
+      "w": 43.0,
+      "h": 48.0,
+      "footY": 152.0
+    },
+    {
+      "id": "tea_side_table",
+      "sprite": "tea_side_table",
+      "file": "assets/town/hd/layers/library/tea_side_table.png",
+      "artRect": [
+        556,
+        260,
+        606,
+        324
+      ],
+      "x": 278.0,
+      "y": 130.0,
+      "w": 25.0,
+      "h": 32.0,
+      "footY": 157.0
+    },
+    {
+      "id": "reading_desk",
+      "sprite": "reading_desk",
+      "file": "assets/town/hd/layers/library/reading_desk.png",
+      "artRect": [
+        46,
+        214,
+        228,
+        332
+      ],
+      "x": 23.0,
+      "y": 107.0,
+      "w": 91.0,
+      "h": 59.0,
+      "footY": 158.0
+    },
+    {
+      "id": "desk_chair_front",
+      "sprite": "desk_chair_front",
+      "file": "assets/town/hd/layers/library/desk_chair_front.png",
+      "artRect": [
+        98,
+        308,
+        150,
+        370
+      ],
+      "x": 49.0,
+      "y": 154.0,
+      "w": 26.0,
+      "h": 31.0,
+      "footY": 180.0
+    },
+    {
+      "id": "corner_book_cabinet",
+      "sprite": "corner_book_cabinet",
+      "file": "assets/town/hd/layers/library/corner_book_cabinet.png",
+      "artRect": [
+        622,
+        338,
+        728,
+        414
+      ],
+      "x": 311.0,
+      "y": 169.0,
+      "w": 53.0,
+      "h": 38.0,
+      "footY": 202.0
+    },
+    {
+      "id": "corner_plant_bl",
+      "sprite": "corner_plant_bl",
+      "file": "assets/town/hd/layers/library/corner_plant_bl.png",
+      "artRect": [
+        24,
+        344,
+        84,
+        418
+      ],
+      "x": 12.0,
+      "y": 172.0,
+      "w": 30.0,
+      "h": 37.0,
+      "footY": 204.0
+    },
+    {
+      "id": "door_lantern",
+      "sprite": "door_lantern",
+      "file": "assets/town/hd/layers/library/door_lantern.png",
+      "artRect": [
+        422,
+        412,
+        446,
+        456
+      ],
+      "x": 211.0,
+      "y": 206.0,
+      "w": 12.0,
+      "h": 22.0,
+      "footY": 226.0
+    }
+  ]
+}

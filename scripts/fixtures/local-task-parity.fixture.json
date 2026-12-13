@@ -1,0 +1,9 @@
+{
+  "badClockKinds": ["string", "boolean", "null", "object", "array", "nan", "infinity", "negative-infinity", "throws"],
+  "badDeadlineKinds": ["string", "boolean", "null", "object", "array", "nan", "infinity", "negative-infinity"],
+  "jsonOutputs": [null, {"record": "fixture-only", "items": [true, false, 0, 1.5, "中文😀"]}, {"empty": {}, "list": []}],
+  "lineTerminators": ["\n", "\r", "\u2028", "\u2029"],
+  "stringsAtOneUtf16Unit": [{"text":"a","valid":true},{"text":"中","valid":true},{"text":"😀","valid":false},{"text":"\ud800","valid":false},{"text":"\udfff","valid":false}],
+  "unsafeIntegerBounds": [9007199254740992, -9007199254740992],
+  "badUnicodeStrings": ["\ud800", "\udfff"]
+}

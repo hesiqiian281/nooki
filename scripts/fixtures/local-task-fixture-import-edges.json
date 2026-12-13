@@ -1,0 +1,41 @@
+{
+  "schema": "fixture-import-edges-v1",
+  "phase": "C2-3B-source-diagnostic",
+  "roots": [
+    "desktop/source-launch.js",
+    "desktop/local-task-fixture-preload.js",
+    "ui/local-task-fixture-diagnostic.js",
+    "ui/local-task-fixture-page.js"
+  ],
+  "imports": {
+    "desktop/source-launch.js": ["./main", "electron", "../scripts/lib/local-task-fixture-launch.contract", "./local-task-fixture-entry", "./project-read-workbench", "./project-read-workbench-admission", "./daily-preview"],
+    "desktop/daily-preview.js": ["node:path", "node:fs"],
+    "desktop/project-read-workbench.js": ["electron","node:fs","node:path","node:assert/strict","node:url","./project-read-workbench-admission","./project-read-dev-entry","./ipc-trust","./project-read-workbench-verdict","../scripts/lib/project-read-body-launch.cjs"],
+    "desktop/project-read-workbench-admission.js": ["node:path","node:fs"],
+    "desktop/project-read-dev-entry.js": ["../scripts/lib/project-read-body-launch.cjs"],
+    "desktop/project-read-workbench-verdict.js": [],
+    "scripts/lib/project-read-body-launch.cjs": ["node:fs","node:path","node:child_process","../../desktop/project-read-close-evidence","../../desktop/project-read-workbench-verdict","../../desktop/project-read-r3-probe-contract","../../desktop/project-read-native-port","../../desktop/project-read-copy-source-contract","../../desktop/project-read-copy-source-config","../../desktop/project-read-copy-source-integrity"],
+    "desktop/project-read-copy-source-contract.js": [],
+    "desktop/project-read-copy-source-config.js": [],
+    "desktop/project-read-copy-source-integrity.js": ["node:fs","node:path","node:crypto"],
+    "desktop/project-read-close-evidence.js": [],
+    "desktop/project-read-r3-probe-contract.js": [],
+    "desktop/project-read-native-port.js": ["node:child_process","node:crypto","node:path","node:fs"],
+    "desktop/local-task-fixture-entry.js": ["electron", "node:crypto", "node:path", "node:url", "../scripts/lib/local-task-fixture-launch.contract", "../scripts/lib/local-task-fixture-ui-host.contract", "../scripts/lib/local-task-fixture-ui-ipc.contract"],
+    "scripts/lib/local-task-fixture-launch.contract.js": ["node:fs", "node:path", "node:os"],
+    "scripts/lib/local-task-fixture-ui-ipc.contract.js": ["./local-task-fixture-ui-host.contract"],
+    "scripts/lib/local-task-fixture-ui-host.contract.js": ["node:crypto", "node:perf_hooks", "../../desktop/ipc-trust", "./local-task-fixture-caller.contract"],
+    "scripts/lib/local-task-fixture-caller.contract.js": ["node:crypto", "node:perf_hooks", "../../desktop/local-task-scope.contract", "../../desktop/local-task-host-read.contract", "./local-task-audit-journal.contract"],
+    "scripts/lib/local-task-audit-journal.contract.js": ["node:fs", "node:os", "node:path", "../../desktop/local-task-audit"],
+    "desktop/local-task-scope.contract.js": ["node:crypto", "./local-task-tool-registry", "./local-task-handlers.contract"],
+    "desktop/local-task-tool-registry.js": ["../engine/core/local_task_contract.json"],
+    "desktop/local-task-handlers.contract.js": ["./local-task-host-read.contract"],
+    "desktop/local-task-host-read.contract.js": ["node:crypto", "node:fs", "node:path"],
+    "desktop/local-task-audit.js": [],
+    "desktop/ipc-trust.js": [],
+    "engine/core/local_task_contract.json": [],
+    "desktop/local-task-fixture-preload.js": ["electron"],
+    "ui/local-task-fixture-diagnostic.js": [],
+    "ui/local-task-fixture-page.js": []
+  }
+}

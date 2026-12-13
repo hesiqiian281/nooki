@@ -1,0 +1,72 @@
+{
+  "schema": "deepseek-prompt-review-fixtures-v1",
+  "purpose": "source-derived render vectors only; no native tokenizer or hosted API evidence",
+  "recipeVersion": "0.2.0",
+  "tokenizerSourceSha256": "81f64d1248a68ce3663e07ab3ee48b851e5df0e32d27cb98e4c9a268151e8d99",
+  "emptyUser": {
+    "status": "source-derived design expectation, not an executed tokenizer result",
+    "messages": [
+      {
+        "role": "user",
+        "content": ""
+      }
+    ],
+    "expectedRenderedText": "<｜begin▁of▁sentence｜><｜User｜><｜Assistant｜></think>",
+    "expectedSpecialByteRanges": [
+      [
+        0,
+        29
+      ],
+      [
+        29,
+        41
+      ],
+      [
+        41,
+        58
+      ],
+      [
+        58,
+        66
+      ]
+    ],
+    "expectedIds": [
+      0,
+      128803,
+      128804,
+      128822
+    ],
+    "expectedCount": 4
+  },
+  "derivedGolden2Prefix": {
+    "status": "derived renderer-only fixture; not independent full-request token oracle",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a helpful assistant."
+      },
+      {
+        "role": "user",
+        "content": "Hello"
+      },
+      {
+        "role": "assistant",
+        "content": "Hi there! How can I help you?"
+      },
+      {
+        "role": "user",
+        "content": "What is the capital of France?"
+      }
+    ],
+    "expectedRenderedText": "<｜begin▁of▁sentence｜><｜System｜>You are a helpful assistant.<｜User｜>Hello<｜Assistant｜></think>Hi there! How can I help you?<｜end▁of▁sentence｜><｜User｜>What is the capital of France?<｜Assistant｜></think>",
+    "expectedRenderedSha256": "1916d26cfd2408fb71cb464fdb70992c8b5c09eab2af5f1d59a867aa0ea65a29",
+    "sourceOutputSha256": "9fa162587b73ab9b315be5c88d433f9e0e681b4b36926952f289099ed9bc1dab",
+    "originalFileTrailingBytesRemoved": 0,
+    "removedTerminalAssistant": true,
+    "removedReasoningFields": [
+      2
+    ],
+    "dynamicEquivalenceVerified": false,
+    "rangesOrTokenIdsIndependentlyVerified": false
+  }
+}
