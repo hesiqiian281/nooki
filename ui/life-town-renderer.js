@@ -1941,6 +1941,175 @@
     return 'moderate';
   }
 
+  // ── Route A: 3-Tier Snow Overlays & Organic Cobblestone Rain Puddles (Zero getImageData) ──
+  const OUTDOOR_WEATHER_SCENES = new Set(['town', 'west_peninsula', 'sandbox']);
+  const SNOW_SKIP_STEMS = new Set([
+    'stargaze_deck_front',
+    'campfire_camp',
+    'campfire_camp_side',
+    'campfire_camp_back',
+    'campfire',
+  ]);
+
+  function snowOverlayKey(fileRel) {
+    const clean = String(fileRel || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const stripped = clean.startsWith('assets/town/hd/layers/')
+      ? clean.slice('assets/town/hd/layers/'.length)
+      : clean;
+    return stripped.replace(/\//g, '__');
+  }
+
+  function snowStemSkipped(fileRel) {
+    const clean = String(fileRel || '').replace(/\\/g, '/');
+    const baseName = clean.split('/').pop() || '';
+    const stem = baseName.replace(/\.png$/i, '').toLowerCase();
+    return !stem || SNOW_SKIP_STEMS.has(stem) || stem.includes('campfire');
+  }
+
+  // Warm light positions in 1x world pixels for localized night puddle reflections: [x, y, [r,g,b], range]
+  const OUTDOOR_NIGHT_LIGHTS = {
+    town: [
+      [180, 112, [255, 212, 128], 85],
+      [290, 142, [255, 198, 114], 78],
+      [388, 142, [255, 206, 122], 80],
+      [492, 142, [255, 214, 136], 82],
+      [612, 142, [255, 186, 110], 78],
+      [548, 285, [255, 204, 118], 84],
+      [258, 270, [255, 200, 112], 68],
+      [292, 353, [255, 208, 120], 74],
+      [512, 325, [255, 206, 120], 72],
+      [160, 380, [255, 152, 74], 76],
+    ],
+    west_peninsula: [
+      [128, 78, [255, 220, 125], 122],
+      [193, 160, [255, 206, 118], 72],
+      [268, 102, [255, 204, 118], 70],
+      [395, 102, [255, 204, 118], 70],
+      [192, 272, [255, 204, 118], 72],
+      [471, 196, [255, 204, 118], 72],
+    ],
+    sandbox: [
+      [492, 102, [255, 200, 112], 82],
+      [92, 275, [255, 204, 118], 78],
+    ],
+  };
+
+  // Organic cobblestone/dirt-path puddles in 1x world px: [cx, cy, rx, ry, seed, minTier] (1=light, 2=moderate, 3=heavy)
+  const OUTDOOR_RAIN_PUDDLES = {
+    town: [
+      [215, 192, 17, 4.5, 101, 2],
+      [288, 185, 21, 5.0, 202, 1],
+      [362, 194, 14, 4.0, 303, 3],
+      [448, 188, 22, 5.5, 404, 2],
+      [525, 195, 17, 4.5, 505, 3],
+      [292, 271, 18, 5.0, 606, 2],
+      [309, 326, 23, 6.0, 707, 1],
+      [396, 341, 25, 6.0, 808, 2],
+      [466, 328, 20, 5.0, 909, 3],
+      [491, 273, 14, 4.0, 1010, 3],
+    ],
+    west_peninsula: [
+      [182, 198, 15, 4.0, 2101, 1],
+      [234, 170, 18, 4.5, 2202, 2],
+      [310, 178, 16, 4.0, 2303, 2],
+      [388, 206, 17, 4.5, 2404, 1],
+      [214, 260, 19, 5.0, 2505, 2],
+      [276, 276, 15, 4.0, 2606, 3],
+      [434, 222, 14, 4.0, 2707, 3],
+    ],
+    sandbox: [
+      [228, 325, 21, 5.5, 3101, 1],
+      [338, 368, 24, 6.0, 3202, 1],
+      [442, 338, 22, 5.5, 3303, 2],
+      [532, 378, 25, 6.0, 3404, 2],
+      [642, 345, 21, 5.0, 3505, 2],
+      [282, 432, 19, 5.0, 3606, 3],
+      [472, 440, 23, 5.5, 3707, 3],
+      [708, 398, 19, 5.0, 3808, 3],
+      [392, 256, 20, 5.0, 3909, 2],
+      [602, 262, 18, 4.5, 4010, 3],
+    ],
+  };
+
+  const puddleSpanCache = new Map();
+
+  function buildOrganicPuddleSpans(cx, cy, rx, ry, seed) {
+    const key = `${cx},${cy},${rx.toFixed(1)},${ry.toFixed(1)},${seed}`;
+    const cached = puddleSpanCache.get(key);
+    if (cached) return cached;
+    const lobes = [
+      [0, 0, rx, ry],
+      [(weatherHash(seed, 1) - 0.5) * rx * 1.15, (weatherHash(seed, 2) - 0.5) * ry * 0.7, rx * 0.62, ry * 0.72],
+      [(weatherHash(seed, 3) - 0.5) * rx * 1.1, (weatherHash(seed, 4) - 0.5) * ry * 0.65, rx * 0.52, ry * 0.62],
+    ];
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const [, oy, , ory] of lobes) {
+      minY = Math.min(minY, cy + oy - ory);
+      maxY = Math.max(maxY, cy + oy + ory);
+    }
+    const spans = [];
+    for (let yy = Math.floor(minY); yy <= Math.ceil(maxY); yy += 1) {
+      let xLo = Infinity;
+      let xHi = -Infinity;
+      let hit = false;
+      for (let li = 0; li < lobes.length; li += 1) {
+        const [ox, oy, orx, ory] = lobes[li];
+        const dy = yy - (cy + oy);
+        if (Math.abs(dy) > ory) continue;
+        const ny = dy / Math.max(0.8, ory);
+        const span = orx * Math.sqrt(Math.max(0, 1 - ny * ny));
+        const jitL = (weatherHash(seed * 31 + yy * 2 + li, 5) - 0.5) * 4.0;
+        const jitR = (weatherHash(seed * 31 + yy * 2 + li, 6) - 0.5) * 4.0;
+        const lx = Math.floor(cx + ox - span + jitL);
+        const rxP = Math.ceil(cx + ox + span + jitR);
+        if (rxP - lx >= 2) {
+          hit = true;
+          xLo = Math.min(xLo, lx);
+          xHi = Math.max(xHi, rxP);
+        }
+      }
+      if (hit && xHi > xLo + 2) {
+        spans.push([yy, xLo, xHi]);
+      }
+    }
+    puddleSpanCache.set(key, spans);
+    return spans;
+  }
+
+  function isPuddleBlockedBySandbox(sceneId, cx, cy, st) {
+    if (sceneId !== 'sandbox' || !st?.sandbox) return false;
+    const sb = st.sandbox;
+    const tx = Math.floor(cx / TILE);
+    const ty = Math.floor(cy / TILE);
+    if (sb.tiles && sb.tiles[`${tx},${ty}`] === 'pond') return true;
+    for (const s of sb.structures || []) {
+      const x0 = (s.tx - 0.5) * TILE;
+      const y0 = (s.ty - 0.5) * TILE;
+      const x1 = (s.tx + (s.w || 4) + 0.5) * TILE;
+      const y1 = (s.ty + (s.h || 4) + 0.5) * TILE;
+      if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) return true;
+    }
+    return false;
+  }
+
+  function isPointInActivePuddle(sceneId, pxX, pxY, rainIntensity, st) {
+    const list = OUTDOOR_RAIN_PUDDLES[sceneId];
+    if (!list || !rainIntensity) return false;
+    const tierNum = rainIntensity === 'heavy' ? 3 : (rainIntensity === 'moderate' ? 2 : 1);
+    const sizeMul = tierNum === 1 ? 0.58 : (tierNum === 2 ? 0.82 : 1.0);
+    for (const [cx, cy, rx, ry, , minTier] of list) {
+      if (minTier > tierNum) continue;
+      if (isPuddleBlockedBySandbox(sceneId, cx, cy, st)) continue;
+      const erx = Math.max(5, rx * sizeMul);
+      const ery = Math.max(2.5, ry * sizeMul);
+      const dx = (pxX - cx) / erx;
+      const dy = (pxY - cy) / ery;
+      if (dx * dx + dy * dy <= 1.25) return true;
+    }
+    return false;
+  }
+
   function resolveWaterPalette(sky, weather) {
     const bucket = String(sky?.bucket || 'day');
     const cond = String(weather?.condition || '').toLowerCase();
@@ -2926,35 +3095,60 @@
       }
     }
 
-    function recordActorSurfaceMark(sceneId, actorKey, actor, surface, nowMs) {
-      if (!actor || !actor.moving || (surface !== 'sand' && surface !== 'shallow_water' && surface !== 'deep_water')) return;
+    function recordActorSurfaceMark(sceneId, actorKey, actor, surface, nowMs, st) {
+      if (!actor || !actor.moving) return;
+      let markKind = '';
+      let markIntensity = 'moderate';
+      if (surface === 'sand' || surface === 'shallow_water' || surface === 'deep_water') {
+        markKind = surface;
+      } else if (surface === 'land' && OUTDOOR_WEATHER_SCENES.has(sceneId) && st?.weather) {
+        const w = st.weather;
+        const cond = String(w.condition || '').toLowerCase();
+        const isSnow = Boolean(w.is_snow || cond === 'snow');
+        const isRain = Boolean(w.is_rain || cond === 'rain' || cond === 'storm');
+        const intensity = resolveWeatherIntensity(w);
+        if (isSnow && (intensity === 'moderate' || intensity === 'heavy')) {
+          markKind = 'snow_step';
+          markIntensity = intensity;
+        } else if (isRain && (intensity === 'moderate' || intensity === 'heavy') && isPointInActivePuddle(sceneId, actor.x, actor.y, intensity, st)) {
+          markKind = 'puddle_splash';
+          markIntensity = intensity;
+        }
+      }
+      if (!markKind) return;
+
       const key = `${sceneId}:${actorKey}`;
       const prev = lastMarkPos.get(key);
-      const minDist = surface === 'deep_water' ? 8.0 : (surface === 'shallow_water' ? 6.8 : 6.2);
+      const minDist = markKind === 'deep_water'
+        ? 8.0
+        : (markKind === 'shallow_water' ? 6.8 : (markKind === 'puddle_splash' ? 7.5 : (markKind === 'snow_step' ? 6.6 : 6.2)));
       if (prev && Math.hypot(actor.x - prev.x, actor.y - prev.y) < minDist) return;
       const side = prev ? -prev.side : 1;
       lastMarkPos.set(key, { x: actor.x, y: actor.y, side });
       const facing = actor.facing || 'down';
       let ox = 0;
       let oy = 0;
-      if (surface === 'sand') {
+      if (markKind === 'sand' || markKind === 'snow_step') {
         if (facing === 'left' || facing === 'right') oy = side * 1.8;
         else ox = side * 2.1;
       }
       surfaceMarks.push({
         sceneId,
-        kind: surface,
+        kind: markKind,
+        intensity: markIntensity,
         x: actor.x + ox,
         y: actor.y + oy,
         bornAt: nowMs,
       });
-      if (surfaceMarks.length > 72) surfaceMarks.splice(0, surfaceMarks.length - 72);
+      if (surfaceMarks.length > 84) surfaceMarks.splice(0, surfaceMarks.length - 84);
     }
 
     function drawSurfaceMarks(ctx, sceneId, nowMs) {
       for (let i = surfaceMarks.length - 1; i >= 0; i -= 1) {
         const m = surfaceMarks[i];
-        const ttl = m.kind === 'deep_water' ? 1050 : (m.kind === 'shallow_water' ? 800 : 2400);
+        const ttl = m.kind === 'deep_water'
+          ? 1050
+          : (m.kind === 'shallow_water' ? 800 : (m.kind === 'puddle_splash' ? 540 : (m.kind === 'snow_step' ? 3200 : 2400)));
         const age = nowMs - m.bornAt;
         if (age > ttl) {
           surfaceMarks.splice(i, 1);
@@ -2967,6 +3161,25 @@
           const a = (0.36 * fade * fade).toFixed(2);
           px(ctx, Math.round(m.x - 1), Math.round(m.y - 1), 2, 1.5, `rgba(128, 84, 42, ${a})`);
           px(ctx, Math.round(m.x), Math.round(m.y), 1.5, 1, `rgba(98, 62, 28, ${(0.28 * fade * fade).toFixed(2)})`);
+        } else if (m.kind === 'snow_step') {
+          const mul = m.intensity === 'heavy' ? 1.0 : 0.62;
+          const a = (0.56 * fade * fade * mul).toFixed(2);
+          const hi = (0.40 * fade * fade * mul).toFixed(2);
+          px(ctx, Math.round(m.x - 1), Math.round(m.y - 1), 2, 1.5, `rgba(124, 156, 194, ${a})`);
+          px(ctx, Math.round(m.x - 1), Math.round(m.y + 0.5), 2, 0.8, `rgba(246, 252, 255, ${hi})`);
+        } else if (m.kind === 'puddle_splash') {
+          const isHeavy = m.intensity === 'heavy';
+          const rx = 2.4 + t * (isHeavy ? 6.8 : 4.8);
+          const ry = rx * 0.44;
+          drawPixelEllipseRing(ctx, m.x, m.y - 0.5, rx, ry, `rgba(228, 248, 255, ${(0.72 * fade).toFixed(2)})`);
+          const nDrops = isHeavy ? 5 : 3;
+          for (let k = 0; k < nDrops; k += 1) {
+            const ang = -Math.PI * (0.14 + 0.72 * (k / Math.max(1, nDrops - 1)));
+            const dist = 2 + t * (isHeavy ? 7.5 : 5.2);
+            const dx = Math.round(m.x + Math.cos(ang) * dist);
+            const dy = Math.round(m.y - 1 + Math.sin(ang) * dist * 0.72 - Math.sin(t * Math.PI) * 3.0);
+            px(ctx, dx, dy, 1, 1, `rgba(224, 246, 255, ${(0.88 * fade).toFixed(2)})`);
+          }
         } else if (m.kind === 'shallow_water') {
           const rx = 3.2 + t * 5.2;
           const ry = rx * 0.42;
@@ -3027,12 +3240,24 @@
       return img && img.complete && img.naturalWidth > 0 ? img : null;
     }
 
-    // Preload layered scene grounds, weather window backdrops & Y-sort props (falls back to flat HD backdrop until all assets ready)
+    // Preload layered scene grounds, weather window backdrops, Y-sort props & baked 3-tier snow overlays!
     const loadedLayerPaths = new Set();
+    const loadedSnowKeys = new Set();
+    function preloadPropSnowOverlay(fileRel) {
+      if (!fileRel || snowStemSkipped(fileRel)) return;
+      const key = snowOverlayKey(fileRel);
+      if (!key || loadedSnowKeys.has(key)) return;
+      loadedSnowKeys.add(key);
+      loadAsset(`propSnowLight:${key}`, `assets/town/hd/layers/weather_snow/light/${key}`);
+      loadAsset(`propSnowHeavy:${key}`, `assets/town/hd/layers/weather_snow/heavy/${key}`);
+    }
     for (const [layerSceneId, cfg] of Object.entries(SCENE_LAYER_CONFIGS)) {
       if (cfg.ground && !loadedLayerPaths.has(cfg.ground)) {
         loadedLayerPaths.add(cfg.ground);
         loadAsset(`layerGround:${layerSceneId}`, cfg.ground);
+      }
+      if (OUTDOOR_WEATHER_SCENES.has(layerSceneId)) {
+        loadAsset(`layerSnowGround:${layerSceneId}`, `assets/town/hd/layers/${layerSceneId}/weather_snow_ground.png`);
       }
       if (cfg.windowBackdrop?.variants) {
         for (const [vKey, vFile] of Object.entries(cfg.windowBackdrop.variants)) {
@@ -3047,13 +3272,59 @@
           loadedLayerPaths.add(prop.file);
           loadAsset(`layerProp:${prop.file}`, prop.file);
         }
+        if (OUTDOOR_WEATHER_SCENES.has(layerSceneId) && prop.file) {
+          preloadPropSnowOverlay(prop.file);
+        }
       }
     }
     // Preload HD Sandbox Buildable Blueprints (4-way S/E/N/W) & seamless 4x4 HD auto-tile / fence textures!
     for (const [bpKey, bpCfg] of Object.entries(SANDBOX_BLUEPRINTS)) {
-      if (bpCfg.file) loadAsset(`sbBp:${bpKey}`, bpCfg.file);
-      if (bpCfg.sideFile) loadAsset(`sbBpSide:${bpKey}`, bpCfg.sideFile);
-      if (bpCfg.backFile) loadAsset(`sbBpBack:${bpKey}`, bpCfg.backFile);
+      if (bpCfg.file) {
+        loadAsset(`sbBp:${bpKey}`, bpCfg.file);
+        preloadPropSnowOverlay(bpCfg.file);
+      }
+      if (bpCfg.sideFile) {
+        loadAsset(`sbBpSide:${bpKey}`, bpCfg.sideFile);
+        preloadPropSnowOverlay(bpCfg.sideFile);
+      }
+      if (bpCfg.backFile) {
+        loadAsset(`sbBpBack:${bpKey}`, bpCfg.backFile);
+        preloadPropSnowOverlay(bpCfg.backFile);
+      }
+    }
+
+    function drawSnowOverlayOnSprite(targetCtx, fileRel, dx, dy, dw, dh, snowIntensity) {
+      if (!snowIntensity || !fileRel || snowStemSkipped(fileRel)) return;
+      const key = snowOverlayKey(fileRel);
+      const lightImg = assets[`propSnowLight:${key}`];
+      const heavyImg = assets[`propSnowHeavy:${key}`];
+      const lightOk = Boolean(lightImg && lightImg.complete && lightImg.naturalWidth > 0);
+      const heavyOk = Boolean(heavyImg && heavyImg.complete && heavyImg.naturalWidth > 0);
+      if (!lightOk && !heavyOk) return;
+      targetCtx.save();
+      targetCtx.imageSmoothingEnabled = false;
+      if (snowIntensity === 'light') {
+        if (lightOk) {
+          targetCtx.globalAlpha = 0.88;
+          targetCtx.drawImage(lightImg, dx, dy, dw, dh);
+        }
+      } else if (snowIntensity === 'moderate') {
+        if (lightOk) {
+          targetCtx.globalAlpha = 1.0;
+          targetCtx.drawImage(lightImg, dx, dy, dw, dh);
+        }
+        if (heavyOk) {
+          targetCtx.globalAlpha = 0.52;
+          targetCtx.drawImage(heavyImg, dx, dy, dw, dh);
+        }
+      } else if (heavyOk) {
+        targetCtx.globalAlpha = 1.0;
+        targetCtx.drawImage(heavyImg, dx, dy, dw, dh);
+      } else if (lightOk) {
+        targetCtx.globalAlpha = 1.0;
+        targetCtx.drawImage(lightImg, dx, dy, dw, dh);
+      }
+      targetCtx.restore();
     }
     loadAsset('sbTile:dirt', 'assets/town/hd/layers/sandbox/tiles/dirt.png');
     loadAsset('sbTile:cobble', 'assets/town/hd/layers/sandbox/tiles/cobble.png');
@@ -3100,7 +3371,7 @@
       return { groundImg, windowBackdrop, props: resolvedProps };
     }
 
-    function drawLayeredGround(targetCtx, layered, worldW, worldH, sky, st, animTick) {
+    function drawLayeredGround(targetCtx, layered, worldW, worldH, sky, st, animTick, sceneId = '') {
       if (!layered) return;
       const wb = layered.windowBackdrop;
       if (wb) {
@@ -3166,7 +3437,146 @@
       targetCtx.save();
       targetCtx.imageSmoothingEnabled = false;
       targetCtx.drawImage(layered.groundImg, 0, 0, worldW, worldH);
+      if (sceneId && OUTDOOR_WEATHER_SCENES.has(sceneId) && st?.weather) {
+        const w = st.weather;
+        const cond = String(w.condition || '').toLowerCase();
+        const isSnow = Boolean(w.is_snow || cond === 'snow');
+        const isRain = Boolean(w.is_rain || cond === 'rain' || cond === 'storm');
+        const intensity = resolveWeatherIntensity(w);
+        if (isSnow && intensity) {
+          const snowGround = assets[`layerSnowGround:${sceneId}`];
+          if (snowGround && snowGround.complete && snowGround.naturalWidth > 0) {
+            targetCtx.globalAlpha = intensity === 'heavy' ? 1.0 : (intensity === 'moderate' ? 0.68 : 0.30);
+            targetCtx.drawImage(snowGround, 0, 0, worldW, worldH);
+            targetCtx.globalAlpha = 1.0;
+          }
+        } else if (isRain && intensity) {
+          const dampAlpha = intensity === 'heavy' ? 0.16 : (intensity === 'moderate' ? 0.10 : 0.04);
+          targetCtx.fillStyle = `rgba(16, 28, 46, ${dampAlpha})`;
+          targetCtx.fillRect(0, 0, worldW, worldH);
+        }
+      }
       targetCtx.restore();
+    }
+
+    function drawOutdoorRainPuddles(ctx, sceneId, sky, st, animTick) {
+      if (!OUTDOOR_WEATHER_SCENES.has(sceneId) || !st?.weather) return;
+      const w = st.weather;
+      const cond = String(w.condition || '').toLowerCase();
+      const isRain = Boolean(w.is_rain || cond === 'rain' || cond === 'storm');
+      if (!isRain) return;
+      const intensity = resolveWeatherIntensity(w);
+      if (!intensity) return;
+      const puddles = OUTDOOR_RAIN_PUDDLES[sceneId];
+      if (!Array.isArray(puddles) || !puddles.length) return;
+
+      const tierNum = intensity === 'heavy' ? 3 : (intensity === 'moderate' ? 2 : 1);
+      const scale = tierNum === 1 ? 0.45 : (tierNum === 2 ? 0.78 : 1.0);
+      const sizeMul = tierNum === 1 ? 0.58 : (tierNum === 2 ? 0.82 : 1.0);
+      const isNight = sky?.bucket === 'night' || sky?.bucket === 'dusk';
+      const nightStrength = sky?.bucket === 'night' ? 1.0 : (sky?.bucket === 'dusk' ? 0.55 : 0);
+
+      const wetRim = isNight
+        ? `rgba(18, 28, 44, ${(0.31 * scale).toFixed(2)})`
+        : `rgba(42, 54, 68, ${(0.25 * scale).toFixed(2)})`;
+      const waterBody = isNight
+        ? `rgba(30, 52, 88, ${(0.52 * scale).toFixed(2)})`
+        : `rgba(110, 148, 178, ${(0.40 * scale).toFixed(2)})`;
+      const waterSheen = isNight
+        ? `rgba(54, 88, 134, ${(0.42 * scale).toFixed(2)})`
+        : `rgba(164, 200, 228, ${(0.33 * scale).toFixed(2)})`;
+      const rippleRgb = isNight ? [192, 228, 255] : [238, 250, 255];
+
+      const lights = OUTDOOR_NIGHT_LIGHTS[sceneId] || [];
+      const extraLights = [];
+      if (sceneId === 'sandbox' && st?.sandbox?.structures && isNight) {
+        for (const s of st.sandbox.structures) {
+          extraLights.push([(s.tx + (s.w || 4) / 2) * TILE, (s.ty + (s.h || 4) * 0.7) * TILE, [255, 210, 128], 80]);
+        }
+      }
+      const allLights = extraLights.length ? lights.concat(extraLights) : lights;
+
+      ctx.save();
+      for (let idx = 0; idx < puddles.length; idx += 1) {
+        const [cx, cy, rx, ry, seed, minTier] = puddles[idx];
+        if (minTier > tierNum) continue;
+        if (isPuddleBlockedBySandbox(sceneId, cx, cy, st)) continue;
+        const erx = Math.max(5, rx * sizeMul);
+        const ery = Math.max(2, ry * sizeMul);
+        const spans = buildOrganicPuddleSpans(cx, cy, erx, ery, seed);
+        if (!spans.length) continue;
+
+        ctx.fillStyle = wetRim;
+        for (const [yy, x0, x1] of spans) {
+          ctx.fillRect(x0 - 2, yy, x1 - x0 + 4, 1);
+        }
+        const firstSpan = spans[0];
+        const lastSpan = spans[spans.length - 1];
+        ctx.fillRect(firstSpan[1], firstSpan[0] - 1, firstSpan[2] - firstSpan[1], 1);
+        ctx.fillRect(lastSpan[1], lastSpan[0] + 1, lastSpan[2] - lastSpan[1], 1);
+
+        ctx.fillStyle = waterBody;
+        for (const [yy, x0, x1] of spans) {
+          ctx.fillRect(x0, yy, x1 - x0, 1);
+        }
+        ctx.fillStyle = waterSheen;
+        for (let si = 1; si < spans.length - 1; si += 1) {
+          const [yy, x0, x1] = spans[si];
+          if (x1 - x0 > 6) ctx.fillRect(x0 + 2, yy, x1 - x0 - 5, 1);
+        }
+
+        if (isNight && nightStrength > 0) {
+          for (const [lx, ly, lcol, lrange] of allLights) {
+            const dist = Math.hypot(cx - lx, (cy - ly) * 1.25);
+            if (dist >= lrange) continue;
+            const stf = Math.pow(1 - dist / lrange, 1.3) * scale * nightStrength;
+            const refX = Math.round(cx + Math.max(-erx * 0.45, Math.min(erx * 0.45, (lx - cx) * 0.28)));
+            for (let si = 1; si < spans.length - 1; si += 1) {
+              const [yy, x0, x1] = spans[si];
+              const shimmer = Math.round(Math.sin(animTick * 0.22 + yy * 0.8 + idx) * 1.1);
+              const outerW = Math.max(2, Math.round((x1 - x0) * 0.26 * stf));
+              const innerW = Math.max(1, Math.round(outerW * 0.45));
+              const ox0 = Math.max(x0 + 1, refX - outerW + shimmer);
+              const ox1 = Math.min(x1 - 1, refX + outerW + shimmer);
+              if (ox1 > ox0) {
+                ctx.fillStyle = `rgba(${lcol[0]}, ${lcol[1]}, ${lcol[2]}, ${(0.32 * stf).toFixed(2)})`;
+                ctx.fillRect(ox0, yy, ox1 - ox0, 1);
+              }
+              const ix0 = Math.max(x0 + 1, refX - innerW + shimmer);
+              const ix1 = Math.min(x1 - 1, refX + innerW + shimmer);
+              if (ix1 > ix0 && ((yy + Math.floor(animTick / 4)) % 3 !== 0)) {
+                ctx.fillStyle = `rgba(255, 232, 168, ${(0.56 * stf).toFixed(2)})`;
+                ctx.fillRect(ix0, yy, ix1 - ix0, 1);
+              }
+            }
+          }
+        } else {
+          const mid = spans[Math.floor(spans.length / 2)];
+          const sh = Math.round(Math.sin(animTick * 0.16 + idx));
+          const hx0 = mid[1] + 3 + sh;
+          const hx1 = Math.min(mid[2] - 3, hx0 + Math.max(4, Math.floor((mid[2] - mid[1]) / 3)));
+          if (hx1 > hx0) {
+            ctx.fillStyle = `rgba(236, 248, 255, ${(0.36 * scale).toFixed(2)})`;
+            ctx.fillRect(hx0, mid[0], hx1 - hx0, 1);
+          }
+        }
+
+        const rippleCount = tierNum;
+        for (let rI = 0; rI < rippleCount; rI += 1) {
+          const speed = tierNum === 1 ? 0.036 : (tierNum === 2 ? 0.052 : 0.068);
+          const phase = (animTick * speed + weatherHash(idx * 7 + rI, 9)) % 1;
+          const pick = spans[Math.floor(weatherHash(idx * 13 + rI, 4) * spans.length)];
+          const rcy = pick[0];
+          const rcx = pick[1] + 2 + weatherHash(idx * 13 + rI, 3) * Math.max(2, pick[2] - pick[1] - 4);
+          const radX = 1.2 + phase * (tierNum === 1 ? 3.2 : 4.6);
+          const radY = Math.max(0.7, radX * 0.42);
+          const al = 0.72 * scale * (1 - phase);
+          if (al > 0.08) {
+            drawPixelEllipseRing(ctx, rcx, rcy, radX, radY, `rgba(${rippleRgb[0]}, ${rippleRgb[1]}, ${rippleRgb[2]}, ${al.toFixed(2)})`);
+          }
+        }
+      }
+      ctx.restore();
     }
 
     // ── V6 Cozy Pixel Live Water Engine (Pure Canvas 2D, Zero getImageData) ──
@@ -4188,6 +4598,11 @@
 
     function pushSceneLayerProps(targetCtx, layered, renderList, sceneId, sky, st, animTick) {
       if (!layered || !Array.isArray(layered.props)) return;
+      const w = st?.weather || {};
+      const cond = String(w.condition || '').toLowerCase();
+      const snowIntensity = OUTDOOR_WEATHER_SCENES.has(sceneId) && (w.is_snow || cond === 'snow')
+        ? resolveWeatherIntensity(w)
+        : '';
       for (const prop of layered.props) {
         renderList.push({
           footY: prop.footY,
@@ -4195,6 +4610,9 @@
             targetCtx.save();
             targetCtx.imageSmoothingEnabled = false;
             targetCtx.drawImage(prop.img, prop.x, prop.y, prop.w, prop.h);
+            if (snowIntensity && prop.file) {
+              drawSnowOverlayOnSprite(targetCtx, prop.file, prop.x, prop.y, prop.w, prop.h, snowIntensity);
+            }
             targetCtx.restore();
             if (sceneId === 'town' && prop.id === 'fountain') {
               drawPelicanFountainWaterV6(targetCtx, prop, sky, st, animTick);
@@ -5447,7 +5865,7 @@
       }
     }
 
-    function drawSandboxBlueprintSprite(ctx, bp, x, y, w, h, flipX, rot, animTick, isGhost = false) {
+    function drawSandboxBlueprintSprite(ctx, bp, x, y, w, h, flipX, rot, animTick, isGhost = false, snowIntensity = '') {
       const bpMeta = SANDBOX_BLUEPRINTS[bp] || {};
       const normRot = ((Number(rot) || 0) % 360 + 360) % 360;
       const isSide = normRot === 90 || normRot === 270;
@@ -5457,6 +5875,7 @@
       const useSideSprite = Boolean(sideSprite && sideSprite.complete && sideSprite.naturalWidth > 0);
       const useBackSprite = Boolean(backSprite && backSprite.complete && backSprite.naturalWidth > 0);
       const hdSprite = useSideSprite ? sideSprite : (useBackSprite ? backSprite : assets[`sbBp:${bp}`]);
+      const activeFileRel = useSideSprite ? bpMeta.sideFile : (useBackSprite ? bpMeta.backFile : bpMeta.file);
       if (!hdSprite || !hdSprite.complete || hdSprite.naturalWidth <= 0) return false;
 
       const natW = hdSprite.naturalWidth;
@@ -5494,8 +5913,14 @@
         ctx.translate(cx, cy);
         ctx.scale(-1, 1);
         ctx.drawImage(hdSprite, -dw / 2, -dh / 2, dw, dh);
+        if (!isGhost && snowIntensity && activeFileRel) {
+          drawSnowOverlayOnSprite(ctx, activeFileRel, -dw / 2, -dh / 2, dw, dh, snowIntensity);
+        }
       } else {
         ctx.drawImage(hdSprite, dx, dy, dw, dh);
+        if (!isGhost && snowIntensity && activeFileRel) {
+          drawSnowOverlayOnSprite(ctx, activeFileRel, dx, dy, dw, dh, snowIntensity);
+        }
       }
       ctx.restore();
 
@@ -5531,7 +5956,7 @@
       return true;
     }
 
-    function pushSandboxStructureRenderable(ctx, s, animTick, renderables) {
+    function pushSandboxStructureRenderable(ctx, s, animTick, renderables, snowIntensity = '') {
       const x = s.tx * TILE;
       const y = s.ty * TILE;
       const w = s.w * TILE;
@@ -5541,7 +5966,7 @@
       renderables.push({
         footY: y + h - 2,
         draw: () => {
-          if (drawSandboxBlueprintSprite(ctx, bp, x, y, w, h, Boolean(s.flipX), Number(s.rot || 0), animTick, false)) {
+          if (drawSandboxBlueprintSprite(ctx, bp, x, y, w, h, Boolean(s.flipX), Number(s.rot || 0), animTick, false, snowIntensity)) {
             return;
           }
           px(ctx, x + 2, y + h - 7, w - 4, 8, 'rgba(18, 24, 38, 0.24)');
@@ -7013,7 +7438,7 @@
       const hdImg = customImages.themeId === 'limezu_cozy' && !layeredScene ? getHdSceneImage(sceneId) : null;
       const hasHdBackdrop = Boolean(layeredScene || hdImg);
       if (layeredScene) {
-        drawLayeredGround(ctx, layeredScene, worldW, worldH, sky, st, animTick);
+        drawLayeredGround(ctx, layeredScene, worldW, worldH, sky, st, animTick, sceneId);
       } else if (hdImg) {
         ctx.save();
         ctx.imageSmoothingEnabled = true;
@@ -7033,6 +7458,8 @@
       if (layeredScene) {
         drawLiveWaterEffects(ctx, sceneId, layeredScene, sky, st, animTick);
       }
+      // Route A: 3-tier organic rain puddles + localized night lamp reflections (drawn strictly under Y-sort props & characters!)
+      drawOutdoorRainPuddles(ctx, sceneId, sky, st, animTick);
 
       // Y-sorted renderables: layered HD props (buildings/trees/fountain) + fallback trees + sandbox fences/structures + live Plot Archetypes + Player + NPC + Neighbors!
       const renderables = [];
@@ -7051,9 +7478,12 @@
       }
 
       if (sceneId === 'sandbox' && st?.sandbox) {
+        const sbSnow = (st?.weather?.is_snow || String(st?.weather?.condition || '').toLowerCase() === 'snow')
+          ? resolveWeatherIntensity(st.weather)
+          : '';
         pushSandboxFencesRenderables(ctx, st.sandbox, renderables);
         for (const s of st.sandbox.structures || []) {
-          pushSandboxStructureRenderable(ctx, s, animTick, renderables);
+          pushSandboxStructureRenderable(ctx, s, animTick, renderables, sbSnow);
         }
       }
 
@@ -7095,12 +7525,12 @@
       const playerSurface = visitorVisible ? getSurfaceAtPx(sceneId, params.player.x, params.player.y) : 'land';
       const npcSurface = (params.npc && params.npc.visible !== false) ? getSurfaceAtPx(sceneId, params.npc.x, params.npc.y) : 'land';
       const neighborActors = Array.isArray(params.neighbors) ? params.neighbors : [];
-      if (visitorVisible) recordActorSurfaceMark(sceneId, 'player', params.player, playerSurface, nowMs);
-      if (params.npc && params.npc.visible !== false) recordActorSurfaceMark(sceneId, 'npc', params.npc, npcSurface, nowMs);
+      if (visitorVisible) recordActorSurfaceMark(sceneId, 'player', params.player, playerSurface, nowMs, st);
+      if (params.npc && params.npc.visible !== false) recordActorSurfaceMark(sceneId, 'npc', params.npc, npcSurface, nowMs, st);
       for (const nb of neighborActors) {
         if (!nb || nb.visible === false) continue;
         const nbSurf = getSurfaceAtPx(sceneId, nb.x, nb.y);
-        recordActorSurfaceMark(sceneId, `nb:${nb.id || nb.name || 'n'}`, nb, nbSurf, nowMs);
+        recordActorSurfaceMark(sceneId, `nb:${nb.id || nb.name || 'n'}`, nb, nbSurf, nowMs, st);
       }
       drawSurfaceMarks(ctx, sceneId, nowMs);
 
@@ -7484,7 +7914,7 @@
       const miniHdImg = customImages.themeId === 'limezu_cozy' && !miniLayered ? getHdSceneImage(sceneId) : null;
       const miniHasHd = Boolean(miniLayered || miniHdImg);
       if (miniLayered) {
-        drawLayeredGround(mctx, miniLayered, worldW, worldH, sky, st, animTick);
+        drawLayeredGround(mctx, miniLayered, worldW, worldH, sky, st, animTick, sceneId);
       } else if (miniHdImg) {
         mctx.save();
         mctx.imageSmoothingEnabled = true;
@@ -7501,6 +7931,7 @@
       if (miniLayered) {
         drawLiveWaterEffects(mctx, sceneId, miniLayered, sky, st, animTick);
       }
+      drawOutdoorRainPuddles(mctx, sceneId, sky, st, animTick);
 
       const miniRenderables = [];
       if (miniLayered) {
@@ -7517,9 +7948,12 @@
         }
       }
       if (sceneId === 'sandbox' && st?.sandbox) {
+        const miniSbSnow = (st?.weather?.is_snow || String(st?.weather?.condition || '').toLowerCase() === 'snow')
+          ? resolveWeatherIntensity(st.weather)
+          : '';
         pushSandboxFencesRenderables(mctx, st.sandbox, miniRenderables);
         for (const s of st.sandbox.structures || []) {
-          pushSandboxStructureRenderable(mctx, s, animTick, miniRenderables);
+          pushSandboxStructureRenderable(mctx, s, animTick, miniRenderables, miniSbSnow);
         }
       }
       if (sceneId !== 'home' && customObjs.length) {
@@ -7664,6 +8098,10 @@
     resolveWaterPalette,
     weatherHash,
     WATER_RUNTIME_META,
+    OUTDOOR_RAIN_PUDDLES,
+    snowOverlayKey,
+    buildOrganicPuddleSpans,
+    isPointInActivePuddle,
     getWalkGrid,
     getSurfaceAtTile,
     getSurfaceAtPx,

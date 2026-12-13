@@ -297,7 +297,7 @@ function main() {
     if (keepStage) {
       git(stageDir, ['add', '-A']);
       const st = git(stageDir, ['status', '--porcelain']).trim();
-      if (st) git(stageDir, ['commit', '-m', commitMsg]);
+      if (st) git(stageDir, ['commit', '-q', '-m', commitMsg]);
       if (opts.tag) {
         git(stageDir, ['tag', '-f', opts.tag]);
       }

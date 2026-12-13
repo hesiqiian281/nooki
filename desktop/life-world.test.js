@@ -741,5 +741,51 @@ test('V6 live water runtime metadata and all-weather/time palettes are wired for
   assert.match(preloadSrc, /lifeWorldPluginsDelete/);
   assert.match(preloadSrc, /lifeWorldNeighbors/);
   assert.match(preloadSrc, /lifeWorldNeighborSave/);
+
+  // Route A: 3-outdoor-map snow overlays (ground + roof/canopy + 19 blueprints) & 3-tier organic rain puddles!
+  const layersDir = path.join(rootDir, 'ui', 'assets', 'town', 'hd', 'layers');
+  for (const sId of ['town', 'west_peninsula', 'sandbox']) {
+    const gSnow = path.join(layersDir, sId, 'weather_snow_ground.png');
+    assert.ok(fs.existsSync(gSnow) && fs.statSync(gSnow).size > 20000, `missing winter ground overlay for ${sId}`);
+  }
+  for (const rel of [
+    'assets/town/hd/layers/town/whale_loft.png',
+    'assets/town/hd/layers/town/post_office_tea.png',
+    'assets/town/hd/layers/west_peninsula/lighthouse.png',
+    'assets/town/hd/layers/sandbox/buildings/cottage.png',
+    'assets/town/hd/layers/sandbox/buildings/onsen_pavilion.png',
+    'assets/town/hd/layers/sandbox/buildings/windmill.png',
+  ]) {
+    const k = townRenderer.snowOverlayKey(rel);
+    assert.ok(fs.existsSync(path.join(layersDir, 'weather_snow', 'light', k)), `missing light snow cap ${k}`);
+    assert.ok(fs.existsSync(path.join(layersDir, 'weather_snow', 'heavy', k)), `missing heavy snow cap ${k}`);
+  }
+  assert.equal(fs.existsSync(path.join(layersDir, 'weather_snow', 'light', 'west_peninsula__stargaze_deck_front.png')), false);
+
+  // Verify 3-tier rain puddles across all 3 outdoor scenes + dynamic sandbox building exclusion!
+  for (const sId of ['town', 'west_peninsula', 'sandbox']) {
+    const list = townRenderer.OUTDOOR_RAIN_PUDDLES[sId];
+    assert.ok(Array.isArray(list) && list.length >= 6, `${sId} must define outdoor puddles`);
+    const tiers = new Set(list.map((p) => p[5]));
+    assert.ok(tiers.has(1) && tiers.has(2) && tiers.has(3), `${sId} puddles must span light/moderate/heavy tiers`);
+  }
+  const sampleSpans = townRenderer.buildOrganicPuddleSpans(288, 185, 21, 5, 202);
+  assert.ok(sampleSpans.length >= 6, 'organic puddle must produce multi-row pixel spans');
+  // Tier gating: heavy-only town puddle (362, 194, minTier=3) inactive in light/moderate, active in heavy!
+  assert.equal(townRenderer.isPointInActivePuddle('town', 362, 194, 'light', {}), false);
+  assert.equal(townRenderer.isPointInActivePuddle('town', 362, 194, 'moderate', {}), false);
+  assert.equal(townRenderer.isPointInActivePuddle('town', 362, 194, 'heavy', {}), true);
+  // Sandbox building hides underlying puddle automatically!
+  assert.equal(townRenderer.isPointInActivePuddle('sandbox', 228, 325, 'heavy', { sandbox: { structures: [] } }), true);
+  assert.equal(
+    townRenderer.isPointInActivePuddle('sandbox', 228, 325, 'heavy', {
+      sandbox: { structures: [{ tx: 12, ty: 18, w: 5, h: 4 }] },
+    }),
+    false,
+  );
+  assert.match(rendererSrc, /function drawOutdoorRainPuddles\(/);
+  assert.match(rendererSrc, /function drawSnowOverlayOnSprite\(/);
+  assert.match(rendererSrc, /markKind = 'snow_step'/);
+  assert.match(rendererSrc, /markKind = 'puddle_splash'/);
 });
 
