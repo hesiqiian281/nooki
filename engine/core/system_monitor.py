@@ -36,9 +36,96 @@ _RT_MUTED_UNTIL = "system_monitor_muted_until"
 _RT_ACTIVITY_AWARENESS = "system_monitor_activity_awareness"
 
 _PRIVACY_TITLE_RE = re.compile(
-    r"(password|1password|bitwarden|keepass|lastpass|bank|alipay|网银|支付|无痕|incognito|inprivate|private\s+browsing|login|signin|登录|验证|密钥|token|secret|钱包)",
+    r"(password|1password|bitwarden|keepass|lastpass|bank|alipay|网银|支付|收银台|付款|账单|信用卡|"
+    r"无痕|incognito|inprivate|private\s+browsing|login|signin|sign\s*up|登录|注册|验证|2fa|otp|oauth|"
+    r"密钥|token|secret|钱包|身份证|社保|医保|病历|病例|处方|私信|收件箱|\binbox\b|"
+    r"mail\.google|qq邮箱|163邮箱|网易邮箱|outlook|成人|\bporn\b|\bhentai\b|\bnsfw\b)",
     re.IGNORECASE,
 )
+
+_BROWSER_PROCS = frozenset({
+    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe",
+    "arc.exe", "vivaldi.exe", "360chrome.exe", "360se.exe", "qqbrowser.exe", "quark.exe",
+})
+
+_BROWSER_SUFFIX_RE = re.compile(
+    r"(?:\s+(?:和另外\s*\d+\s*个页面|and\s+\d+\s+more\s+pages?))*"
+    r"(?:\s*[-–—|]\s*(?:个人|工作|Personal|Work|Profile\s*\d+|Guest|访客))*"
+    r"\s*[-–—|]\s*(?:Google\s*Chrome|Chrome|Microsoft\s*Edge|Edge|Mozilla\s*Firefox|Firefox|"
+    r"Brave|Opera|Arc|Vivaldi|360安全浏览器|360极速浏览器|QQ浏览器|夸克浏览器)\s*$",
+    re.IGNORECASE,
+)
+_IDE_SUFFIX_RE = re.compile(
+    r"\s*[-–—]\s*(?:Visual\s*Studio\s*Code|VS\s*Code|Cursor|Antigravity|Windsurf|"
+    r"PyCharm|IntelliJ\s*IDEA|WebStorm|Rider|Microsoft\s*Visual\s*Studio)\s*$",
+    re.IGNORECASE,
+)
+_OFFICE_SUFFIX_RE = re.compile(
+    r"\s*[-–—]\s*(?:WPS\s*Office|WPS\s*文字|WPS\s*表格|WPS\s*演示|Microsoft\s*Word|Word|"
+    r"Microsoft\s*Excel|Excel|Microsoft\s*PowerPoint|PowerPoint|Obsidian|Typora|Notion)\s*$",
+    re.IGNORECASE,
+)
+_LEADING_BADGE_RE = re.compile(r"^(?:\(\d+\+?\)|\[\d+\+?\]|【\d+\+?】)\s*")
+_LOCAL_PORT_RE = re.compile(r"(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|:\d{4,5}\b)", re.IGNORECASE)
+_GENERIC_TITLES = frozenset({
+    "新标签页", "new tab", "扩展程序", "extensions", "设置", "settings",
+    "下载", "downloads", "历史记录", "history", "书签", "bookmarks",
+    "无标题", "untitled", "空白页", "about:blank", "哔哩哔哩", "bilibili",
+    "youtube", "知乎", "github", "google", "bing", "百度一下",
+})
+
+_LOCAL_DEV_CUES = (
+    "localhost", "127.0.0.1", "0.0.0.0", "devtools", "开发者工具", "swagger",
+    "openapi", "redoc", "storybook", "vite", "next.js", "nuxt", "webpack",
+    "grafana", "prometheus", "kibana", "phpmyadmin", "pgadmin", "adminer",
+    "jupyter", "colab", "codespaces", "codepen", "codesandbox", "stackblitz",
+)
+_DEV_PLATFORM_CUES = (
+    "gitee", "gitlab", "bitbucket", "vercel", "netlify", "cloudflare",
+    "supabase", "firebase", "figma", "mastergo", "即时设计", "蓝湖",
+    "huggingface", "modelscope", "魔搭", "npmjs", "pypi", "docker hub",
+)
+_AI_WORKBENCH_CUES = (
+    "gemini", "chatgpt", "openai", "claude", "deepseek", "kimi", "moonshot",
+    "通义千问", "qwen", "豆包", "doubao", "grok", "perplexity", "ai studio",
+    "aistudio", "coze", "扣子", "dify",
+)
+_STUDY_DOC_CUES = (
+    "mdn", "stack overflow", "stackoverflow", "csdn", "掘金", "juejin",
+    "博客园", "cnblogs", "思否", "segmentfault", "leetcode", "力扣",
+    "洛谷", "luogu", "牛客", "nowcoder", "arxiv", "知网", "cnki",
+    "google scholar", "overleaf", "notion", "飞书文档", "飞书云文档",
+    "语雀", "yuque", "腾讯文档", "金山文档", "石墨文档", "wolai",
+    "documentation", "api reference", "维基百科", "wikipedia",
+    "慕课", "mooc", "coursera", "雨课堂", "学习通", "超星",
+)
+
+
+def _clean_window_title(window_title: str, *, kind: str = "browser", max_len: int = 28) -> str:
+    """去掉浏览器/软件尾巴并做二次隐私脱敏，返回适合注入实况的短标题。"""
+    raw = " ".join(str(window_title or "").split())[:160]
+    if not raw or _PRIVACY_TITLE_RE.search(raw):
+        return ""
+    cleaned = _LEADING_BADGE_RE.sub("", raw).strip()
+    if kind == "browser":
+        cleaned = _BROWSER_SUFFIX_RE.sub("", cleaned).strip()
+    elif kind == "ide":
+        cleaned = _IDE_SUFFIX_RE.sub("", cleaned).strip()
+        if " - " in cleaned:
+            parts = [p.strip() for p in cleaned.split(" - ") if p.strip()]
+            if len(parts) >= 2:
+                cleaned = parts[-1]
+    elif kind == "office":
+        cleaned = _OFFICE_SUFFIX_RE.sub("", cleaned).strip()
+    # 去掉 URL 查询参数或裸露路径，避免带入 token / 杂乱参数
+    cleaned = re.sub(r"\?[^\s]{4,}", "", cleaned).strip(" -–—|·•")
+    if not cleaned or _PRIVACY_TITLE_RE.search(cleaned):
+        return ""
+    if cleaned.lower() in _GENERIC_TITLES or len(cleaned) < 2:
+        return ""
+    if len(cleaned) > max_len:
+        return cleaned[: max_len - 1].rstrip() + "…"
+    return cleaned
 
 _GAME_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("deltaforce", "dfm", "三角洲行动", "三角洲"), "《三角洲行动》"),
@@ -78,21 +165,47 @@ def classify_foreground_activity(proc_name: str, window_title: str = "") -> dict
     if plow in {"wechat.exe", "weixin.exe", "qq.exe", "tim.exe", "discord.exe", "telegram.exe", "feishu.exe", "dingtalk.exe"}:
         return {"label": "在看聊天软件", "category": "chat", "is_gaming": False, "process": pname}
 
-    if "鲸鱼娘工作台" in title:
-        return {"label": "正在看鲸鱼娘工作台", "category": "companion", "is_gaming": False, "process": pname}
+    if plow not in _BROWSER_PROCS:
+        if "栖隅" in title or "nooki" in tlow:
+            return {"label": "正在看栖隅", "category": "companion", "is_gaming": False, "process": pname}
+        if "鲸鱼娘工作台" in title:
+            return {"label": "正在看鲸鱼娘工作台", "category": "companion", "is_gaming": False, "process": pname}
 
-    if plow in {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "arc.exe"}:
-        if "bilibili" in tlow or "哔哩哔哩" in title:
-            return {"label": "在看 B 站", "category": "media", "is_gaming": False, "process": pname}
-        if "youtube" in tlow:
-            return {"label": "在看 YouTube", "category": "media", "is_gaming": False, "process": pname}
-        if "douyu" in tlow or "虎牙" in title or "twitch" in tlow:
-            return {"label": "在看直播", "category": "media", "is_gaming": False, "process": pname}
+    if plow in _BROWSER_PROCS:
+        clean_title = _clean_window_title(title, kind="browser")
+        ct_low = clean_title.lower()
+        if _LOCAL_PORT_RE.search(title) or any(k in tlow for k in _LOCAL_DEV_CUES):
+            label = f"在浏览器里调试项目（{clean_title}）" if clean_title else "在浏览器里调试本地项目"
+            return {"label": label, "category": "dev", "is_gaming": False, "process": pname, "title": clean_title}
         if "github" in tlow:
-            return {"label": "在看 GitHub", "category": "dev", "is_gaming": False, "process": pname}
+            label = f"在看 GitHub（{clean_title}）" if clean_title and ct_low != "github" else "在看 GitHub"
+            return {"label": label, "category": "dev", "is_gaming": False, "process": pname, "title": clean_title}
+        if any(k in tlow for k in _DEV_PLATFORM_CUES):
+            label = f"在看开发平台（{clean_title}）" if clean_title else "在看开发平台"
+            return {"label": label, "category": "dev", "is_gaming": False, "process": pname, "title": clean_title}
+        if any(k in tlow for k in _AI_WORKBENCH_CUES):
+            label = f"在用网页端 AI 工具（{clean_title}）" if clean_title else "在用网页端 AI 工具"
+            return {"label": label, "category": "work", "is_gaming": False, "process": pname, "title": clean_title}
+        if any(k in tlow for k in _STUDY_DOC_CUES) or any(k in clean_title for k in ("文档", "教程", "指南", "报告", "论文", "课件")):
+            label = f"在浏览器查资料或写文档（{clean_title}）" if clean_title else "在浏览器查资料或写文档"
+            return {"label": label, "category": "study", "is_gaming": False, "process": pname, "title": clean_title}
+        if "bilibili" in tlow or "哔哩哔哩" in title:
+            label = f"在看 B 站（{clean_title}）" if clean_title and "哔哩哔哩" not in clean_title else "在看 B 站"
+            return {"label": label, "category": "media", "is_gaming": False, "process": pname, "title": clean_title}
+        if "youtube" in tlow:
+            label = f"在看 YouTube（{clean_title}）" if clean_title and ct_low != "youtube" else "在看 YouTube"
+            return {"label": label, "category": "media", "is_gaming": False, "process": pname, "title": clean_title}
+        if "douyu" in tlow or "虎牙" in title or "twitch" in tlow:
+            return {"label": "在看直播", "category": "media", "is_gaming": False, "process": pname, "title": clean_title}
         if "知乎" in title or "zhihu" in tlow:
-            return {"label": "在逛知乎", "category": "browser", "is_gaming": False, "process": pname}
-        return {"label": "在用浏览器浏览网页", "category": "browser", "is_gaming": False, "process": pname}
+            label = f"在逛知乎（{clean_title}）" if clean_title and "知乎" not in clean_title else "在逛知乎"
+            return {"label": label, "category": "leisure", "is_gaming": False, "process": pname, "title": clean_title}
+        if any(k in tlow for k in ("weibo", "微博", "xiaohongshu", "小红书", "douyin", "抖音", "贴吧", "tieba", "reddit")):
+            label = f"在刷社区（{clean_title}）" if clean_title else "在刷社区网页"
+            return {"label": label, "category": "leisure", "is_gaming": False, "process": pname, "title": clean_title}
+        if clean_title:
+            return {"label": f"在浏览器打开了「{clean_title}」", "category": "browser", "is_gaming": False, "process": pname, "title": clean_title}
+        return {"label": "在用浏览器看页面", "category": "browser", "is_gaming": False, "process": pname, "title": ""}
 
     haystack = f"{plow} {tlow}"
     for keywords, game_title in _GAME_RULES:
@@ -103,7 +216,9 @@ def classify_foreground_activity(proc_name: str, window_title: str = "") -> dict
         return {"label": "在逛游戏平台", "category": "launcher", "is_gaming": False, "process": pname}
 
     if plow in {"code.exe", "cursor.exe", "antigravity.exe", "pycharm64.exe", "idea64.exe", "devenv.exe", "windsurf.exe", "webstorm64.exe", "rider64.exe"}:
-        return {"label": "在用开发工具写代码", "category": "dev", "is_gaming": False, "process": pname}
+        proj = _clean_window_title(title, kind="ide")
+        label = f"在用开发工具写代码（{proj}）" if proj else "在用开发工具写代码"
+        return {"label": label, "category": "dev", "is_gaming": False, "process": pname, "title": proj}
 
     if plow in {"windowsterminal.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "wt.exe"}:
         return {"label": "在终端里敲命令", "category": "dev", "is_gaming": False, "process": pname}
@@ -112,7 +227,9 @@ def classify_foreground_activity(proc_name: str, window_title: str = "") -> dict
         return {"label": "在做设计或视频剪辑", "category": "creative", "is_gaming": False, "process": pname}
 
     if plow in {"wps.exe", "winword.exe", "excel.exe", "powerpnt.exe", "obsidian.exe", "notion.exe", "typora.exe"}:
-        return {"label": "在看文档或写笔记", "category": "office", "is_gaming": False, "process": pname}
+        doc = _clean_window_title(title, kind="office")
+        label = f"在看文档或写笔记（{doc}）" if doc else "在看文档或写笔记"
+        return {"label": label, "category": "office", "is_gaming": False, "process": pname, "title": doc}
 
     if plow in {"explorer.exe", "shellexperiencehost.exe", "searchhost.exe", "lockapp.exe"}:
         return {"label": "在看桌面或文件夹", "category": "desktop", "is_gaming": False, "process": pname}
@@ -142,7 +259,9 @@ def probe_foreground_activity() -> dict[str, Any]:
                 proc_name = psutil.Process(int(pid.value)).name() or ""
             except Exception:  # noqa: BLE001
                 proc_name = ""
-        return classify_foreground_activity(proc_name, title)
+        info = classify_foreground_activity(proc_name, title)
+        _remember_external_activity(info)
+        return info
     except Exception:  # noqa: BLE001
         return {"label": "", "category": "error", "is_gaming": False, "process": ""}
 
@@ -150,6 +269,7 @@ _MEM_STREAK_REQ = 6
 _CPU_STREAK_REQ = 9
 _ALERT_COOLDOWN_SEC = 45 * 60
 _DISK_COOLDOWN_SEC = 24 * 3600
+_LAST_EXTERNAL_TTL_SEC = 300.0
 
 _STATE: dict[str, Any] = {
     "mem_streak": 0,
@@ -157,12 +277,37 @@ _STATE: dict[str, Any] = {
     "last_alert_at": {},
 }
 _REALITY_CACHE: dict[str, Any] = {"ts": 0.0, "text": ""}
+_LAST_EXTERNAL_ACTIVITY: dict[str, Any] = {"ts": 0.0, "label": "", "category": ""}
+
+
+def _remember_external_activity(info: dict[str, Any], *, now_ts: float | None = None) -> None:
+    """记住最近 5 分钟内切换回栖隅前的上一个外部前台活动（隐私窗口绝不缓存）。"""
+    if not isinstance(info, dict):
+        return
+    cat = str(info.get("category") or "")
+    label = str(info.get("label") or "").strip()
+    if cat in {"companion", "private", "disabled", "unsupported", "none", "error", "unknown", "other"} or not label:
+        return
+    _LAST_EXTERNAL_ACTIVITY["ts"] = time.time() if now_ts is None else float(now_ts)
+    _LAST_EXTERNAL_ACTIVITY["label"] = label
+    _LAST_EXTERNAL_ACTIVITY["category"] = cat
+
+
+def _recent_external_label(now: float) -> str:
+    label = str(_LAST_EXTERNAL_ACTIVITY.get("label") or "").strip()
+    ts = float(_LAST_EXTERNAL_ACTIVITY.get("ts") or 0.0)
+    if label and ts > 0 and 0 <= (now - ts) <= _LAST_EXTERNAL_TTL_SEC:
+        return label
+    return ""
 
 
 def clear_reality_cache() -> None:
     """清空客观实况缓存（供单元测试或隔离刷新使用）。"""
     _REALITY_CACHE["ts"] = 0.0
     _REALITY_CACHE["text"] = ""
+    _LAST_EXTERNAL_ACTIVITY["ts"] = 0.0
+    _LAST_EXTERNAL_ACTIVITY["label"] = ""
+    _LAST_EXTERNAL_ACTIVITY["category"] = ""
 
 
 def _format_uptime(seconds: float) -> str:
@@ -214,11 +359,17 @@ def brief_reality_snapshot(*, ttl_sec: float = 20.0, now_ts: float | None = None
             batt_text = ""
         fg_info = probe_foreground_activity()
         fg_label = str(fg_info.get("label") or "").strip()
+        fg_cat = str(fg_info.get("category") or "")
+        if fg_cat in {"companion", "other", "none", "unknown"}:
+            prev_ext = _recent_external_label(now)
+            if prev_ext:
+                fg_label = f"{fg_label}（切过来前刚在：{prev_ext}）" if fg_label else f"刚才在：{prev_ext}"
         text = (
             f"【此刻电脑客观实况】{uptime_text}｜CPU {cpu_pct}%｜内存 {mem_pct}%｜{load_text}"
             + (f"｜{batt_text}" if batt_text else "")
             + (f"｜当前前台：{fg_label}" if fg_label else "")
-            + "。严禁凭空编造风扇狂转、机箱发热、用户在打游戏或盯着壁纸发呆等未在实况或本轮对话出现的场景；当前前台有明确标注时可自然知晓，用户纠正现状时以用户当下说法和实况为准。"
+            + "。严禁凭空编造风扇狂转、机箱发热、用户在打游戏、悠闲摸鱼看网页或盯着壁纸发呆等未在实况或本轮对话出现的场景；"
+            "当前前台有明确标注时可自然知晓，普通网页未写明娱乐时不要臆测用户在摸鱼，用户纠正现状时以用户当下说法和实况为准。"
         )
         if now_ts is None:
             _REALITY_CACHE["ts"] = now
@@ -233,6 +384,7 @@ def reset_state() -> None:
     _STATE["mem_streak"] = 0
     _STATE["cpu_streak"] = 0
     _STATE["last_alert_at"] = {}
+    clear_reality_cache()
 
 
 def _clamp_int(val: Any, lo: int, hi: int, default: int) -> int:
@@ -582,7 +734,11 @@ async def check_and_report(
     pid = life._resolve(persona_id)
     persona_obj = personas.get(pid) if pid else None
     persona_name = str((persona_obj or {}).get("name") or life.persona_label(pid) or "鲸鱼娘")
-    persona_style = " ".join(str((persona_obj or {}).get("prompt") or "").split())[:260]
+    persona_style = (
+        personas.desktop_voice_anchor(persona_snapshot=persona_obj, limit=280)
+        if persona_obj
+        else ""
+    ) or " ".join(str((persona_obj or {}).get("text") or "").split())[:260]
     text = ""
     if config.API_KEY or model_call is not None:
         chosen_model = companion_memory.utility_model()

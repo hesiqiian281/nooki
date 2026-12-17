@@ -166,6 +166,9 @@ class LifeWorldService:
             projected["active_theater"] = {**cur_th, "active": False}
         projected["neighbors"] = life_world_theater.compute_neighbors_roster(projected, now_ts)
         projected["town_status"] = life_world.compute_town_status(projected, now_ts)
+        projected["world_brain"] = life_world.get_world_brain_status(
+            str(projected.get("actor_id") or ""), now_ts=now_ts, state=projected
+        )
         projected["brain_cues"] = life_world.get_recent_brain_cues(str(projected.get("actor_id") or ""), limit=3)
         return projected
 
@@ -458,10 +461,30 @@ class LifeWorldService:
         loc_desc = LOC_DISPLAY_NAMES.get(state.get("location", ""), state.get("location", "公寓"))
         fatigue = float((state.get("drives") or {}).get("fatigue") or 0.0)
         weather = state.get("weather") or {}
+        ts_info = state.get("town_status") if isinstance(state.get("town_status"), dict) else {}
+        phase_str = str(ts_info.get("day_phase") or "")
         city_prefix = f"{weather['city']} " if weather.get("city") else ""
-        weather_desc = f"{city_prefix}{weather.get('label', '晴朗')}" + (f" {weather['temp_c']}℃" if weather.get("temp_c") is not None else "")
+        w_kind = str(weather.get("kind") or weather.get("condition") or "").lower()
+        w_int = str(weather.get("intensity") or "").lower()
+        is_snow = bool(weather.get("is_snow")) or w_kind == "snow"
+        is_rain = bool(weather.get("is_rain")) or w_kind in ("rain", "storm")
+        outdoor_cue = ""
+        if is_snow:
+            outdoor_cue = "（户外已积厚雪）" if w_int == "heavy" else ("（户外覆盖薄雪）" if w_int == "moderate" else "（窗外飘雪）")
+        elif is_rain:
+            outdoor_cue = "（户外大雨积水）" if w_int == "heavy" else "（路面湿润有水洼）"
+        phase_part = f" · {phase_str}" if phase_str else ""
+        weather_desc = (
+            f"{city_prefix}{weather.get('label', '晴朗')}"
+            + (f" {weather['temp_c']}℃" if weather.get("temp_c") is not None else "")
+            + phase_part
+            + outdoor_cue
+        )
 
         extra_bits: list[str] = []
+        custom_cnt = int(ts_info.get("custom_structure_count") or 0)
+        if custom_cnt > 0:
+            extra_bits.append(f"山谷自由领地已修建 {custom_cnt} 座建筑")
         desk_items = state.get("player_desk_items") or []
         if desk_items:
             extra_bits.append("小屋跨屏传讯角正摆着：" + "、".join(str(i.get("label") or "") for i in desk_items[-3:]))

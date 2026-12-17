@@ -7,7 +7,14 @@
 
 人设（额外要求）来自人设库 core/personas.py，可以建很多个、随时切换。
 """
+import re
+
 from . import config, feature, memes, personas
+
+_DESKTOP_VISUAL_CUE = re.compile(r"图|照片|截图|表情|画面|看看这|发了张|这张|上面那张")
+_DESKTOP_REWRITE_CUE = re.compile(r"改一下|改改|帮我改|润色|报告|论文|书面|文案|重写|修改|草稿|口水|太口语|太随意|结课|总结")
+_DESKTOP_TASK_CUE = re.compile(r"代码|函数|报错|bug|算法|脚本|python|javascript|typescript|sql|命令|配置|部署|教程|怎么写|如何实现|步骤|调试|安装", re.I)
+_DESKTOP_SAFETY_CUE = re.compile(r"机器|重物|电器|电源|插头|电压|漏电|着火|煤气|燃气|拆机|烫伤|触电|维修|电梯|机床")
 
 # Content-free identifier of the shared desktop/private/group request assembly.
 CHAT_PIPELINE_REVISION = "ph1-r17-context-copy"
@@ -49,6 +56,7 @@ _VISUAL_CONTEXT_GUIDE = (
     "结合当前文字和前文判断对方在分享态度、接梗还是请求看图；分享表情时回应其表达，不逐项解说画面。"
     "对方要求描述、识字、分析或解决具体问题时，按请求给足可见依据与解释；没有文字时不代造求助请求。"
     "不凭表情判断未看到的题目难易、对方能力或其他不可见事实；拿不到图片时如实说明，不假装看见。"
+    "看图后直接自然回应内容，严禁在回复中输出图片文件名、图片序号或「1. file.jpg」之类的图片引用标注。"
 )
 
 # 这是“怎么说话”的稳定底线，不把每轮回复写成说明书。具体人设仍然放在
@@ -160,9 +168,9 @@ _GROUP_STYLE_GUIDE = (
 # 放在提示词最后，离当前对话最近。长人设、功能说明和记忆都可能把“怎么说”
 # 冲淡，所以这里做一个很短的出稿前检查，而不是继续堆更多形容词。
 _STYLE_GATE = (
-    "\n\n【发送前】删掉复述、客服开场和无关口癖；保留直接回应当前话题所需的信息。"
-    "保持当前角色的立场与声线，核对说话人和事实来源；不冒充已完成未执行的动作。"
-    "明确的身份与偏好约束不被旧回复或样例改写。"
+    "\n\n【发送前】保持当前角色的声线、称呼与熟人聊天感，删掉客服开场与生硬复述；"
+    "除非对方明确要求列清单、写代码或改报告，否则不用「• **建议…：**」分点加粗百科体；"
+    "核对说话人与事实来源，不冒充已完成未执行的动作。"
 )
 
 _PRIVATE_CHAT_GATE = (
@@ -177,11 +185,19 @@ _CROSS_SCREEN_BOUNDARY = (
     "严禁假装等用户给自己带现实外卖或线下见面；提到自己所在处时，自然带出“我这边 / 小屋里 / 屏幕这边”的温柔分界感。"
 )
 
+_REWRITE_VOICE_GUIDE = (
+    "\n\n【润色与改稿去模板腔】当用户让你帮忙改报告、润色段落或调整作业文字时："
+    "优先保留用户原话的思考骨架、具体细节和自然节奏，只把过于跳脱的网络梗、口水词收成清楚得体的书面表达；"
+    "不要把人的真实想法磨平成千篇一律的 AI 八股，避免堆砌「兼具…与…」「信息架构单一、缺乏交互层次」「存在明显的模板化痕迹」「并非…而是…」「尚无一劳永逸」「极佳的…」「深刻体会」「综上所述」这类套话；"
+    "给出可直接复制使用的成稿时，保持段落清爽，不要每段套用「> **第一段（…）：**」或大量「---」分割线。"
+)
+
 # 人设卡里的“口癖”是可用素材，不是每轮都要完成的任务。鲸鱼娘当前卡片
 # 同时给了“本鲸 / 主人 / 米饭”等多个强标记，模型容易把它们当成固定格式，
 # 最终就会出现角色像人、说话却像模板的反效果。
 _PERSONA_RHYTHM = (
-    "\n\n【角色口吻】称呼、喜好和口癖是可选素材，贴合时再用；工作内容仍以准确清楚为先。"
+    "\n\n【角色口吻】全程用当前角色自己的性格、称呼和自然说话节奏回复；"
+    "就算回答学习、校园或生活里的正经问题，也像熟人聊着说清楚，不要切回分点加粗小标题的 AI 百科客服腔。"
 )
 _MARKER_PROTOCOL = (
     "\n\n【功能标记】需要调用已开放能力时，保留对应方括号标记（如 [表情: …]、[记住: …]、"
@@ -272,15 +288,17 @@ def _mode_prompt_parts(mode: str, tag_text: str) -> tuple[str, str, set[str] | N
 def _base_parts(memory: str = "", context: str = "", scope: str = "",
                 trigger_text: str = "", mode: str = "work",
                 is_group: bool = False, desktop: bool = False,
-                persona_snapshot: dict | None = None, persona_text: str | None = None) -> list[dict]:
+                persona_snapshot: dict | None = None, persona_text: str | None = None,
+                has_media: bool = False) -> list[dict]:
     """实际发送和来源预览共用同一有序组装，不读取或写入会话历史。"""
     tag_text = "、".join(memes.tags()) or "happy、sad、angry"
     capability, mode_intro, allowed_names = _mode_prompt_parts(mode, tag_text)
+    ask = str(trigger_text or "")
     if desktop:
         capability = ""
         mode_intro = {
             "companion": "\n\n【桌面陪伴模式】自然地聊天；图片和表情也是对话语境。只输出对方能读的正文。",
-            "hybrid": "\n\n【桌面工作与陪伴模式】认真求助给足必要内容，闲聊按语境回应。只输出对方能读的正文。",
+            "hybrid": "\n\n【桌面工作与陪伴模式】认真求助给足必要内容，但全程保持角色自己的熟人聊天口吻，不切回分点加粗 AI 百科体。只输出对方能读的正文。",
             "work": "\n\n【桌面工作模式】围绕当前任务给出可靠、可执行的回应；只输出对方能读的正文。",
         }.get(mode, "\n\n【桌面会话】只输出对方能读的正文。")
     parts = [{"name": "① 总纲（.env 的 DEEPSEEK_SYSTEM_PROMPT）", "src": "env",
@@ -295,7 +313,8 @@ def _base_parts(memory: str = "", context: str = "", scope: str = "",
                       "text": capability})
         parts.append({"name": "③ 当前模式约束", "src": "mode:" + mode,
                       "text": mode_intro})
-    parts.append({"name": "图像与表情语境", "src": "builtin:visual_context", "text": _VISUAL_CONTEXT_GUIDE})
+    if not desktop or has_media or _DESKTOP_VISUAL_CUE.search(ask):
+        parts.append({"name": "图像与表情语境", "src": "builtin:visual_context", "text": _VISUAL_CONTEXT_GUIDE})
     parts.append({"name": "④ 通用回复风格", "src": "style:base", "text": _STYLE_GUIDE})
     style_guide = (_WORK_STYLE_GUIDE if mode == "work" else
                    _HYBRID_STYLE_GUIDE if mode == "hybrid" else _CHAT_STYLE_GUIDE)
@@ -332,18 +351,27 @@ def _base_parts(memory: str = "", context: str = "", scope: str = "",
     if desktop:
         parts.append({"name": "桌面动作真实性", "src": "truth:desktop", "text": (
             "\n\n【桌面动作真实性】除非本应用针对当前请求返回明确成功结果，"
-            "不要声称已设置提醒、保存或记住信息、修改文件或替用户完成电脑操作。"
-            "只有对方确实请求对应动作时，才说明没有对应能力或尚未执行；需要操作办法时再给下一步，普通闲聊不因此安排任务。")})
+            "不要声称已设置提醒、保存或记住信息、修改文件或替用户完成电脑操作。")})
         parts.append({"name": "跨屏世界观边界", "src": "truth:cross_screen", "text": _CROSS_SCREEN_BOUNDARY})
+        if _DESKTOP_REWRITE_CUE.search(ask):
+            parts.append({"name": "润色与改稿去模板腔", "src": "style:rewrite_voice", "text": _REWRITE_VOICE_GUIDE})
     if mode in {'hybrid', 'companion'}:
-        parts.append({"name": "三通道共用的相处方式", "src": "style:social",
-                      "text": _SOCIAL_CONTRACT + _SOCIAL_EXAMPLES})
+        # 桌面端角色本身已带说话示例时，不再硬塞 600+ 字中性路人甲示例抢戏。
+        has_own_examples = bool(
+            (persona_snapshot and personas.card_of(persona_snapshot).get("examples"))
+            or re.search(r"(?:说话示例|说话样例|示例\s*\n|=>)", str(cur or ""))
+        )
+        social_text = _SOCIAL_CONTRACT if (desktop and has_own_examples) else (_SOCIAL_CONTRACT + _SOCIAL_EXAMPLES)
+        parts.append({"name": "三通道共用的相处方式", "src": "style:social", "text": social_text})
         if not is_group:
             parts.append({"name": "私聊口吻", "src": "builtin:private_chat", "text": _PRIVATE_CHAT_GATE})
-        parts.append({"name": "本轮回应目的", "src": "style:response_purpose", "text": _RESPONSE_PURPOSE})
-    parts.append({"name": "工作内容完整性", "src": "content:task", "text": _TASK_CONTENT_GUIDE
-                  + ("桌面代码请用带语言名的独立围栏，说明文字放在围栏外。" if desktop else "")})
-    parts.append({"name": "实体操作风险", "src": "safety:practical", "text": _PRACTICAL_SAFETY})
+        if not desktop:
+            parts.append({"name": "本轮回应目的", "src": "style:response_purpose", "text": _RESPONSE_PURPOSE})
+    if not desktop or mode == "work" or _DESKTOP_TASK_CUE.search(ask):
+        parts.append({"name": "工作内容完整性", "src": "content:task", "text": _TASK_CONTENT_GUIDE
+                      + ("桌面代码请用带语言名的独立围栏，说明文字放在围栏外。" if desktop else "")})
+    if not desktop or mode == "work" or _DESKTOP_SAFETY_CUE.search(ask):
+        parts.append({"name": "实体操作风险", "src": "safety:practical", "text": _PRACTICAL_SAFETY})
     parts.append({"name": "知识与经历边界", "src": "truth:knowledge", "text": _KNOWLEDGE_BOUNDARY})
     parts.append({"name": "⑫ 发送前风格检查", "src": "style:gate",
                   "text": _STYLE_GATE})
@@ -353,14 +381,14 @@ def _base_parts(memory: str = "", context: str = "", scope: str = "",
 def source_of(scope: str = "", trigger_text: str = "", *,
               mode: str = "work", is_group: bool = False, desktop: bool = False,
               memory: str = "", context: str = "", persona_snapshot: dict | None = None,
-              persona_text: str | None = None) -> dict:
+              persona_text: str | None = None, has_media: bool = False) -> dict:
     """预览与发送共用组装；周期锚和群聊追加块明确标为 preview_only。
 
     system 只含此函数收到的材料，不宣称包含调用方尚未追加的实时历史或协议。
     不缓存、不落盘；控制台原有鉴权保持不变。
     """
     parts = _base_parts(memory, context, scope, trigger_text, mode, is_group,
-                        desktop, persona_snapshot, persona_text)
+                        desktop, persona_snapshot, persona_text, has_media=has_media)
     system = "".join(p["text"] for p in parts)
     if not desktop and persona_snapshot is None and persona_text is None:
         group_style = personas.group_style(scope, trigger_text) if is_group else ""
@@ -378,7 +406,8 @@ def source_of(scope: str = "", trigger_text: str = "", *,
 def system_prompt(memory: str = "", context: str = "", scope: str = "",
                   trigger_text: str = "", mode: str = "work",
                   is_group: bool = False, desktop: bool = False,
-                  persona_snapshot: dict | None = None, persona_text: str | None = None) -> str:
+                  persona_snapshot: dict | None = None, persona_text: str | None = None,
+                  has_media: bool = False) -> str:
     """拼完整系统提示词。
 
     memory  —— core.memory.context() 给的长期事实块
@@ -386,7 +415,8 @@ def system_prompt(memory: str = "", context: str = "", scope: str = "",
     scope   —— 会话标识（group:群号 / private:QQ号），用来取**这个会话的人设**
     """
     return "".join(p["text"] for p in _base_parts(
-        memory, context, scope, trigger_text, mode, is_group, desktop, persona_snapshot, persona_text))
+        memory, context, scope, trigger_text, mode, is_group, desktop,
+        persona_snapshot, persona_text, has_media=has_media))
 
 
 def with_turn_context(system: str, *blocks: str) -> str:

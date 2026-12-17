@@ -201,6 +201,7 @@ function createDshAgentManager({
   let seenTerminalIds = new Set();
   let pendingApproval = null;
   let pendingApprovalResolver = null;
+  let taskApprovedKinds = new Set();
   let tasks = loadHistory();
   let sessions = loadSessions();
   let currentSessionId = sessions[0]?.id || '';
@@ -512,6 +513,9 @@ function createDshAgentManager({
     if (cfg.autoApproveReadOnly && READ_ONLY_KINDS.has(req.kind)) {
       return 'allow-once';
     }
+    if (req.kind && taskApprovedKinds.has(req.kind)) {
+      return 'allow-once';
+    }
 
     const approvalId = randomUUID();
     pendingApproval = {
@@ -561,12 +565,15 @@ function createDshAgentManager({
     return decisionPromise;
   }
 
-  function resolveApproval(approvalId, allow) {
+  function resolveApproval(approvalId, allow, options = {}) {
     if (!pendingApproval || !pendingApprovalResolver) {
       return { ok: false, error: '当前没有待审批的工具操作。' };
     }
     if (approvalId && pendingApproval.approvalId !== approvalId) {
       return { ok: false, error: '审批单号已过期。' };
+    }
+    if (allow === true && options?.allowKindForTask === true && pendingApproval.kind) {
+      taskApprovedKinds.add(pendingApproval.kind);
     }
     pendingApprovalResolver(allow === true ? 'allow-once' : 'reject-once');
     return { ok: true };
@@ -916,6 +923,7 @@ function createDshAgentManager({
     }
     touchSession(targetSession);
     const promptImages = normalizePromptImages(images);
+    taskApprovedKinds = new Set();
 
     const task = {
       id: randomUUID(),
@@ -1039,6 +1047,7 @@ function createDshAgentManager({
       } finally {
         if (activeTask?.id === task.id) {
           activeTask = null;
+          taskApprovedKinds = new Set();
         }
         if (pendingApprovalResolver) {
           pendingApprovalResolver('cancelled');

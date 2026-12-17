@@ -5,13 +5,17 @@
   function install(document, read) {
     const page = document.getElementById('page-settings');
     if (!page) return null;
-    const panel = document.createElement('div'); panel.className = 'settings-card';
+    const host = typeof page.querySelector === 'function'
+      ? (page.querySelector('[data-settings-pane="system"]') || page)
+      : page;
+    const panel = document.createElement('div');
+    panel.className = host !== page ? 'settings-sub-section' : 'settings-card';
     const title = document.createElement('h3'); title.textContent = '功能连通状态'; panel.appendChild(title);
     const button = document.createElement('button'); button.type = 'button'; button.className = 'window-button';
     button.textContent = '检查功能状态'; panel.appendChild(button);
     const status = document.createElement('p'); status.setAttribute('role', 'status');
     status.textContent = '按需只读检查，不调用模型、不发 QQ 消息。'; panel.appendChild(status);
-    const output = document.createElement('div'); panel.appendChild(output); page.appendChild(panel);
+    const output = document.createElement('div'); panel.appendChild(output); host.appendChild(panel);
     let busy = false;
     button.addEventListener('click', async () => {
       if (busy) return; busy = true; button.disabled = true; output.replaceChildren(); status.textContent = '正在检查…';

@@ -104,16 +104,27 @@
       }
       $('memory-enabled').checked = Boolean(value.settings?.enabled); $('memory-auto').checked = Boolean(value.settings?.auto_preferences);
       const category = $('memory-category').value, scope = $('memory-scope').value, deleted = $('memory-show-deleted').checked;
-      $('memory-facts').replaceChildren(...(value.facts || []).filter(row => (deleted || row.active !== false)
+      const sourceFilter = String($('memory-source-filter')?.value || 'all');
+      const searchQ = String($('memory-fact-search')?.value || '').trim().toLowerCase();
+      const filteredFacts = (value.facts || []).filter(row => (deleted || row.active !== false)
         && (category === 'all' || row.memory_type === category)
-        && (scope === 'all' || (scope === 'shared' ? !row.persona : row.scope !== 'global' && Boolean(row.persona)))).map(row => {
-        const pinned = row.desktop_pinned === true || (row.desktop_pinned === undefined && row.important === true && ['manual', 'confirmed'].includes(row.source));
+        && (scope === 'all' || (scope === 'shared' ? !row.persona : row.scope !== 'global' && Boolean(row.persona)))
+        && (sourceFilter === 'all'
+          || (sourceFilter === 'qq' && row.linked_channel === 'qq')
+          || (sourceFilter === 'shared' && !row.persona)
+          || (sourceFilter === 'desktop' && row.linked_channel !== 'qq' && Boolean(row.persona)))
+        && (!searchQ || String(row.text || '').toLowerCase().includes(searchQ) || String(row.memory_type || '').toLowerCase().includes(searchQ)));
+      const isRowPinned = (row) => row.desktop_pinned === true || (row.desktop_pinned === undefined && row.important === true && ['manual', 'confirmed'].includes(row.source));
+      filteredFacts.sort((a, b) => Number(isRowPinned(b)) - Number(isRowPinned(a)));
+      $('memory-facts').replaceChildren(...filteredFacts.map(row => {
+        const pinned = isRowPinned(row);
         const li = item(`${row.linked_channel === 'qq' ? 'QQ 互通 · ' : ''}${row.active === false ? '已失效 · ' : ''}${pinned ? '置顶背景 · ' : ''}${row.text} (${row.memory_type || 'fact'} · ${row.persona ? '角色私有' : '共享'})`, row.desktop_provenance, row);
+        if (pinned && row.active !== false) li.className = 'is-pinned';
         if (row.editable && row.active !== false) {
           button(li, '修正', () => { editing = row.id; $('memory-text').value = row.text; $('memory-confirmed').checked = false;
             $('memory-save').textContent = '保存修正'; $('memory-edit-cancel').hidden = false; $('memory-text').scrollIntoView({ block: 'center' }); });
           deleteControl(li, row);
-          button(li, pinned ? '取消置顶' : '置顶背景', () => submit({ action: pinned ? 'unpin' : 'pin', id: row.id, confirmed: $('memory-confirmed').checked }));
+          button(li, pinned ? '取消置顶' : '置顶背景', () => submit({ action: pinned ? 'unpin' : 'pin', id: row.id, confirmed: true }));
           button(li, row.persona ? '明确共享' : '撤销共享', () => submit({ action: row.persona ? 'share' : 'unshare', id: row.id,
             confirmed: $('memory-confirmed').checked, share_confirmed: $('memory-shared').checked }));
         } else if (row.active !== false) { const small = document.createElement('small'); small.textContent = row.linked_channel === 'qq' ? '只读：来自已绑定 QQ 私聊，请在原 QQ 记忆管理入口修改。' : '只读：旧全局记录或其他角色的共享条目'; li.append(small); }
@@ -138,6 +149,23 @@
         ...(recall.candidates || []).map(row => item(`${row.id} · ${row.reason === 'explicit_pin' ? '用户明确置顶' : `词项匹配 ${row.matched_count}，覆盖率 ${row.overlap}`} · ${statuses[row.status] || row.status} · ${row.usage === 'changed_or_disabled' ? '生成后内容变化／停用，未强化' : row.usage === 'recorded' ? '已计使用' : '未计使用'} · 来源 ${row.source || '旧记录'} ${row.source_message_id || ''}`)),
       ] : []));
     }
+    function renderWorldBrain(wb) {
+      const toggle = $('memory-world-brain-toggle');
+      const slice = $('memory-world-brain-slice');
+      if (!toggle || !slice) return;
+      const enabled = wb?.enabled !== false;
+      toggle.checked = enabled;
+      slice.textContent = wb?.summary_line
+        ? `当前切片：${wb.summary_line}`
+        : (enabled ? '已开启 · 发送对话时自动带入当前小镇天气与场景' : '已暂停自动同步小镇实况');
+    }
+    async function refreshWorldBrain(personaId) {
+      if (!$('memory-world-brain-toggle') || typeof api?.lifeWorldState !== 'function') return;
+      try {
+        const res = await api.lifeWorldState(personaId);
+        if (res?.ok && res.state?.world_brain) renderWorldBrain(res.state.world_brain);
+      } catch { /* ignore */ }
+    }
     async function load() {
       if (!hooks || loading || hooks.context().busy) return;
       const context = { ...hooks.context() }; reset(context.name); status('正在读取…'); lock(true);
@@ -146,6 +174,7 @@
         if (!result?.ok) throw new Error(result?.error || '记忆读取失败');
         if (context.personaId !== hooks.context().personaId) return;
         render(result); status('候选未批准不进入召回；保存需勾选确认，删除在条目旁单独确认。');
+        void refreshWorldBrain(context.personaId);
       } catch (error) { status(error.message); }
       finally { lock(false); }
     }
@@ -176,6 +205,30 @@
       ...(!editing ? { shared: $('memory-shared').checked, share_confirmed: $('memory-shared').checked } : {}) }); });
     $('memory-edit-cancel').addEventListener('click', () => { editing = ''; $('memory-text').value = ''; $('memory-save').textContent = '保存为新记忆'; $('memory-edit-cancel').hidden = true; });
     for (const id of ['memory-category', 'memory-scope', 'memory-show-deleted']) $(id).addEventListener('change', () => { if (current) render(current); });
+    $('memory-source-filter')?.addEventListener('change', () => { if (current) render(current); });
+    $('memory-fact-search')?.addEventListener('input', () => { if (current) render(current); });
+    $('memory-world-brain-toggle')?.addEventListener('change', async () => {
+      if (!hooks || typeof api?.lifeWorldWorldBrainToggle !== 'function') return;
+      const toggle = $('memory-world-brain-toggle');
+      const slice = $('memory-world-brain-slice');
+      const enabled = Boolean(toggle.checked);
+      toggle.disabled = true;
+      if (slice) slice.textContent = '正在保存设置…';
+      try {
+        const res = await api.lifeWorldWorldBrainToggle({ enabled, personaId: hooks.context().personaId });
+        if (res?.ok && res.world_brain) {
+          renderWorldBrain(res.world_brain);
+        } else {
+          toggle.checked = !enabled;
+          if (slice) slice.textContent = res?.error || '保存失败，请稍后重试。';
+        }
+      } catch {
+        toggle.checked = !enabled;
+        if (slice) slice.textContent = '保存失败，请检查本机服务是否在线。';
+      } finally {
+        toggle.disabled = false;
+      }
+    });
     return { bind(value) { hooks = value; }, load, render, reset };
   }
   return { create };

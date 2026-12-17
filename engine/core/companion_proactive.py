@@ -71,12 +71,12 @@ _TRIGGER_BASE_RELEVANCE: dict[str, float] = {
 }
 
 _FALLBACK_LINES: dict[str, tuple[str, ...]] = {
-    "idle_return": ("回来啦，歇了一会儿精神好点没？", "欢迎回来，刚也在桌边安静等你。"),
-    "agent_done": ("刚才那件事收尾啦，要不要顺手看看效果？", "活儿刚忙完，歇口气再继续吧。"),
-    "late_night": ("有点晚啦，忙完手头这一小段就早点歇着吧。", "夜深了，记得喝口水早点休息呀。"),
-    "quiet_checkin": ("刚忙完手头这一小段，你在干嘛呢？", "好一会儿没动静了，顺手过来跟你打个招呼。"),
-    "gentle_lull": ("刚看你忙了挺久，顺手伸个懒腰活动下肩颈？", "我就在边上待命，有事随时喊我。"),
-    "manual_test": ("我在这儿呢，当前状态一切顺手。", "桌面主动陪伴已就绪，需要我时点我就好。"),
+    "idle_return": ("回来啦，歇会儿了没？", "刚回来啊，在桌边呢。"),
+    "agent_done": ("刚才那件事收尾了，看看效果？", "活儿忙完了，喘口气再接着来。"),
+    "late_night": ("有点晚了，忙完手头这段早点歇着。", "夜深了，喝口水早点睡。"),
+    "quiet_checkin": ("忙啥呢，好一会儿没动静了。", "顺路过来冒个泡，在忙什么呢？"),
+    "gentle_lull": ("忙了挺久了吧，活动下肩颈。", "我就在边上，有事直接叫我。"),
+    "manual_test": ("在呢，状态正常。", "在边上待着呢，有事直接说。"),
 }
 
 
@@ -363,7 +363,11 @@ async def maybe_speak(
     badge = decision["badge"]
     persona_obj = personas.get(pid) if pid else None
     persona_name = str((persona_obj or {}).get("name") or badge.get("persona_name") or "鲸鱼娘")
-    persona_style = " ".join(str((persona_obj or {}).get("prompt") or "").split())[:360]
+    persona_style = (
+        personas.desktop_voice_anchor(persona_snapshot=persona_obj, limit=340)
+        if persona_obj
+        else ""
+    ) or " ".join(str((persona_obj or {}).get("text") or "").split())[:300]
     text = ""
     chosen_model = companion_memory.utility_model()
 
@@ -422,15 +426,15 @@ async def maybe_speak(
             if item.get("text")
         ]
         sys_prompt = (
-            f"你是「{persona_name}」。现在你要主动给电脑前的用户发一条桌面端消息（会出现在聊天窗口里，桌宠开着时也会同步冒泡）。\n"
+            f"你是「{persona_name}」。现在你要用你自己的角色口吻，主动给电脑前的对方发一条桌面消息（会出现在聊天窗口里，桌宠开着时也会同步冒泡）。\n"
             "要求：\n"
-            "1. 输出 1–2 句自然口语化中文（10–65 字），像关系不错的朋友/搭档顺手找对方搭话、分享近况或关心一下；\n"
+            "1. 输出 1–2 句自然口语化中文（10–65 字），严格保持角色本身的称呼、自称和语气，不要变成泛泛的温柔客服；\n"
             "2. 禁止自称 AI、禁止感叹号轰炸、禁止引号或前后缀解释；\n"
-            "3. 不要催促用户立刻回复，让对方可回可不回，也不要重复刚才说过的话；\n"
-            "4. 严格遵循当前时间与电脑客观实况，严禁凭空编造风扇声、机箱热风、用户在打游戏或熬夜等未实测场景；若已跨天或间隔较久，自然开启新话题，不要延续昨天的临时调侃。"
+            "3. 不要催促对方立刻回复，也不要重复刚才说过的话；\n"
+            "4. 严格遵循当前时间与电脑客观实况，严禁凭空编造风扇声、机箱热风、用户在打游戏或悠闲摸鱼看网页等未实测场景；若已跨天或间隔较久，自然开启新话题。"
         )
         if persona_style:
-            sys_prompt += f"\n角色说话风格参考：{persona_style}"
+            sys_prompt += f"\n\n{persona_style}"
         reality_snap = system_monitor.brief_reality_snapshot()
         msg_parts = [
             f"当前时间：{clock.now_text(now_dt)}",

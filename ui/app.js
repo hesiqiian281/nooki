@@ -1074,7 +1074,7 @@ function renderPersonas() {
   const displayName = selected?.name || (state.personaId ? '当前角色' : defaultLabel);
   $('chat-persona-name').textContent = displayName;
   if (state.page === 'chat') $('page-title').textContent = state.personaId ? `和${displayName}聊聊` : displayName;
-  $('chat-input').placeholder = `发消息${state.personaId ? '给' : '到'}${displayName}…（Enter 发送，Shift + Enter 换行）`;
+  $('chat-input').placeholder = `发消息${state.personaId ? '给' : '到'}${displayName}…（输入 @ 直派 Agent，Enter 发送，Shift + Enter 换行）`;
 }
 
 async function refreshPersonas() {
@@ -1408,8 +1408,12 @@ function appendMessage(role, text, timestamp = null, messageId = '', quote = nul
     quoted.append(quotedBy, quotedText);
     bubble.append(quoted);
   }
+  const effectiveReplyParts = role === 'assistant'
+    ? (isChatBubbleSplitEnabled() ? options.replyParts : null)
+    : options.userParts;
   const bubbles = window.whaleChatPresentation.renderText(document, bubble, text,
-    role === 'assistant' ? options.replyParts : options.userParts, role === 'user', undefined, attachments);
+    effectiveReplyParts, role === 'user', undefined, attachments,
+    role === 'assistant' ? { richMarkdown: true } : undefined);
   const groups = role === 'user' && window.whaleChatPresentation.userGroups(text, options.userParts, attachments);
   const imageNodes = [];
   for (const [index, group] of (groups || [{ attachments }]).entries()) {
@@ -1651,7 +1655,7 @@ function appendMessage(role, text, timestamp = null, messageId = '', quote = nul
     if(textDelivery)void textDelivery.finished.then(shown=>{if(shown&&row.isConnected)notice.hidden=false;});
   }
   if (followAppend) messageList.scrollTop = messageList.scrollHeight;
-  window.whaleMessageInteractions?.bind(row, { role, text: String(text || ''), parts: role === 'user' ? options.userParts : options.replyParts, attachments });
+  window.whaleMessageInteractions?.bind(row, { role, text: String(text || ''), parts: effectiveReplyParts, attachments });
   row._messageImages = imageNodes;
   return row;
 }
@@ -3245,6 +3249,7 @@ async function sendMessage(event, queued = null) {
       const dispatchImages = pendingAttachments
         .filter((item) => item.kind === 'image' && item.data_url)
         .map(({ data_url, name }) => ({ data_url, name: name || '' }));
+      const dispatchChatContext = buildAgentChatContext(dispatchUserText, pendingAttachments);
       const executeAndNarrate = async (targetChoice) => {
         const chosenAction = targetChoice.action ?? (dispatchSpec.action || '');
         if (chosenAction === 'cancel') {
@@ -3252,7 +3257,7 @@ async function sendMessage(event, queued = null) {
             action: 'cancel',
             sessionId: targetChoice.sessionId ?? (dispatchSpec.sessionId || ''),
             personaId: replyPersona,
-            chatContext: dispatchUserText,
+            chatContext: dispatchChatContext,
           });
           showToast(cancelRes?.stopped ? '已中断后台 Agent 任务' : '当前没有运行中的 Agent 任务');
           return;
@@ -3264,7 +3269,7 @@ async function sendMessage(event, queued = null) {
           action: chosenAction,
           title: targetChoice.title ?? (dispatchSpec.title || ''),
           personaId: replyPersona,
-          chatContext: dispatchUserText,
+          chatContext: dispatchChatContext,
           images: dispatchImages,
         });
         if (runRes?.interjected === true || runRes?.action === 'cancel') return;
@@ -3578,10 +3583,401 @@ state.chatBurst = window.whaleChatBurst?.createBurst({
   changed: renderBurstState,
 });
 
+function buildAgentChatContext(baseText, attachments) {
+  const files = (Array.isArray(attachments) ? attachments : []).filter((item) => item && item.kind !== 'image');
+  if (!files.length) return String(baseText || '');
+  const lines = files.slice(0, 8).map((item) => {
+    const name = String(item.name || '未命名文件').trim();
+    const localPath = String(item.localPath || item.file?.path || '').trim();
+    return localPath ? `- ${name}（本地路径：${localPath}）` : `- ${name}`;
+  });
+  const suffix = `\n\n[随消息附带的非图片文件]\n${lines.join('\n')}`;
+  return `${String(baseText || '')}${suffix}`.slice(0, 1500);
+}
+
+const agentMentionState = {
+  open: false,
+  items: [],
+  activeIndex: 0,
+  tokenStart: -1,
+  tokenEnd: -1,
+  selected: null,
+};
+
+function clearSelectedAgentMention() {
+  agentMentionState.selected = null;
+  const bar = $('chat-agent-mention-bar');
+  if (bar) bar.hidden = true;
+}
+
+function setSelectedAgentMention(target) {
+  agentMentionState.selected = target || null;
+  const bar = $('chat-agent-mention-bar');
+  const label = $('chat-agent-mention-label');
+  const sub = $('chat-agent-mention-sub');
+  if (!bar) return;
+  if (!target) {
+    bar.hidden = true;
+    return;
+  }
+  if (label) label.textContent = target.barLabel || `直派 Agent · ${target.label}`;
+  if (sub) sub.textContent = target.sub || '';
+  bar.hidden = false;
+}
+
+function closeAgentMentionMenu() {
+  agentMentionState.open = false;
+  agentMentionState.items = [];
+  agentMentionState.activeIndex = 0;
+  agentMentionState.tokenStart = -1;
+  agentMentionState.tokenEnd = -1;
+  const menu = $('chat-agent-mention-menu');
+  if (menu) {
+    menu.hidden = true;
+    menu.textContent = '';
+  }
+}
+
+function buildAgentMentionCandidates(query) {
+  const q = String(query || '').trim().toLowerCase();
+  const drawer = window.whaleAgentDrawer;
+  const st = drawer?.getState?.() || null;
+  const sessions = drawer?.getRoutingSessions?.() || [];
+  const running = sessions.find((s) => s && s.isRunning);
+  const current = sessions.find((s) => s && s.isCurrent) || sessions[0] || null;
+  const items = [];
+
+  if (running) {
+    items.push({
+      id: `interject:${running.id}`,
+      icon: '⚡',
+      label: `插话补充 · ${running.title || '当前任务'}`,
+      barLabel: `插话 Agent · ${running.title || '当前任务'}`,
+      sub: running.cwd || '',
+      desc: running.runningPrompt ? `正在执行：${running.runningPrompt}` : (running.cwd || '中断当前步并按新指令继续'),
+      badge: '运行中',
+      action: 'interject',
+      sessionId: running.id,
+      cwd: running.cwd || '',
+      title: running.title || '',
+      keywords: `agent 工作 插话 补充 改 ${running.title || ''}`,
+    });
+    items.push({
+      id: `cancel:${running.id}`,
+      icon: '⏹',
+      label: `停止当前任务 · ${running.title || '运行中'}`,
+      barLabel: '',
+      sub: '',
+      desc: '立即中断正在运行的后台 Agent 任务',
+      badge: '停止',
+      danger: true,
+      action: 'cancel',
+      sessionId: running.id,
+      cwd: running.cwd || '',
+      title: running.title || '',
+      keywords: `agent 停止 取消 stop cancel 别跑了 ${running.title || ''}`,
+    });
+  }
+
+  items.push({
+    id: 'agent:default',
+    icon: '⚡',
+    label: current ? `Agent（当前：${current.title}）` : 'Agent（默认工作区）',
+    barLabel: current ? `直派 Agent · ${current.title}` : '直派 Agent · 默认工作区',
+    sub: current?.cwd || st?.config?.cwd || '',
+    desc: current?.cwd || st?.config?.cwd || '直接派发给后台工作 Agent，不绕聊天模型',
+    badge: st?.hasApiKey ? '直派' : '需配Key',
+    action: current ? 'resume' : 'new',
+    sessionId: current?.id || '',
+    cwd: current?.cwd || '',
+    title: current?.title || '',
+    keywords: `agent 工作 干活 默认 dsh ${current?.title || ''}`,
+  });
+
+  for (const sess of sessions) {
+    if (!sess || !sess.id || sess.id === current?.id) continue;
+    items.push({
+      id: `sess:${sess.id}`,
+      icon: '📁',
+      label: sess.title || '项目会话',
+      barLabel: `直派 Agent · ${sess.title || '项目会话'}`,
+      sub: sess.cwd || '',
+      desc: sess.lastSummary ? `${sess.cwd || ''} · ${sess.lastSummary}` : (sess.cwd || ''),
+      badge: sess.isRunning ? '运行中' : '项目',
+      action: sess.isRunning ? 'interject' : 'resume',
+      sessionId: sess.id,
+      cwd: sess.cwd || '',
+      title: sess.title || '',
+      keywords: `${sess.title || ''} ${sess.cwd || ''} ${sess.lastSummary || ''} 项目`,
+    });
+  }
+
+  items.push({
+    id: 'agent:new',
+    icon: '＋',
+    label: '新建独立工作区任务',
+    barLabel: '直派 Agent · 新建任务',
+    sub: st?.config?.cwd || '',
+    desc: '新开一个独立会话，不串入旧项目上下文',
+    badge: '新会话',
+    action: 'new',
+    sessionId: '',
+    cwd: '',
+    title: '',
+    keywords: 'agent 新建 新项目 new workspace',
+  });
+
+  if (!q) return items;
+  return items.filter((item) => {
+    const hay = `${item.label} ${item.desc} ${item.keywords || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function renderAgentMentionMenu() {
+  const menu = $('chat-agent-mention-menu');
+  if (!menu) return;
+  if (!agentMentionState.open || !agentMentionState.items.length) {
+    menu.hidden = true;
+    menu.textContent = '';
+    return;
+  }
+  menu.textContent = '';
+  const header = document.createElement('div');
+  header.className = 'agent-mention-header';
+  header.textContent = '选择工作目标（↑↓ 选择，Enter/Tab 确认，Esc 关闭）';
+  menu.append(header);
+
+  agentMentionState.items.forEach((item, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.role = 'option';
+    btn.className = 'agent-mention-item'
+      + (idx === agentMentionState.activeIndex ? ' is-active' : '')
+      + (item.danger ? ' is-danger' : '');
+    btn.setAttribute('aria-selected', idx === agentMentionState.activeIndex ? 'true' : 'false');
+
+    const icon = document.createElement('span');
+    icon.className = 'agent-mention-item-icon';
+    icon.textContent = item.icon;
+
+    const body = document.createElement('span');
+    body.className = 'agent-mention-item-body';
+    const titleEl = document.createElement('span');
+    titleEl.className = 'agent-mention-item-title';
+    titleEl.textContent = item.label;
+    const descEl = document.createElement('span');
+    descEl.className = 'agent-mention-item-desc';
+    descEl.textContent = item.desc;
+    body.append(titleEl, descEl);
+
+    btn.append(icon, body);
+    if (item.badge) {
+      const badge = document.createElement('span');
+      badge.className = 'agent-mention-item-badge';
+      badge.textContent = item.badge;
+      btn.append(badge);
+    }
+
+    btn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      applyAgentMentionChoice(item);
+    });
+    menu.append(btn);
+  });
+  menu.hidden = false;
+  const activeEl = menu.querySelector('.agent-mention-item.is-active');
+  activeEl?.scrollIntoView?.({ block: 'nearest' });
+}
+
+function applyAgentMentionChoice(item) {
+  const input = $('chat-input');
+  if (input && agentMentionState.tokenStart >= 0 && agentMentionState.tokenEnd >= agentMentionState.tokenStart) {
+    const val = input.value;
+    const before = val.slice(0, agentMentionState.tokenStart);
+    const after = val.slice(agentMentionState.tokenEnd).replace(/^\s+/, '');
+    const joined = before && after ? `${before.trimEnd()} ${after}` : `${before}${after}`;
+    input.value = joined;
+    const pos = before.length;
+    input.setSelectionRange?.(pos, pos);
+    state.chatBurst?.input(input.value.trim(), false);
+  }
+  closeAgentMentionMenu();
+
+  if (item.action === 'cancel') {
+    clearSelectedAgentMention();
+    void window.whaleAgentDrawer?.dispatchFromChat?.({
+      action: 'cancel',
+      sessionId: item.sessionId || '',
+      personaId: state.personaId,
+    }).then((res) => {
+      showToast(res?.stopped ? '已中断后台 Agent 任务' : '当前没有运行中的 Agent 任务');
+    });
+    input?.focus({ preventScroll: true });
+    return;
+  }
+
+  const st = window.whaleAgentDrawer?.getState?.();
+  if (!st?.hasApiKey) {
+    showToast('请先在右侧 Agent 抽屉「设置」里填写 API Key');
+    window.whaleAgentDrawer?.setTab?.('settings');
+    window.whaleAgentDrawer?.open?.();
+    return;
+  }
+  setSelectedAgentMention(item);
+  input?.focus({ preventScroll: true });
+}
+
+function refreshAgentMentionFromInput() {
+  const input = $('chat-input');
+  if (!input || state.page !== 'chat') return closeAgentMentionMenu();
+  const caret = typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length;
+  const before = input.value.slice(0, caret);
+  const match = /(?:^|\s)@([^\s@]{0,24})$/.exec(before);
+  if (!match) {
+    closeAgentMentionMenu();
+    return;
+  }
+  const atPos = before.lastIndexOf('@');
+  const query = match[1] || '';
+  const items = buildAgentMentionCandidates(query);
+  if (!items.length) {
+    closeAgentMentionMenu();
+    return;
+  }
+  agentMentionState.open = true;
+  agentMentionState.items = items;
+  agentMentionState.activeIndex = Math.min(agentMentionState.activeIndex, items.length - 1);
+  agentMentionState.tokenStart = atPos;
+  agentMentionState.tokenEnd = caret;
+  renderAgentMentionMenu();
+}
+
+async function dispatchDirectAgentFromComposer(rawText, target, attachments) {
+  const drawer = window.whaleAgentDrawer;
+  if (!drawer?.dispatchFromChat) return false;
+  const st = drawer.getState?.();
+  if (!st?.hasApiKey) {
+    showToast('请先在右侧 Agent 抽屉「设置」里填写 API Key');
+    drawer.setTab?.('settings');
+    drawer.open?.();
+    return true;
+  }
+  const promptText = String(rawText || '').trim();
+  if (!promptText && !attachments.length) {
+    showToast('请输入要交给 Agent 的任务内容');
+    return true;
+  }
+  const replyPersona = state.personaId;
+  const dispatchMode = $('chat-mode')?.value || 'hybrid';
+  const targetName = target.barLabel || '直派 Agent';
+  const displayUserText = `[${targetName}] ${promptText || '请处理随消息附带的文件/图片'}`;
+  appendMessage('user', displayUserText, Date.now() / 1000, '', null, attachments, { scroll: true });
+
+  const input = $('chat-input');
+  if (input) input.value = '';
+  state.attachments = [];
+  clearQuote();
+  clearSurfShare();
+  clearSelectedAgentMention();
+  renderAttachmentList();
+  state.chatBurst?.input('', false);
+  input?.focus({ preventScroll: true });
+
+  const dispatchImages = attachments
+    .filter((item) => item.kind === 'image' && item.data_url)
+    .map(({ data_url, name }) => ({ data_url, name: name || '' }));
+  const dispatchChatContext = buildAgentChatContext(promptText, attachments);
+  const effectivePrompt = promptText || '请查看随消息附带的文件或图片并给出处理结果。';
+
+  showToast(`已直派给后台 Agent（${target.label || '当前工作区'}）`);
+  const runRes = await drawer.dispatchFromChat({
+    prompt: effectivePrompt,
+    cwd: target.cwd || '',
+    sessionId: target.sessionId || '',
+    action: target.action || 'resume',
+    title: target.title || '',
+    personaId: replyPersona,
+    chatContext: dispatchChatContext,
+    images: dispatchImages,
+  });
+  if (runRes?.interjected === true || runRes?.action === 'cancel') return true;
+  const task = runRes?.task || {
+    status: runRes?.ok ? 'completed' : 'failed',
+    prompt: effectivePrompt,
+    cwd: target.cwd || '',
+    steps: [],
+    output: '',
+    error: runRes?.error || '',
+  };
+  const narrated = await window.whaleApp.narrateAgentResult?.({
+    personaId: replyPersona,
+    mode: dispatchMode,
+    userPrompt: promptText || displayUserText,
+    agentPrompt: effectivePrompt,
+    status: task.status,
+    cwd: task.cwd || '',
+    output: task.output || '',
+    error: task.error || '',
+    steps: task.steps || [],
+  });
+  const replyText = narrated?.ok && narrated.text
+    ? narrated.text
+    : (task.output || task.error || 'Agent 任务已结束，可展开下方回执查看详情。');
+  if (replyPersona === state.personaId) {
+    const narratedRow = appendMessage(
+      'assistant',
+      replyText,
+      narrated?.created_at || (Date.now() / 1000),
+      narrated?.message_id || '',
+      null,
+      [],
+      { emotion: narrated?.emotion || 'calm', animate: false },
+    );
+    const receiptEl = drawer.buildReceiptElement?.(task);
+    if (receiptEl && narratedRow) {
+      const bubble = narratedRow.querySelector('.bubble') || narratedRow;
+      bubble.append(receiptEl);
+    }
+    if (narrated?.companion_life) {
+      renderCompanionLife({ ok: true, ...narrated.companion_life });
+    } else {
+      void refreshCompanionLife(replyPersona);
+    }
+  } else {
+    showToast('Agent 任务已完成，结果已记入原角色对话');
+  }
+  return true;
+}
+
 function submitChatInput(event) {
   event?.preventDefault();
   const burst = state.chatBurst, input = $('chat-input'), text = input.value.trim();
   if (burst?.state().composing || state.page !== 'chat' || state.relationBusy || state.uploading || state.attachmentDeletions) return;
+  closeAgentMentionMenu();
+
+  // Direct Agent dispatch via selected @ mention pill or explicit leading "@agent " / "@工作 "
+  let directTarget = agentMentionState.selected;
+  let directText = text;
+  if (!directTarget) {
+    const inlineMatch = /^@(?:agent|工作|dsh)\s+([\s\S]+)$/i.exec(text);
+    if (inlineMatch) {
+      const fallback = buildAgentMentionCandidates('')[0];
+      if (fallback && fallback.action !== 'cancel') {
+        directTarget = fallback;
+        directText = inlineMatch[1].trim();
+      }
+    }
+  }
+  if (directTarget) {
+    const attachments = state.attachments.map((item) => ({ ...item }));
+    if (attachments.some((item) => item.kind !== 'image' && !item.attachment_id)) {
+      return showToast('请先完成上传或移除未就绪附件。');
+    }
+    void dispatchDirectAgentFromComposer(directText, directTarget, attachments);
+    return;
+  }
+
   if (!burst) return sendMessage(event);
   const attachments = state.attachments.map(item => ({ ...item })), quote = state.quote ? { ...state.quote } : null;
   const surfCard = state.surfShare ? { ...state.surfShare } : null;
@@ -3701,6 +4097,10 @@ $('resize-chat-input').addEventListener('keydown', (event) => {
 });
 $('clear-quote').addEventListener('click', clearQuote);
 $('clear-surf-share')?.addEventListener('click', clearSurfShare);
+$('clear-agent-mention')?.addEventListener('click', () => {
+  clearSelectedAgentMention();
+  $('chat-input')?.focus({ preventScroll: true });
+});
 $('attach-any').addEventListener('click', () => $('file-input').click());
 $('image-input').addEventListener('change', async (event) => {
   await addImages(event.target.files);
@@ -3723,10 +4123,54 @@ $('chat-input').addEventListener('paste', (event) => {
   state.chatBurst?.input(event.currentTarget.value.trim(), event.isComposing === true);
   addImages(images);
 });
+$('chat-input').addEventListener('input', () => {
+  refreshAgentMentionFromInput();
+});
+$('chat-input').addEventListener('click', () => {
+  refreshAgentMentionFromInput();
+});
 $('chat-input').addEventListener('keydown', (event) => {
+  if (agentMentionState.open && agentMentionState.items.length) {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      agentMentionState.activeIndex = (agentMentionState.activeIndex + 1) % agentMentionState.items.length;
+      renderAgentMentionMenu();
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      agentMentionState.activeIndex = (agentMentionState.activeIndex - 1 + agentMentionState.items.length) % agentMentionState.items.length;
+      renderAgentMentionMenu();
+      return;
+    }
+    if ((event.key === 'Enter' || event.key === 'Tab') && !event.isComposing) {
+      event.preventDefault();
+      const chosen = agentMentionState.items[agentMentionState.activeIndex];
+      if (chosen) applyAgentMentionChoice(chosen);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeAgentMentionMenu();
+      return;
+    }
+  }
+  if (event.key === 'Backspace' && !$('chat-input').value && agentMentionState.selected) {
+    event.preventDefault();
+    clearSelectedAgentMention();
+    return;
+  }
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
     submitChatInput(event);
+  }
+});
+document.addEventListener('click', (event) => {
+  if (!agentMentionState.open) return;
+  const menu = $('chat-agent-mention-menu');
+  const input = $('chat-input');
+  if (!menu?.contains(event.target) && event.target !== input) {
+    closeAgentMentionMenu();
   }
 });
 $('open-pet').addEventListener('click', () => window.whaleApp.openPet());
@@ -4114,14 +4558,21 @@ const r37UiSync=setInterval(async()=>{
   if(r37HistoryDirty){r37HistoryDirty=false;await loadHistory();}
 },1000);
 window.addEventListener('beforeunload',()=>clearInterval(r37UiSync));
-const r37Settings=document.createElement('section');r37Settings.className='settings-card';
-const r37Title=document.createElement('h3');r37Title.textContent='后台消息与系统通知';r37Settings.append(r37Title);
+const r37Settings=document.createElement('section');
+const r37Host=document.querySelector('#page-settings [data-settings-pane="voice-sysmon"]');
+r37Settings.className=r37Host?'settings-sub-section':'settings-card';
+const r37Title=document.createElement('div');
+if(r37Host){r37Title.className='setting-divider';const sp=document.createElement('span');sp.textContent='后台消息与系统通知';r37Title.append(sp);}else{const h=document.createElement('h3');h.textContent='后台消息与系统通知';r37Title.append(h);}
+r37Settings.append(r37Title);
 for(const [key,label]of [['r37Notify_reply','普通回复通知'],['r37Notify_reminder','到期提醒通知'],['r37Notify_proactive','主动消息通知'],['r37NotifyPreview','通知中显示正文（可能被旁人看到）']]){
   const line=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.id=key;
-  input.checked=key==='r37NotifyPreview'?state.preferences?.[key]===true:state.preferences?.[key]!==false;line.append(input,document.createTextNode(label));r37Settings.append(line,document.createElement('br'));
+  input.checked=key==='r37NotifyPreview'?state.preferences?.[key]===true:state.preferences?.[key]!==false;
+  if(r37Host){line.className='setting-line setting-input-line';const span=document.createElement('span'),strong=document.createElement('strong');strong.textContent=label;span.append(strong);input.className='preference-checkbox';line.append(span,input);r37Settings.append(line);}
+  else{line.append(input,document.createTextNode(label));r37Settings.append(line,document.createElement('br'));}
 }
-const r37Note=document.createElement('p');r37Note.textContent='使用本页“保存设置”。普通前台回复不弹通知；主回复忙碌时，到点提醒仍可通知。通知不代表已读。最小化/托盘可接收，完全退出后不能运行。主动内容仍需另行确认本次许可。';r37Settings.append(r37Note);
+const r37Note=document.createElement('p');r37Note.className='muted';r37Note.textContent='使用本页“保存设置”。普通前台回复不弹通知；主回复忙碌时，到点提醒仍可通知。通知不代表已读。最小化/托盘可接收，完全退出后不能运行。主动内容仍需另行确认本次许可。';r37Settings.append(r37Note);
 const r41VoiceNote=document.createElement('p'),r41VoiceRead=document.createElement('button'),r41VoiceStatus=document.createElement('p');
+r41VoiceNote.className='muted';
 r41VoiceNote.textContent='提醒创建结果默认交当前角色与现有模型表达，不使用独立许可、次数或金额门槛，也不借主动消息额度。遵循原提醒总开关和模型全局设置；失败或超时回原事实，不重复创建。创建与到点分别校验、分别回退；短表达由主机补齐事实。到点复用预备说法，不新增调用。';
 r41VoiceRead.type='button';r41VoiceRead.className='text-button';r41VoiceRead.textContent='核对提醒表达状态';
 r41VoiceRead.addEventListener('click',async()=>{
@@ -4129,7 +4580,7 @@ r41VoiceRead.addEventListener('click',async()=>{
  try{const value=await window.whaleApp.getProactiveSettings(pid);if(state.personaId!==pid)return;const v=value?.settings?.reminderNarration;
   r41VoiceStatus.textContent=v?.mode==='automatic'?'当前角色本进程：进入表达 '+v.entered+'，模型函数 '+v.providerStarted+'，运输开始 '+v.httpStarted+'，至少一侧可用 '+v.completed+'；最近代码：'+v.lastReason+'。计数不等于供应商送达或扣费证明。':'当前状态未核实，不能据此判断是否调用。';
  }catch{if(state.personaId===pid)r41VoiceStatus.textContent='当前状态未核实；未自动重试，不代表程序退出。';}finally{r41VoiceRead.disabled=false;}
-});r37Settings.append(r41VoiceNote,r41VoiceRead,r41VoiceStatus);$('page-settings').append(r37Settings);
+});r37Settings.append(r41VoiceNote,r41VoiceRead,r41VoiceStatus);(r37Host||$('page-settings')).append(r37Settings);
 
 const PERSONA_AVATAR_STORAGE_KEY = 'nooki_persona_avatars_v1';
 
@@ -4312,13 +4763,16 @@ function renderUpdaterState(u) {
   const progLabel = $('updater-progress-label');
   const notesBox = $('updater-notes-box');
   const navDot = $('nav-settings-update-dot');
+  const tabDot = $('settings-tab-update-dot');
   const autoCheckEl = $('updater-auto-check');
   const repoEl = $('updater-repo-input');
   const mirrorEl = $('updater-mirror-input');
 
   const phase = String(u.phase || 'idle');
   const hasNew = phase === 'available' || phase === 'downloading' || phase === 'downloaded';
-  if (navDot) navDot.hidden = !(phase === 'available' || phase === 'downloaded');
+  const showDot = phase === 'available' || phase === 'downloaded';
+  if (navDot) navDot.hidden = !showDot;
+  if (tabDot) tabDot.hidden = !showDot;
 
   if (statusEl) {
     if (phase === 'checking') {
@@ -4425,6 +4879,74 @@ function bindAppUpdater() {
   }).catch(() => {});
 }
 
+function isChatBubbleSplitEnabled() {
+  try {
+    return localStorage.getItem('nooki_chat_split_bubbles') !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function bindSettingsTabsAndPerf() {
+  const tabs = document.querySelectorAll('.settings-tab[data-settings-tab]');
+  const panes = document.querySelectorAll('.settings-tab-pane[data-settings-pane]');
+  const switchTab = (name) => {
+    tabs.forEach((btn) => {
+      const on = btn.dataset.settingsTab === name;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    panes.forEach((pane) => {
+      pane.hidden = pane.dataset.settingsPane !== name;
+    });
+  };
+  tabs.forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.settingsTab || 'general'));
+  });
+
+  const syncPerfControls = () => {
+    const splitEl = $('chat-split-bubbles');
+    if (splitEl) splitEl.checked = isChatBubbleSplitEnabled();
+    const perf = window.whaleLifeTerrarium?.getPerfSettings?.();
+    if (!perf) return;
+    const fpsEl = $('town-fps-mode');
+    const miniEl = $('mini-terrarium-hidden');
+    const hibEl = $('memory-hibernate-enabled');
+    if (fpsEl) fpsEl.value = String(perf.townFps === 60 ? 60 : 30);
+    if (miniEl) miniEl.checked = Boolean(perf.miniTerrariumHidden);
+    if (hibEl) hibEl.checked = perf.memoryHibernateEnabled !== false;
+  };
+  syncPerfControls();
+
+  $('chat-split-bubbles')?.addEventListener('change', (e) => {
+    const on = Boolean(e.target.checked);
+    try { localStorage.setItem('nooki_chat_split_bubbles', on ? '1' : '0'); } catch { /* ignore */ }
+    showToast(on ? '已开启日常闲聊自动分条发送' : '已切换为单气泡完整显示');
+  });
+  $('town-fps-mode')?.addEventListener('change', (e) => {
+    const fps = Number(e.target.value) === 60 ? 60 : 30;
+    window.whaleLifeTerrarium?.setTownFps?.(fps);
+    showToast(`小镇帧率已切换为 ${fps}fps`);
+  });
+  $('mini-terrarium-hidden')?.addEventListener('change', (e) => {
+    const hide = Boolean(e.target.checked);
+    window.whaleLifeTerrarium?.setMiniTerrariumHidden?.(hide);
+    showToast(hide ? '已收起纯聊天迷你小窗（极致省内存）' : '已恢复左下角迷你小镇小窗');
+  });
+  $('memory-hibernate-enabled')?.addEventListener('change', (e) => {
+    const on = Boolean(e.target.checked);
+    window.whaleLifeTerrarium?.setMemoryHibernate?.(on);
+    showToast(on ? '已开启闲置贴图与画布自动休眠' : '已关闭自动休眠');
+  });
+  $('memory-prune-now-btn')?.addEventListener('click', () => {
+    window.whaleLifeTerrarium?.pruneTownMemory?.();
+    const hint = $('memory-prune-hint');
+    if (hint) hint.textContent = '已释放非当前场景的高清贴图与离屏缓冲。';
+    showToast('已清理小镇闲置贴图缓存');
+  });
+}
+
 bindChatAvatarPicker();
 bindAppUpdater();
+bindSettingsTabsAndPerf();
 }

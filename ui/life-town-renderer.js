@@ -1097,31 +1097,31 @@
         {
           id: 'library:shelf_workshop',
           objectId: 'library:shelf_workshop',
-          actionId: 'open_workshop_shelf',
-          label: '书架 1 · 工坊档案架',
-          hint: '翻阅内置 Agent 工坊任务记录与已安装的小镇 Mod 清单',
+          actionId: 'open_memory_shelf',
+          label: '书架 1 · 记忆典藏架',
+          hint: '浑天仪档案柜 · 按类别翻阅长期记忆分卷与金色书签核心卷',
           tx: 1, ty: 1, w: 5, h: 5,
           standTile: [3, 6],
           facing: 'up',
-          panel: 'library_workshop',
+          panel: 'library_memory_shelf',
         },
         {
           id: 'library:shelf_memory',
           objectId: 'library:shelf_memory',
-          actionId: 'open_memory_shelf',
-          label: '书架 2 · 记忆典藏架',
-          hint: '翻阅鲸鱼娘的长期记忆日结、跨天小事与书房藏品典藏',
+          actionId: 'open_diary_shelf',
+          label: '书架 2 · 日记与心事架',
+          hint: '窗边蓝星光瓶 · 翻阅她眼中的你、按月装订的每日日记与漂流瓶',
           tx: 6, ty: 1, w: 4, h: 5,
           standTile: [8, 6],
           facing: 'up',
-          panel: 'library_memory',
+          panel: 'library_diary_shelf',
         },
         {
           id: 'library:shelf_chronicle',
           objectId: 'library:shelf_chronicle',
           actionId: 'open_chronicle_shelf',
-          label: '书架 3 · 栖隅编年史',
-          hint: '翻阅过往所有街角茶话会完整台词回放与小镇每日手账流水',
+          label: '书架 3 · 编年史与工坊架',
+          hint: '木梯与地球仪 · 翻阅栖隅编年史、茶话会剧集、置物图鉴与 Mod 卷宗',
           tx: 16, ty: 1, w: 5, h: 5,
           standTile: [15, 6],
           facing: 'up',
@@ -1132,7 +1132,7 @@
           objectId: 'library:reading_desk',
           actionId: 'library_study',
           label: '绿灯阅读长桌',
-          hint: '和 Claude 静默陪读、打开番茄专注花房，或聊一本好书',
+          hint: '续读上次翻开的书、全馆关键词检索，或和 Claude 开场书友漫谈',
           tx: 1, ty: 6, w: 7, h: 5,
           standTile: [8, 8],
           facing: 'left',
@@ -3194,14 +3194,43 @@
       }
     }
 
+    const pendingAssets = new Set();
+    let assetLoadedListener = null;
+
     function loadAsset(key, relPath) {
-      if (typeof Image === 'undefined') return;
+      if (typeof Image === 'undefined' || !key || !relPath) return;
+      if (assets[key] || pendingAssets.has(key)) return;
+      pendingAssets.add(key);
       const img = new Image();
       img.onload = () => {
+        pendingAssets.delete(key);
         assets[key] = img;
         assetsVersion += 1;
+        if (typeof assetLoadedListener === 'function') {
+          try { assetLoadedListener(key); } catch { /* ignore */ }
+        }
+      };
+      img.onerror = () => {
+        pendingAssets.delete(key);
       };
       img.src = relPath;
+    }
+
+    function onAssetLoaded(cb) {
+      assetLoadedListener = typeof cb === 'function' ? cb : null;
+    }
+
+    function evictAssetKey(key) {
+      pendingAssets.delete(key);
+      const img = assets[key];
+      if (img && typeof img === 'object') {
+        try {
+          img.onload = null;
+          img.onerror = null;
+          img.src = '';
+        } catch { /* ignore */ }
+      }
+      delete assets[key];
     }
 
     const base = 'assets/town/limezu/';
@@ -3219,82 +3248,157 @@
     loadAsset('propClaudeBook', `${base}prop_claude_book.png`);
     loadAsset('propQwenFan', `${base}prop_qwen_fan.png`);
     loadAsset('propGrokAxe', `${base}prop_grok_axe.png`);
-    const hdBase = 'assets/town/hd/';
-    loadAsset('hdHome', `${hdBase}home_hd.png`);
-    loadAsset('hdTown', `${hdBase}town_hd.png`);
-    loadAsset('hdSandbox', `${hdBase}sandbox_hd.png`);
-    loadAsset('hdWest', `${hdBase}west_hd.png`);
-    loadAsset('hdTeashop', `${hdBase}teashop_hd.png`);
-    loadAsset('hdLibrary', `${hdBase}library_hd.png`);
+
+    // Legacy whole-scene *_hd.png fallbacks are NO LONGER eagerly preloaded (saves ~45 MB RAM on startup!)
+    const LEGACY_HD_PATHS = {
+      home: ['hdHome', 'assets/town/hd/home_hd.png'],
+      town: ['hdTown', 'assets/town/hd/town_hd.png'],
+      sandbox: ['hdSandbox', 'assets/town/hd/sandbox_hd.png'],
+      west_peninsula: ['hdWest', 'assets/town/hd/west_hd.png'],
+      teashop: ['hdTeashop', 'assets/town/hd/teashop_hd.png'],
+      library: ['hdLibrary', 'assets/town/hd/library_hd.png'],
+    };
 
     function getHdSceneImage(sceneId) {
-      const map = {
-        home: assets.hdHome,
-        town: assets.hdTown,
-        sandbox: assets.hdSandbox,
-        west_peninsula: assets.hdWest,
-        teashop: assets.hdTeashop,
-        library: assets.hdLibrary,
-      };
-      const img = map[sceneId];
+      const entry = LEGACY_HD_PATHS[sceneId];
+      if (!entry) return null;
+      const [key, relPath] = entry;
+      if (!assets[key]) loadAsset(key, relPath);
+      const img = assets[key];
       return img && img.complete && img.naturalWidth > 0 ? img : null;
     }
 
-    // Preload layered scene grounds, weather window backdrops, Y-sort props & baked 3-tier snow overlays!
-    const loadedLayerPaths = new Set();
-    const loadedSnowKeys = new Set();
-    function preloadPropSnowOverlay(fileRel) {
+    const SANDBOX_TILE_ASSETS = [
+      ['sbTile:dirt', 'assets/town/hd/layers/sandbox/tiles/dirt.png'],
+      ['sbTile:cobble', 'assets/town/hd/layers/sandbox/tiles/cobble.png'],
+      ['sbTile:wood', 'assets/town/hd/layers/sandbox/tiles/wood.png'],
+      ['sbTile:wood_v', 'assets/town/hd/layers/sandbox/tiles/wood_v.png'],
+      ['sbTile:pond', 'assets/town/hd/layers/sandbox/tiles/pond.png'],
+      ['sbTile:flower', 'assets/town/hd/layers/props/wildflower_tuft.png'],
+      ['sbFence:wood', 'assets/town/hd/layers/props/low_fence.png'],
+      ['sbFence:hedge', 'assets/town/hd/layers/props/blossom_shrub.png'],
+    ];
+
+    function ensurePropSnowOverlay(fileRel) {
       if (!fileRel || snowStemSkipped(fileRel)) return;
       const key = snowOverlayKey(fileRel);
-      if (!key || loadedSnowKeys.has(key)) return;
-      loadedSnowKeys.add(key);
+      if (!key) return;
       loadAsset(`propSnowLight:${key}`, `assets/town/hd/layers/weather_snow/light/${key}`);
       loadAsset(`propSnowHeavy:${key}`, `assets/town/hd/layers/weather_snow/heavy/${key}`);
     }
-    for (const [layerSceneId, cfg] of Object.entries(SCENE_LAYER_CONFIGS)) {
-      if (cfg.ground && !loadedLayerPaths.has(cfg.ground)) {
-        loadedLayerPaths.add(cfg.ground);
-        loadAsset(`layerGround:${layerSceneId}`, cfg.ground);
-      }
-      if (OUTDOOR_WEATHER_SCENES.has(layerSceneId)) {
-        loadAsset(`layerSnowGround:${layerSceneId}`, `assets/town/hd/layers/${layerSceneId}/weather_snow_ground.png`);
-      }
-      if (cfg.windowBackdrop?.variants) {
-        for (const [vKey, vFile] of Object.entries(cfg.windowBackdrop.variants)) {
-          if (vFile && !loadedLayerPaths.has(vFile)) {
-            loadedLayerPaths.add(vFile);
-            loadAsset(`layerWin:${layerSceneId}:${vKey}`, vFile);
+
+    // On-demand per-scene loader: only decodes textures for the active scene(s) & active weather!
+    function ensureSceneAssets(sceneId, opts = {}) {
+      const cfg = SCENE_LAYER_CONFIGS[sceneId];
+      const snowActive = Boolean(opts.snowActive);
+      const activeWinVar = String(opts.windowVariant || 'day_clear');
+      if (cfg) {
+        if (cfg.ground) loadAsset(`layerGround:${sceneId}`, cfg.ground);
+        if (snowActive && OUTDOOR_WEATHER_SCENES.has(sceneId)) {
+          loadAsset(`layerSnowGround:${sceneId}`, `assets/town/hd/layers/${sceneId}/weather_snow_ground.png`);
+        }
+        if (cfg.windowBackdrop?.variants) {
+          const variants = cfg.windowBackdrop.variants;
+          if (variants.day_clear) loadAsset(`layerWin:${sceneId}:day_clear`, variants.day_clear);
+          if (activeWinVar && variants[activeWinVar]) {
+            loadAsset(`layerWin:${sceneId}:${activeWinVar}`, variants[activeWinVar]);
+          }
+        }
+        for (const prop of cfg.props || []) {
+          if (prop.file) {
+            loadAsset(`layerProp:${prop.file}`, prop.file);
+            if (snowActive && OUTDOOR_WEATHER_SCENES.has(sceneId)) {
+              ensurePropSnowOverlay(prop.file);
+            }
           }
         }
       }
-      for (const prop of cfg.props || []) {
-        if (prop.file && !loadedLayerPaths.has(prop.file)) {
-          loadedLayerPaths.add(prop.file);
-          loadAsset(`layerProp:${prop.file}`, prop.file);
-        }
-        if (OUTDOOR_WEATHER_SCENES.has(layerSceneId) && prop.file) {
-          preloadPropSnowOverlay(prop.file);
+      if (sceneId === 'sandbox') {
+        for (const [k, p] of SANDBOX_TILE_ASSETS) loadAsset(k, p);
+        for (const [bpKey, bpCfg] of Object.entries(SANDBOX_BLUEPRINTS)) {
+          if (bpCfg.file) {
+            loadAsset(`sbBp:${bpKey}`, bpCfg.file);
+            if (snowActive) ensurePropSnowOverlay(bpCfg.file);
+          }
+          if (bpCfg.sideFile) {
+            loadAsset(`sbBpSide:${bpKey}`, bpCfg.sideFile);
+            if (snowActive) ensurePropSnowOverlay(bpCfg.sideFile);
+          }
+          if (bpCfg.backFile) {
+            loadAsset(`sbBpBack:${bpKey}`, bpCfg.backFile);
+            if (snowActive) ensurePropSnowOverlay(bpCfg.backFile);
+          }
         }
       }
     }
-    // Preload HD Sandbox Buildable Blueprints (4-way S/E/N/W) & seamless 4x4 HD auto-tile / fence textures!
-    for (const [bpKey, bpCfg] of Object.entries(SANDBOX_BLUEPRINTS)) {
-      if (bpCfg.file) {
-        loadAsset(`sbBp:${bpKey}`, bpCfg.file);
-        preloadPropSnowOverlay(bpCfg.file);
+
+    // Release textures & offscreen caches for scenes no longer displayed (cuts ~80-120 MB RAM!)
+    function releaseUnusedAssets(keepSceneIds = [], opts = {}) {
+      const keepScenes = new Set(Array.isArray(keepSceneIds) ? keepSceneIds.filter(Boolean) : []);
+      const keepSnow = Boolean(opts.keepSnow);
+      const keepPropFiles = new Set();
+      const keepSnowKeys = new Set();
+
+      for (const sid of keepScenes) {
+        const cfg = SCENE_LAYER_CONFIGS[sid];
+        if (!cfg) continue;
+        for (const prop of cfg.props || []) {
+          if (!prop.file) continue;
+          keepPropFiles.add(prop.file);
+          if (keepSnow && OUTDOOR_WEATHER_SCENES.has(sid) && !snowStemSkipped(prop.file)) {
+            keepSnowKeys.add(snowOverlayKey(prop.file));
+          }
+        }
+        if (sid === 'sandbox' && keepSnow) {
+          for (const bpCfg of Object.values(SANDBOX_BLUEPRINTS)) {
+            for (const f of [bpCfg.file, bpCfg.sideFile, bpCfg.backFile]) {
+              if (f && !snowStemSkipped(f)) keepSnowKeys.add(snowOverlayKey(f));
+            }
+          }
+        }
       }
-      if (bpCfg.sideFile) {
-        loadAsset(`sbBpSide:${bpKey}`, bpCfg.sideFile);
-        preloadPropSnowOverlay(bpCfg.sideFile);
+
+      for (const key of Object.keys(assets)) {
+        if (key.startsWith('layerGround:')) {
+          const sid = key.slice('layerGround:'.length);
+          if (!keepScenes.has(sid)) evictAssetKey(key);
+        } else if (key.startsWith('layerSnowGround:')) {
+          const sid = key.slice('layerSnowGround:'.length);
+          if (!keepSnow || !keepScenes.has(sid)) evictAssetKey(key);
+        } else if (key.startsWith('layerWin:')) {
+          const sid = key.split(':')[1] || '';
+          if (!keepScenes.has(sid)) evictAssetKey(key);
+        } else if (key.startsWith('layerProp:')) {
+          const fileRel = key.slice('layerProp:'.length);
+          if (!keepPropFiles.has(fileRel)) evictAssetKey(key);
+        } else if (key.startsWith('propSnowLight:') || key.startsWith('propSnowHeavy:')) {
+          const skey = key.slice(key.indexOf(':') + 1);
+          if (!keepSnow || !keepSnowKeys.has(skey)) evictAssetKey(key);
+        } else if (key.startsWith('sbBp') || key.startsWith('sbTile:') || key.startsWith('sbFence:')) {
+          if (!keepScenes.has('sandbox')) evictAssetKey(key);
+        } else if (key.startsWith('hd') && key.length > 2) {
+          evictAssetKey(key);
+        }
       }
-      if (bpCfg.backFile) {
-        loadAsset(`sbBpBack:${bpKey}`, bpCfg.backFile);
-        preloadPropSnowOverlay(bpCfg.backFile);
+
+      for (const sid of Object.keys(bgCache)) {
+        if (!keepScenes.has(sid) && bgCache[sid]?.canvas) {
+          bgCache[sid].canvas.width = 1;
+          bgCache[sid].canvas.height = 1;
+          bgCache[sid].canvas = null;
+          bgCache[sid].key = '';
+        }
+      }
+      if (!keepScenes.has('town') && waterfallStripCache.canvas) {
+        waterfallStripCache.canvas.width = 1;
+        waterfallStripCache.canvas.height = 1;
+        waterfallStripCache = { src: null, canvas: null };
       }
     }
 
     function drawSnowOverlayOnSprite(targetCtx, fileRel, dx, dy, dw, dh, snowIntensity) {
       if (!snowIntensity || !fileRel || snowStemSkipped(fileRel)) return;
+      ensurePropSnowOverlay(fileRel);
       const key = snowOverlayKey(fileRel);
       const lightImg = assets[`propSnowLight:${key}`];
       const heavyImg = assets[`propSnowHeavy:${key}`];
@@ -3326,18 +3430,11 @@
       }
       targetCtx.restore();
     }
-    loadAsset('sbTile:dirt', 'assets/town/hd/layers/sandbox/tiles/dirt.png');
-    loadAsset('sbTile:cobble', 'assets/town/hd/layers/sandbox/tiles/cobble.png');
-    loadAsset('sbTile:wood', 'assets/town/hd/layers/sandbox/tiles/wood.png');
-    loadAsset('sbTile:wood_v', 'assets/town/hd/layers/sandbox/tiles/wood_v.png');
-    loadAsset('sbTile:pond', 'assets/town/hd/layers/sandbox/tiles/pond.png');
-    loadAsset('sbTile:flower', 'assets/town/hd/layers/props/wildflower_tuft.png');
-    loadAsset('sbFence:wood', 'assets/town/hd/layers/props/low_fence.png');
-    loadAsset('sbFence:hedge', 'assets/town/hd/layers/props/blossom_shrub.png');
 
-    function getLayeredSceneData(sceneId) {
+    function getLayeredSceneData(sceneId, opts = {}) {
       const cfg = SCENE_LAYER_CONFIGS[sceneId];
       if (!cfg) return null;
+      ensureSceneAssets(sceneId, opts);
       const groundImg = assets[`layerGround:${sceneId}`];
       if (!groundImg || !groundImg.complete || groundImg.naturalWidth <= 0) return null;
       let windowBackdrop = null;
@@ -3349,7 +3446,7 @@
             resolvedVariants[vKey] = wImg;
           }
         }
-        if (resolvedVariants.day_clear) {
+        if (resolvedVariants.day_clear || Object.keys(resolvedVariants).length > 0) {
           windowBackdrop = {
             x: cfg.windowBackdrop.x,
             y: cfg.windowBackdrop.y,
@@ -3377,7 +3474,10 @@
       if (wb) {
         const weather = st?.weather || {};
         const variant = resolveWindowBackdropVariant(weather, sky);
-        const winImg = wb.variants[variant] || wb.variants.day_clear;
+        if (sceneId && SCENE_LAYER_CONFIGS[sceneId]?.windowBackdrop?.variants?.[variant]) {
+          loadAsset(`layerWin:${sceneId}:${variant}`, SCENE_LAYER_CONFIGS[sceneId].windowBackdrop.variants[variant]);
+        }
+        const winImg = wb.variants[variant] || wb.variants.day_clear || Object.values(wb.variants)[0];
         const isRain = Boolean(weather.is_rain || weather.condition === 'rain' || weather.condition === 'storm');
         const isSnow = Boolean(weather.is_snow || weather.condition === 'snow');
         targetCtx.save();
@@ -3444,11 +3544,14 @@
         const isRain = Boolean(w.is_rain || cond === 'rain' || cond === 'storm');
         const intensity = resolveWeatherIntensity(w);
         if (isSnow && intensity) {
+          loadAsset(`layerSnowGround:${sceneId}`, `assets/town/hd/layers/${sceneId}/weather_snow_ground.png`);
           const snowGround = assets[`layerSnowGround:${sceneId}`];
           if (snowGround && snowGround.complete && snowGround.naturalWidth > 0) {
+            targetCtx.imageSmoothingEnabled = true;
             targetCtx.globalAlpha = intensity === 'heavy' ? 1.0 : (intensity === 'moderate' ? 0.68 : 0.30);
             targetCtx.drawImage(snowGround, 0, 0, worldW, worldH);
             targetCtx.globalAlpha = 1.0;
+            targetCtx.imageSmoothingEnabled = false;
           }
         } else if (isRain && intensity) {
           const dampAlpha = intensity === 'heavy' ? 0.16 : (intensity === 'moderate' ? 0.10 : 0.04);
@@ -4671,7 +4774,7 @@
       // Subtle architectural drop shadow around outer silhouette
       for (let ty = 0; ty < def.rows; ty += 1) {
         for (let tx = 0; tx < def.cols; tx += 1) {
-          if (HOME_FLOOR_MASK[ty][tx] > 0) {
+          if ((HOME_FLOOR_MASK[ty]?.[tx] || 0) > 0) {
             px(ctx, tx * TILE - 3, ty * TILE - 3, TILE + 6, TILE + 6, '#2b2d3b');
           }
         }
@@ -4680,7 +4783,7 @@
       // Draw each wing's distinct flooring
       for (let ty = 0; ty < def.rows; ty += 1) {
         for (let tx = 0; tx < def.cols; tx += 1) {
-          const z = HOME_FLOOR_MASK[ty][tx];
+          const z = HOME_FLOOR_MASK[ty]?.[tx] || 0;
           if (!z) continue;
           if (rb?.complete) {
             if (z === 1) blit(ctx, rb, 14 + (tx % 2), 11 + (ty % 2), tx, ty);       // Bedroom warm carpet
@@ -7425,6 +7528,7 @@
 
       const ctx = canvas.getContext('2d');
       if (!ctx) return cam;
+      if (typeof ctx.setTransform === 'function') ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = false;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
@@ -7434,11 +7538,14 @@
       ctx.scale(HD_SCALE, HD_SCALE);
       ctx.translate(-cam.camX, -cam.camY);
 
-      const layeredScene = customImages.themeId === 'limezu_cozy' ? getLayeredSceneData(sceneId) : null;
-      const hdImg = customImages.themeId === 'limezu_cozy' && !layeredScene ? getHdSceneImage(sceneId) : null;
-      const hasHdBackdrop = Boolean(layeredScene || hdImg);
+      const useLayeredCozy = customImages.themeId === 'limezu_cozy' && Boolean(SCENE_LAYER_CONFIGS[sceneId]);
+      const layeredScene = useLayeredCozy ? getLayeredSceneData(sceneId) : null;
+      const hdImg = customImages.themeId === 'limezu_cozy' && !useLayeredCozy ? getHdSceneImage(sceneId) : null;
+      const hasHdBackdrop = Boolean(layeredScene || hdImg || useLayeredCozy);
       if (layeredScene) {
         drawLayeredGround(ctx, layeredScene, worldW, worldH, sky, st, animTick, sceneId);
+      } else if (useLayeredCozy) {
+        px(ctx, 0, 0, worldW, worldH, '#231913');
       } else if (hdImg) {
         ctx.save();
         ctx.imageSmoothingEnabled = true;
@@ -7898,6 +8005,7 @@
         miniCanvas.width = MINI_W * MINI_HD;
         miniCanvas.height = MINI_H * MINI_HD;
       }
+      if (typeof mctx.setTransform === 'function') mctx.setTransform(1, 0, 0, 1, 0, 0);
       mctx.imageSmoothingEnabled = false;
       mctx.clearRect(0, 0, MINI_W * MINI_HD, MINI_H * MINI_HD);
 
@@ -7910,11 +8018,14 @@
       mctx.scale(MINI_HD, MINI_HD);
       mctx.save();
       mctx.translate(-camX, -camY);
-      const miniLayered = customImages.themeId === 'limezu_cozy' ? getLayeredSceneData(sceneId) : null;
-      const miniHdImg = customImages.themeId === 'limezu_cozy' && !miniLayered ? getHdSceneImage(sceneId) : null;
-      const miniHasHd = Boolean(miniLayered || miniHdImg);
+      const useMiniLayered = customImages.themeId === 'limezu_cozy' && Boolean(SCENE_LAYER_CONFIGS[sceneId]);
+      const miniLayered = useMiniLayered ? getLayeredSceneData(sceneId) : null;
+      const miniHdImg = customImages.themeId === 'limezu_cozy' && !useMiniLayered ? getHdSceneImage(sceneId) : null;
+      const miniHasHd = Boolean(miniLayered || miniHdImg || useMiniLayered);
       if (miniLayered) {
         drawLayeredGround(mctx, miniLayered, worldW, worldH, sky, st, animTick, sceneId);
+      } else if (useMiniLayered) {
+        px(mctx, camX, camY, MINI_W, MINI_H, '#241a13');
       } else if (miniHdImg) {
         mctx.save();
         mctx.imageSmoothingEnabled = true;
@@ -8075,6 +8186,9 @@
       renderWorld,
       renderMinimap,
       renderMiniTerrarium,
+      ensureSceneAssets,
+      releaseUnusedAssets,
+      onAssetLoaded,
     };
   }
 

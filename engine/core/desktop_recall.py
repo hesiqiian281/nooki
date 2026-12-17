@@ -22,7 +22,13 @@ MIN_OVERLAP = 0.25
 # Deliberately small, auditable equivalences, not general semantic retrieval.
 ALIASES = (("coffee", "咖啡"), ("coding", "编程"), ("写代码", "编程"),
            ("看电影", "电影"), ("movie", "电影"), ("movies", "电影"),
-           ("自行车", "单车"), ("bike", "单车"), ("bicycle", "单车"))
+           ("自行车", "单车"), ("bike", "单车"), ("bicycle", "单车"),
+           ("frontend", "前端"), ("界面", "前端"), ("网页", "前端"), ("ui", "前端"),
+           ("backend", "后端"), ("接口", "后端"), ("api", "后端"),
+           ("bug", "报错"), ("异常", "报错"), ("崩了", "报错"),
+           ("项目", "开发"), ("工程", "开发"), ("毕设", "毕业设计"),
+           ("熬夜", "睡觉"), ("作息", "睡觉"), ("失眠", "睡觉"),
+           ("早饭", "吃饭"), ("午饭", "吃饭"), ("晚饭", "吃饭"), ("宵夜", "吃饭"))
 ALIAS_RULES = tuple((old, new, re.compile(r"\b" + re.escape(old) + r"\b") if old.isascii() else None)
     for old, new in sorted(ALIASES, key=lambda pair: -len(pair[0])))
 STOP = re.compile("|".join(sorted("我|你|他|她|我们|自己|喜欢|不喜欢|讨厌|想要|不要|怎么|什么|请问|可以|一个|这个|那个|一下|现在|推荐|关于|有关|记得|记忆|事情|问题|帮我|觉得|是不是|是否|能不能|有没有".split("|"), key=lambda word: -len(word))))
@@ -135,17 +141,21 @@ def select(identity, text, recent=(), *, allow_recent=True, now=None, budgets=No
         if pinned(row):
             pins.append(row)
             continue
-        matched = query & tokens(row["text"] + " " + " ".join(str(tag) for tag in (row.get("tags") or [])))
+        fact_tokens = tokens(row["text"] + " " + " ".join(str(tag) for tag in (row.get("tags") or [])))
+        matched = query & fact_tokens
         overlap = len(matched) / max(1, len(query))
-        if not matched or overlap < MIN_OVERLAP:
+        fact_coverage = len(matched) / max(1, len(fact_tokens))
+        long_query_hit = len(query) > 8 and len(matched) >= 2 and fact_coverage >= 0.18
+        if not matched or (overlap < MIN_OVERLAP and not long_query_hit):
             report["counts"]["irrelevant"] += 1
             continue
+        effective_overlap = max(overlap, fact_coverage * 0.85) if long_query_hit else overlap
         age = max(0, (now - _number(row.get("updated") or row.get("created"), now)) / 86400)
         # These small tie-breakers NEVER grant eligibility.
-        score = overlap + 0.03 / (1 + age / 30) + 0.02 * max(0, min(1, _number(row.get("confidence"), .72)))
+        score = effective_overlap + 0.03 / (1 + age / 30) + 0.02 * max(0, min(1, _number(row.get("confidence"), .72)))
         score += .01 * max(0, min(1, _number(row.get("strength"), .65)))
         layer = memory.layer_rank(row, memory._scope_set(identity.scope), identity.memory_keys)
-        scored.append((score, layer, row, len(matched), overlap))
+        scored.append((score, layer, row, len(matched), effective_overlap))
     scored.sort(key=lambda part: (-part[0], part[1], str(part[2]["id"])))
     pins.sort(key=lambda row: (-_number(row.get("updated") or row.get("created")), str(row["id"])))
     report["counts"]["rank_limit"] = max(0, len(scored) - CANDIDATE_MAX) + max(0, len(pins) - CANDIDATE_MAX)

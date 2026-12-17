@@ -76,3 +76,22 @@ test('blank-completion failure is a host status with literal content, never a sa
   assert.equal(row.children[0].children.length, 0);
 });
 
+test('richMarkdown renders bold, quotes, lists and hr via safe text-only DOM nodes without innerHTML', () => {
+  const document = { createElement(tag) { return { tag, children: [], append(...nodes) { this.children.push(...nodes); }, addEventListener() {} }; } };
+  const walk = node => [node, ...(node.children || []).flatMap(walk)];
+  const first = document.createElement('div');
+  const md = '**8.1 独立思考**\n\n> 第一段内容\n\n---\n\n- **要点**：<script>no</script> `ok`';
+  const bubbles = renderText(document, first, md, null, false, undefined, [], { richMarkdown: true });
+  assert.equal(bubbles.length, 1);
+  assert.equal(first.chatText, md);
+  const all = walk(first);
+  assert.ok(all.some(n => n.tag === 'strong' && n.textContent === '8.1 独立思考'));
+  assert.ok(all.some(n => n.tag === 'blockquote'));
+  assert.ok(all.some(n => n.tag === 'hr'));
+  assert.ok(all.some(n => n.tag === 'ul'));
+  assert.ok(all.some(n => n.tag === 'code' && n.textContent === 'ok'));
+  assert.ok(all.some(n => typeof n.textContent === 'string' && n.textContent.includes('<script>no</script>')));
+  assert.ok(all.every(n => n.innerHTML === undefined));
+});
+
+

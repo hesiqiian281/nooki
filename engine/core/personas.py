@@ -505,10 +505,90 @@ def error_line(scope: str, kind: str, text: str = "") -> str:
     return re.sub(r"\s+", " ", line).strip()[:160]
 
 
+def _extract_free_text_voice_anchor(item: dict | None, text: str = "", limit: int = 340) -> str:
+    """为纯自由文本人设（未填结构化卡）自动提取精炼的「末尾角色声线与说话样例锚点」。"""
+    if not item:
+        return ""
+    raw = str(item.get("prompt_text") if item.get("prompt_text") is not None else (item.get("text") or "")).strip()
+    if not raw:
+        return ""
+    name = str(item.get("name") or "").strip()
+
+    # 1. 提取身份/称呼/声线关键句（跳过规则禁令行与 Markdown 标题）
+    voice_bits: list[str] = []
+    in_examples = False
+    example_lines: list[str] = []
+    for raw_line in raw.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r"^#{1,4}\s*.*(?:示例|样例|对话)", line):
+            in_examples = True
+            continue
+        if re.match(r"^#{1,4}\s+", line):
+            in_examples = False
+            continue
+        if in_examples:
+            example_lines.append(line)
+            continue
+        if line.startswith(("-", "*", "•", "·")):
+            continue
+        if len(voice_bits) < 2 and len(line) >= 8:
+            if any(k in line for k in ("自称", "叫对方", "嘴硬", "性格", "声线", "清醒", "口吻")) or not voice_bits:
+                voice_bits.append(re.sub(r"\*\*", "", line)[:90])
+
+    # 2. 解析纯文本中的「对方/主人：... / 角色：...」示例对
+    pairs: list[tuple[str, str]] = []
+    pending_u = ""
+    for line in example_lines:
+        m_u = re.match(r"^(?:主人|对方|用户)\s*[:：]\s*(.+)$", line)
+        if m_u:
+            pending_u = m_u.group(1).strip()
+            continue
+        m_h = re.match(r"^(?:你|她|" + (re.escape(name) if name else r"[\u4e00-\u9fffA-Za-z0-9_]{1,12}") + r")\s*[:：]\s*(.+)$", line)
+        if m_h and pending_u:
+            pairs.append((pending_u[:60], m_h.group(1).strip()[:100]))
+            pending_u = ""
+            continue
+        if "=>" in line:
+            left, right = line.split("=>", 1)
+            u = re.sub(r"^(?:主人|对方|用户)\s*[:：]\s*", "", left.strip())
+            h = re.sub(r"^(?:你|她|" + (re.escape(name) if name else r"[\u4e00-\u9fffA-Za-z0-9_]{1,12}") + r")\s*[:：]\s*", "", right.strip())
+            if u and h:
+                pairs.append((u[:60], h[:100]))
+
+    def _terms(value: str) -> set[str]:
+        v = re.sub(r"你|我|本鲸|主人|怎么|什么|这个|那个|是不是|有没有|能不能|可以|一下", "", value.lower())
+        ws = set(re.findall(r"[a-z0-9_]{2,}", v))
+        for run in re.findall(r"[\u3400-\u9fff]+", v):
+            ws.update(run[i:i + 2] for i in range(len(run) - 1))
+        return ws
+
+    chosen_pairs: list[tuple[str, str]] = []
+    if pairs:
+        q = _terms(str(text or ""))
+        ranked = sorted(
+            enumerate(pairs),
+            key=lambda it: (-(len(q & _terms(it[1][0]))), -(1 if len(str(text or "")) >= 22 and len(it[1][1]) >= 28 else 0), it[0]),
+        )
+        chosen_pairs = [p for _, p in ranked[:2]]
+
+    header = f"【末尾声线锚点：记住你是「{name}」，就算解答正经问题也保持此熟人聊天口吻，别切回分点加粗 AI 百科体】" if name else "【末尾声线锚点：保持当前角色口吻，别切回分点加粗 AI 百科体】"
+    out = [header]
+    if voice_bits:
+        out.append("声线基准：" + " ".join(voice_bits))
+    for u, h in chosen_pairs:
+        candidate = f"样例（只学语气）：对方：{u} → 你：{h}"
+        if len("\n".join([*out, candidate])) <= max(120, min(460, int(limit))):
+            out.append(candidate)
+    return "\n".join(out) if len(out) > 1 else ""
+
+
 def example_reminder(scope: str = "", text: str = "", limit: int = 260,
                      *, persona_snapshot: dict | None = None) -> str:
     """Reinforce relevant card examples, not the same first two every turn."""
-    card = card_of(persona_snapshot if persona_snapshot is not None else for_scope(scope, text))
+    item = persona_snapshot if persona_snapshot is not None else for_scope(scope, text)
+    card = card_of(item)
     samples = card.get("examples") or []
     if not samples:
         return ""
@@ -534,6 +614,30 @@ def example_reminder(scope: str = "", text: str = "", limit: int = 260,
             if len('\n'.join([*lines, line])) <= max(0, min(400, int(limit))):
                 lines.append(line)
     return "\n".join(lines) if len(lines) > 1 else ""
+
+
+def desktop_voice_anchor(scope: str = "", text: str = "", limit: int = 340,
+                         *, persona_snapshot: dict | None = None) -> str:
+    """桌面端贴近末尾的角色声线锚：优先用结构化卡样例，纯文本人设自动提取声线与样例。"""
+    item = persona_snapshot if persona_snapshot is not None else for_scope(scope, text)
+    if not item:
+        return ""
+    card_ex = example_reminder(scope, text, limit=limit, persona_snapshot=item)
+    card = card_of(item)
+    if card:
+        name = str(item.get("name") or "").strip()
+        voice = str(card.get("voice") or "").strip()[:120]
+        parts = []
+        if name or voice:
+            parts.append(
+                f"【末尾声线锚点：记住你是「{name or '当前角色'}」"
+                + (f"（{voice}）" if voice else "")
+                + "，就算解答正经问题也用熟人聊天口吻说清楚，别切回分点加粗 AI 百科体】"
+            )
+        if card_ex:
+            parts.append(card_ex)
+        return "\n".join(parts)[:max(120, min(460, int(limit)))]
+    return _extract_free_text_voice_anchor(item, text=text, limit=limit)
 
 
 def reply_length_limit(scope: str = "", text: str = "") -> int:

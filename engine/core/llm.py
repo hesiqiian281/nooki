@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import ipaddress
 import json
+import time
 import urllib.parse
 import urllib.request
 
@@ -742,3 +743,93 @@ async def list_models(base_url: str = "", api_key: str = "") -> list:
                 if isinstance(m, dict) and (m.get("name") or m.get("id"))
             ]
         return []
+
+
+async def test_connection(base_url: str = "", api_key: str = "", model: str = "") -> dict:
+    """一键检测当前填写的模型地址、Key 与模型名是否真正连通，并返回中文诊断结论。"""
+    eff_url = str(base_url or config.BASE_URL or "").strip().rstrip("/")
+    if eff_url.endswith("/chat/completions"):
+        eff_url = eff_url[:-len("/chat/completions")].rstrip("/")
+    eff_key = str(api_key or "").strip()
+    eff_model = str(model or "").strip()
+    is_local = _is_loopback_url(eff_url)
+    if not eff_url:
+        return {"ok": False, "code": "missing_url", "message": "还没填 API 地址（LLM_BASE_URL），请先选一个预设或填写接口地址。"}
+    if not eff_key and not is_local:
+        return {"ok": False, "code": "missing_key", "message": "当前厂商还没填 API Key；如使用本地 Ollama，请填写 http://127.0.0.1:11434/v1。"}
+
+    headers = {"Content-Type": "application/json"}
+    if eff_key:
+        headers["Authorization"] = f"Bearer {eff_key}"
+
+    t0 = time.perf_counter()
+    async with _acquire_client(15, url=eff_url) as client:
+        req_kw = {"timeout": 15} if httpx.AsyncClient is _ORIG_ASYNC_CLIENT else {}
+        try:
+            if eff_model:
+                resp = await client.post(
+                    eff_url + "/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": eff_model,
+                        "messages": [{"role": "user", "content": "hi"}],
+                        "max_tokens": 1,
+                        "temperature": 0,
+                    },
+                    **req_kw,
+                )
+            else:
+                resp = await client.get(eff_url + "/models", headers=headers, **req_kw)
+        except httpx.TimeoutException:
+            return {
+                "ok": False,
+                "code": "timeout",
+                "message": "连接超时（15 秒无响应）；请检查网络连接、代理设置或服务商是否拥堵。",
+            }
+        except httpx.ConnectError:
+            hint = (
+                "无法连接本地模型服务；请确认 Ollama / 本地网关已启动且端口正确（Ollama 默认 11434）。"
+                if is_local
+                else "无法连接到接口地址；请检查网址拼写、DNS 或系统代理设置。"
+            )
+            return {"ok": False, "code": "connect_error", "message": hint}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "code": "network_error", "message": f"请求异常：{str(e)[:160]}"}
+
+    latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+    status = int(resp.status_code)
+    if 200 <= status < 300:
+        return {
+            "ok": True,
+            "code": "ok",
+            "latency_ms": latency_ms,
+            "model": eff_model,
+            "message": f"连通成功（延迟 {latency_ms} ms）" + (f" · 模型 {eff_model} 可正常回复" if eff_model else " · 接口与 Key 验证通过"),
+        }
+
+    detail = ""
+    try:
+        err_json = resp.json()
+        if isinstance(err_json, dict):
+            err_obj = err_json.get("error")
+            if isinstance(err_obj, dict) and err_obj.get("message"):
+                detail = str(err_obj["message"])[:120]
+            elif isinstance(err_obj, str):
+                detail = err_obj[:120]
+            elif err_json.get("message"):
+                detail = str(err_json["message"])[:120]
+    except Exception:  # noqa: BLE001
+        detail = ""
+
+    suffix = f"（{detail}）" if detail else ""
+    if status in (401, 403):
+        return {"ok": False, "code": "auth", "status": status, "message": f"API Key 无效、过期或无权访问该模型（HTTP {status}）{suffix}"}
+    if status == 402:
+        return {"ok": False, "code": "quota", "status": status, "message": f"账户余额不足，请先前往服务商后台充值（HTTP 402）{suffix}"}
+    if status == 404:
+        return {"ok": False, "code": "not_found", "status": status, "message": f"接口地址或模型名不存在（HTTP 404）；请确认地址含 /v1 且模型名无误{suffix}"}
+    if status == 429:
+        return {"ok": False, "code": "rate_limit", "status": status, "message": f"触发限流或免费额度已用完（HTTP 429）{suffix}"}
+    if status >= 500:
+        return {"ok": False, "code": "server_error", "status": status, "message": f"模型服务商暂时繁忙或出错（HTTP {status}），请稍后再试{suffix}"}
+    return {"ok": False, "code": "http_error", "status": status, "message": f"接口返回异常状态（HTTP {status}）{suffix}"}

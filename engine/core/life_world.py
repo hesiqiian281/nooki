@@ -8,7 +8,9 @@ from __future__ import annotations
 import asyncio
 import copy
 from datetime import datetime
+import json
 import math
+from pathlib import Path
 import threading
 import time
 from typing import Any
@@ -1443,6 +1445,77 @@ def append_event(
 
 def get_state(actor_id: str = "", *, now_ts: float | None = None) -> dict[str, Any]:
     return service.get_state(actor_id, now_ts=now_ts)
+
+
+def _world_brain_prefs_path() -> Path:
+    return DB_PATH.parent / "life_world_brain_prefs.json"
+
+
+def is_world_brain_enabled() -> bool:
+    """读取用户是否允许将小镇实时天气、时段、场景与自建近况静默注入聊天上下文（默认开启，零额外 API 费用）。"""
+    path = _world_brain_prefs_path()
+    if not path.exists():
+        return True
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and "enabled" in data:
+            return bool(data["enabled"])
+    except Exception:
+        pass
+    return True
+
+
+def set_world_brain_enabled(enabled: bool) -> dict[str, Any]:
+    path = _world_brain_prefs_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    val = bool(enabled)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"enabled": val, "updated_ts": time.time()}, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    return {"enabled": val}
+
+
+def get_world_brain_status(
+    actor_id: str = "",
+    *,
+    now_ts: float | None = None,
+    state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """生成给「长期记忆」页展示的一行轻量小镇实况切片与开关状态。"""
+    enabled = is_world_brain_enabled()
+    now = time.time() if now_ts is None else float(now_ts)
+    st = state if isinstance(state, dict) else get_state(actor_id, now_ts=now)
+    ts = st.get("town_status") if isinstance(st.get("town_status"), dict) else compute_town_status(st, now)
+    weather = st.get("weather") if isinstance(st.get("weather"), dict) else {}
+    city = str(ts.get("city") or weather.get("city") or "溪畔慢街")
+    w_label = str(ts.get("weather_label") or weather.get("label") or "晴朗")
+    temp = ts.get("temp_c")
+    temp_part = f" {temp}℃" if temp is not None else ""
+    phase = str(ts.get("day_phase") or "白昼")
+    from .life_world_store import LOC_DISPLAY_NAMES
+
+    loc_key = str(st.get("location") or "home:sofa")
+    loc_desc = LOC_DISPLAY_NAMES.get(loc_key, loc_key)
+    custom_cnt = int(ts.get("custom_structure_count") or 0)
+    parts = [f"{city} {w_label}{temp_part}（{phase}）", f"当前在{loc_desc}"]
+    if custom_cnt > 0:
+        parts.append(f"山谷领地已建 {custom_cnt} 座建筑")
+    logs = st.get("activity_log") if isinstance(st.get("activity_log"), list) else []
+    recent_note = ""
+    if logs:
+        last_item = logs[-1]
+        if isinstance(last_item, dict) and last_item.get("summary"):
+            recent_note = str(last_item["summary"]).strip()[:36]
+            parts.append(recent_note)
+    summary_line = " · ".join(parts) if enabled else "已暂停自动同步小镇实况（聊天仅使用常规历史与长期记忆）"
+    return {
+        "enabled": enabled,
+        "summary_line": summary_line,
+        "weather_desc": f"{city} {w_label}{temp_part}（{phase}）",
+        "location_desc": loc_desc,
+        "sandbox_count": custom_cnt,
+        "recent_note": recent_note,
+    }
 
 
 def build_brain_l1_context(persona_id: str = "", *, now_ts: float | None = None) -> str:

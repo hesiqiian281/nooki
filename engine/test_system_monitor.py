@@ -106,6 +106,87 @@ class SystemMonitorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["category"], "health_check")
         self.assertIn("内存 40%", res["text"])
 
+    def test_browser_activity_distinguishes_dev_work_study_privacy_and_nooki(self) -> None:
+        # Local dev / project preview in browser should be classified as dev with clean title
+        dev_info = self.sm.classify_foreground_activity(
+            "msedge.exe",
+            "栖隅本地预览 localhost:5173 和另外 3 个页面 - 个人 - Microsoft Edge",
+        )
+        self.assertEqual(dev_info["category"], "dev")
+        self.assertIn("调试项目", dev_info["label"])
+        self.assertIn("栖隅本地预览", dev_info["label"])
+        self.assertNotIn("Microsoft Edge", dev_info["label"])
+        self.assertNotIn("个人", dev_info["label"])
+
+        # AI workbench & study docs
+        ai_info = self.sm.classify_foreground_activity("chrome.exe", "Gemini - Google Chrome")
+        self.assertEqual(ai_info["category"], "work")
+        self.assertIn("AI 工具", ai_info["label"])
+
+        doc_info = self.sm.classify_foreground_activity("chrome.exe", "Fetch API - MDN Web Docs - Google Chrome")
+        self.assertEqual(doc_info["category"], "study")
+        self.assertIn("查资料或写文档", doc_info["label"])
+
+        # Custom project page with clean title instead of generic "浏览网页"
+        proj_info = self.sm.classify_foreground_activity("chrome.exe", "(2) 毕业设计管理系统 - Google Chrome")
+        self.assertEqual(proj_info["category"], "browser")
+        self.assertIn("毕业设计管理系统", proj_info["label"])
+        self.assertNotIn("(2)", proj_info["label"])
+
+        # Privacy redaction stays strict
+        for secret_title in (
+            "支付宝收银台 - Google Chrome",
+            "无痕模式 - Google Chrome",
+            "收件箱 - QQ邮箱 - Microsoft Edge",
+            "账户登录验证 - Chrome",
+        ):
+            priv = self.sm.classify_foreground_activity("chrome.exe", secret_title)
+            self.assertEqual(priv["category"], "private")
+            self.assertEqual(priv["label"], "")
+
+        # Nooki window recognized & remembers previous external activity
+        nooki = self.sm.classify_foreground_activity("electron.exe", "栖隅 · Nooki")
+        self.assertEqual(nooki["category"], "companion")
+        self.assertIn("栖隅", nooki["label"])
+
+        self.sm._remember_external_activity(dev_info, now_ts=1000.0)
+        self.assertIn("调试项目", self.sm._recent_external_label(1120.0))
+        self.assertEqual(self.sm._recent_external_label(1500.0), "")
+
+    async def test_free_text_persona_voice_flows_into_monitor_proactive_and_diary(self) -> None:
+        from unittest.mock import patch
+        from core import companion_proactive, diary, personas
+
+        whale = {
+            "id": "p_whale123",
+            "name": "鲸鱼娘",
+            "text": "你是鲸鱼娘，自称本鲸，叫对方主人，嘴硬心软。\n\n## 说话示例\n主人：在干嘛\n鲸鱼娘：躺着，怎么了",
+        }
+        seen_sys: list[str] = []
+
+        async def capture_model(messages, *, model=""):
+            seen_sys.append(messages[0]["content"])
+            return "本鲸替主人瞄了一眼，内存 40%、CPU 20%，稳得很。"
+
+        with patch.object(personas, "get", return_value=whale):
+            await self.sm.check_and_report(
+                "p_whale123",
+                metrics=self._metrics(mem=40.0, cpu=20.0),
+                force_test=True,
+                model_call=capture_model,
+            )
+            await companion_proactive.maybe_speak(
+                "p_whale123",
+                trigger="manual_test",
+                model_call=capture_model,
+            )
+            diary_sys = diary._system_for_material({"persona": "p_whale123"})
+
+        self.assertEqual(len(seen_sys), 2)
+        for sys_txt in (*seen_sys, diary_sys):
+            self.assertIn("鲸鱼娘", sys_txt)
+            self.assertIn("本鲸", sys_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

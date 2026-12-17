@@ -26,6 +26,20 @@ _DISPLAY_ONLY_MARKERS = (
     "表情", "表情包", "语音", "记住", "更正", "提醒", "承诺", "重要",
     "好感变化", "信任变化", "心情变化", "激动变化",
 )
+# 上游视觉模型 / OpenAI 兼容网关偶发把 data:image 转存成通用占位名并在正文里吐出
+# `1. file.jpg\n2. file.jpg` 这类编号图片引用伪影；仅在代码块之外精准剔除。
+_GENERIC_VISION_FILE = (
+    r"(?:file|image|img|photo|pic|picture|attachment|upload|screenshot)"
+    r"(?:[_-]?\d+)?\.(?:jpe?g|png|webp|gif|bmp)"
+)
+_VISION_FILE_CITE_RX = re.compile(
+    r"(?:(?<=[^\s\n])|\n|^)[ \t]*(?:1\.\s*"
+    + _GENERIC_VISION_FILE
+    + r"(?:[ \t]*\n[ \t]*\d+\.\s*"
+    + _GENERIC_VISION_FILE
+    + r")*)",
+    re.IGNORECASE,
+)
 
 
 def _compile_patterns(words):
@@ -113,11 +127,22 @@ def sticker_controls(text: str) -> tuple[str, bool]:
     return (_remove(body, matches).strip(), True) if matches else (body, False)
 
 
+def strip_vision_file_citations(text: str) -> str:
+    """剔除上游视觉网关吐出的 `1. file.jpg\\n2. file.jpg` 类图片引用伪影，不影响代码块与正常正文。"""
+    body = str(text or "")
+    if not body:
+        return body
+    matches = _matches(_VISION_FILE_CITE_RX, body)
+    if not matches:
+        return body
+    return _clean(_remove(body, matches))
+
+
 def parse(text: str) -> tuple:
     """返回 (纯文本, 动作列表)。动作 = (类型, 参数)。"""
     sq, an = _compiled()
     if sq is None:
-        return (text or "").strip(), []
+        return strip_vision_file_citations(text).strip(), []
     kinds = feature.marker_kinds()
     body = text or ""
     actions = []
@@ -128,7 +153,7 @@ def parse(text: str) -> tuple:
             arg = (m.group(2) or "").strip()
             actions.append((kind, arg))
             matches.append(m)
-    clean = _clean(_remove(body, matches))
+    clean = strip_vision_file_citations(_clean(_remove(body, matches)))
     return clean, actions
 
 
@@ -148,4 +173,4 @@ def strip_for_display(text: str) -> str:
     sq, an = _compile_patterns(display_kinds)
     visible = str(text or "")
     matches = [m for rx in (sq, an) for m in _matches(rx, visible)]
-    return _clean(_remove(visible, matches))
+    return strip_vision_file_citations(_clean(_remove(visible, matches)))

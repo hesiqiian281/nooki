@@ -68,6 +68,59 @@ class ParagraphTests(unittest.TestCase):
                     self.assertEqual(prompt._CHAT_RHYTHM_GUIDE in system, mode != "work" and not group)
                     self.assertTrue(system.endswith(prompt._STYLE_GATE))
 
+    def test_vision_file_citation_artifacts_are_scrubbed_before_bubble_split(self):
+        from core import reply as reply_protocol
+        raw = (
+            "有自己的想法反而是好事，老师最怕千篇一律的模板词1. file.jpg\n2. file.jpg。\n\n"
+            "把大白话收一收就挺好1. file.jpg\n2. file.jpg。"
+        )
+        cleaned = reply_protocol.strip_for_display(raw)
+        self.assertEqual(cleaned, "有自己的想法反而是好事，老师最怕千篇一律的模板词。\n\n把大白话收一收就挺好。")
+        parts = presentation.desktop_messages(cleaned, mode="hybrid")
+        self.assertEqual(len(parts), 2)
+        self.assertEqual(parts, cleaned.split("\n\n"))
+
+        four_pics = "这种交互式学习效率极高1. file.jpg\n2. file.jpg\n3. file.jpg\n4. file.jpg。"
+        self.assertEqual(reply_protocol.strip_for_display(four_pics), "这种交互式学习效率极高。")
+
+        # Legitimate prose and fenced code blocks stay untouched.
+        prose = "请把 file.jpg 放到桌面后再试试。"
+        self.assertEqual(reply_protocol.strip_for_display(prose), prose)
+        fenced = "```text\n1. file.jpg\n2. file.jpg\n```"
+        self.assertEqual(reply_protocol.strip_for_display(fenced), fenced)
+
+    def test_desktop_prompt_slims_noise_and_extracts_free_text_voice_anchor(self):
+        from core import personas
+        snap = {
+            "name": "鲸鱼娘",
+            "text": (
+                "# 角色设定\n你自称「本鲸」，叫对方「主人」。\n你懒，但不笨；真需要看清楚时你比谁都清醒。\n\n"
+                "# 说话示例\n主人：早饭吃啥好\n鲸鱼娘：米饭。别问，问就是米饭\n\n"
+                "主人：团员评定能写专科志愿时长吗\n鲸鱼娘：能写，200多小时都是你自己跑出来的，先看一眼表头年份。"
+            ),
+        }
+        casual = prompt.system_prompt(
+            mode="hybrid", desktop=True,
+            trigger_text="在团员评定可以写我之前在专科的事迹吗",
+            persona_snapshot=snap,
+        )
+        self.assertNotIn(prompt._SOCIAL_EXAMPLES, casual)
+        self.assertNotIn(prompt._VISUAL_CONTEXT_GUIDE, casual)
+        self.assertNotIn(prompt._REWRITE_VOICE_GUIDE, casual)
+        self.assertTrue(casual.endswith(prompt._STYLE_GATE))
+
+        rewrite = prompt.system_prompt(
+            mode="hybrid", desktop=True,
+            trigger_text="帮我润色一下这份结课报告",
+            persona_snapshot=snap, has_media=True,
+        )
+        self.assertIn(prompt._REWRITE_VOICE_GUIDE, rewrite)
+        self.assertIn(prompt._VISUAL_CONTEXT_GUIDE, rewrite)
+
+        anchor = personas.desktop_voice_anchor("", "在团员评定可以写专科志愿时长吗", persona_snapshot=snap)
+        self.assertIn("鲸鱼娘", anchor)
+        self.assertIn("200多小时", anchor)
+
 
 class PrivateDeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def deliver(self, bot, text=TEXT):

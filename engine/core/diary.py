@@ -331,6 +331,31 @@ def _clean(raw: str) -> str:
     return "\n".join(lines).strip()[:MAX_CHARS]
 
 
+def _system_for_material(material: dict) -> str:
+    """为日记生成注入当前角色的人设声线锚点，让日记保持第一人称本色。"""
+    p_key = str((material or {}).get("persona") or "").strip()
+    if not p_key:
+        return _SYSTEM
+    try:
+        from . import personas
+        item = personas.get(p_key)
+        if not item:
+            return _SYSTEM
+        name = str(item.get("name") or "").strip()
+        anchor = personas.desktop_voice_anchor(persona_snapshot=item, limit=300)
+        if not anchor:
+            raw_txt = " ".join(str(item.get("text") or "").split())[:240]
+            anchor = f"角色设定参考：{raw_txt}" if raw_txt else ""
+        parts = [_SYSTEM]
+        if name:
+            parts.append(f"当前身份：你是「{name}」，用你平时自己的自称、称呼和说话习惯来写这篇日记。")
+        if anchor:
+            parts.append(anchor)
+        return "\n\n".join(parts)
+    except Exception:  # noqa: BLE001
+        return _SYSTEM
+
+
 async def compose(material: dict) -> str:
     """让模型写一篇正文；没什么可写的就返回空串（调用方据此跳过）。"""
     life_events = (material.get("life") or {}).get("events") or []
@@ -342,7 +367,7 @@ async def compose(material: dict) -> str:
     except Exception:  # noqa: BLE001
         chosen_model = getattr(config, "UTILITY_MODEL", "") or config.MODEL
     raw = await deepseek.chat_text([
-        {"role": "system", "content": _SYSTEM},
+        {"role": "system", "content": _system_for_material(material)},
         {"role": "user", "content": material_text(material)},
     ], max_tokens=1600, model=chosen_model)
     return _clean(raw)

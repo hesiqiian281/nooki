@@ -1076,6 +1076,32 @@ class LifeWorldV3Tests(unittest.TestCase):
             countdown.FILE = orig_cd_file
             countdown.reload()
 
+    def test_route_d_world_brain_toggle_and_enriched_l2_context(self) -> None:
+        aid = "whale_route_d"
+        self.assertTrue(self.lw.is_world_brain_enabled())
+        self.lw.append_event(
+            aid,
+            "world_snapshot",
+            {"weather": {"city": "蚌埠", "condition": "snow", "is_snow": True, "intensity": "heavy", "label": "大雪", "temp_c": 1.1}},
+            ts=2100000.0,
+        )
+        st = self.lw.get_state(aid, now_ts=2100010.0)
+        wb = st.get("world_brain") or {}
+        self.assertTrue(wb.get("enabled"))
+        self.assertIn("蚌埠", wb.get("summary_line", ""))
+
+        l2, _ = self.lw.build_brain_l2_context(aid, now_ts=2100010.0)
+        self.assertIn("户外已积厚雪", l2)
+
+        self.lw.set_world_brain_enabled(False)
+        self.assertFalse(self.lw.is_world_brain_enabled())
+        st_off = self.lw.get_state(aid, now_ts=2100020.0)
+        self.assertFalse(st_off["world_brain"]["enabled"])
+        self.assertIn("已暂停", st_off["world_brain"]["summary_line"])
+
+        self.lw.set_world_brain_enabled(True)
+        self.assertTrue(self.lw.is_world_brain_enabled())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -37,6 +37,11 @@ async def compact_dialog(key: str) -> None:
         old = str(snapshot.get("summary") or "")
         payload = (("已有摘要：\n" + old + "\n\n") if old else "") + "新增对话：\n" + text
         payload = payload[-6000:]
+        try:
+            from . import companion_memory
+            chosen_model = companion_memory.utility_model() or config.MODEL
+        except Exception:  # noqa: BLE001
+            chosen_model = getattr(config, "UTILITY_MODEL", "") or config.MODEL
         new = await deepseek.chat_text([
             {"role": "system", "content":
                 "把下面的对话压缩成一段简明摘要：保留事实、对方的偏好习惯、"
@@ -45,7 +50,7 @@ async def compact_dialog(key: str) -> None:
                 "也不自动代表用户自己的事实；发送记录只说明发过图片，不要写入工具实现细节。"
                 "直接输出摘要正文，不要标题、不要客套。"},
             {"role": "user", "content": payload},
-        ], max_tokens=1600)
+        ], max_tokens=1600, model=chosen_model)
         if (new or "").strip():
             if chatlog.commit_compaction(key, snapshot, new.strip()):
                 logger.info("对话摘要已更新 [{}] {} 字", key, len(new))

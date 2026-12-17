@@ -44,6 +44,13 @@ def _persona_brief(persona_id: str) -> tuple[str, str]:
     traits = [str(x) for x in (card.get("traits") or []) if str(x).strip()]
     if traits:
         bits.append("性格：" + "；".join(traits[:4]))
+    if not bits and item:
+        anchor = personas.desktop_voice_anchor(persona_snapshot=item, limit=280)
+        if anchor:
+            return name, anchor
+        raw_txt = " ".join(str(item.get("text") or "").split())[:220]
+        if raw_txt:
+            bits.append(raw_txt)
     return name, "；".join(bits)
 
 
@@ -290,7 +297,7 @@ async def compose_desktop_diary(persona_id: str, scope: str, *, day=None, model_
     try:
         if model_call is not None:
             raw = await model_call(
-                [{"role": "system", "content": diary._SYSTEM},
+                [{"role": "system", "content": diary._system_for_material(material)},
                  {"role": "user", "content": diary.material_text(material)}],
                 model=chosen_model,
             )

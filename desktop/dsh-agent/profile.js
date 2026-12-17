@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const ALLOWED_PROTOCOLS = new Set(['openai-completions', 'anthropic-messages', 'openai-responses']);
 const ALLOWED_PERMISSION_MODES = new Set(['read-only', 'workspace-write', 'danger-full-access']);
@@ -94,6 +94,62 @@ function resolveNodeBinary() {
     } catch { /* try next */ }
   }
   return 'node';
+}
+
+const _nodeVersionCache = new Map();
+
+function readNodeVersion(nodeBin) {
+  const key = String(nodeBin || 'node');
+  if (_nodeVersionCache.has(key)) return _nodeVersionCache.get(key);
+  let ver = '';
+  try {
+    const res = spawnSync(key, ['-v'], { timeout: 2000, windowsHide: true, encoding: 'utf8' });
+    if (res.status === 0 && typeof res.stdout === 'string') {
+      ver = res.stdout.trim().replace(/^v/i, '');
+    }
+  } catch { /* ignore */ }
+  _nodeVersionCache.set(key, ver);
+  return ver;
+}
+
+function parseSemver(raw) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(raw || '').trim());
+  if (!m) return null;
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) };
+}
+
+function compareSemver(a, b) {
+  if (!a || !b) return 0;
+  if (a.major !== b.major) return a.major - b.major;
+  if (a.minor !== b.minor) return a.minor - b.minor;
+  return a.patch - b.patch;
+}
+
+function evaluateDshCompatibility(dshVersion, nodeVersion) {
+  const dsh = parseSemver(dshVersion);
+  const node = parseSemver(nodeVersion);
+  if (!dsh) {
+    return { level: 'unknown', message: '' };
+  }
+  if (dsh.major > 0 || dsh.minor >= 3) {
+    const nodeTooOld = node && (
+      node.major < 24
+      || (node.major === 24 && compareSemver(node, { major: 24, minor: 22, patch: 3 }) < 0)
+      || (node.major === 25)
+      || (node.major === 26 && compareSemver(node, { major: 26, minor: 13, patch: 1 }) < 0)
+    );
+    if (nodeTooOld) {
+      return {
+        level: 'warn',
+        message: `检测到 DSH ${dshVersion}（0.3+ 要求 Node ≥ 24.22.3，当前 Node ${nodeVersion}，且 0.3 插件接口已调整）`,
+      };
+    }
+    return {
+      level: 'warn',
+      message: `检测到 DSH ${dshVersion}（跨大版本，若启动异常建议暂留 0.2.x 或等待栖隅 0.3 正式适配）`,
+    };
+  }
+  return { level: 'ok', message: '版本兼容' };
 }
 
 function readDshVersion(dshBinPath) {
@@ -537,12 +593,17 @@ function createProfileStore({ rootDir, safeStorage = null, defaultCwd = '' }) {
     const cfg = loadConfig();
     const apiKey = loadApiKey();
     const dshBin = resolveDshBinary(cfg.dshBinPath, runtimeDir);
+    const nodeBin = resolveNodeBinary();
+    const dshVersion = readDshVersion(dshBin);
+    const nodeVersion = readNodeVersion(nodeBin);
     return {
       config: cfg,
       hasApiKey: Boolean(apiKey),
       apiKeyMasked: maskKey(apiKey),
       dshAvailable: Boolean(dshBin),
-      dshVersion: readDshVersion(dshBin),
+      dshVersion,
+      nodeVersion,
+      dshCompat: evaluateDshCompatibility(dshVersion, nodeVersion),
       dshSource: dshBin && dshBin.toLowerCase().startsWith(runtimeDir.toLowerCase()) ? 'managed' : 'global',
       profileDir,
       userPluginsPatch,
@@ -576,6 +637,7 @@ module.exports = Object.freeze({
   DEFAULT_CONFIG,
   resolveDshBinary,
   resolveNodeBinary,
+  evaluateDshCompatibility,
   sanitizeConfig,
   validPluginSpec,
   maskKey,

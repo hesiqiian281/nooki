@@ -171,6 +171,11 @@ def bake_snow_ground_overlay(ground_path: Path, out_path: Path, seed: int = 108)
     a_soft = a_ch.filter(ImageFilter.GaussianBlur(radius=0.8))
     overlay = Image.merge("RGBA", (r_ch, g_ch, b_ch, a_soft))
 
+    # Downsample smooth fBm snow ground overlay to 1/2 dimensions (1/4 RGBA RAM & VRAM, visually seamless!)
+    half_w = max(1, w // 2)
+    half_h = max(1, h // 2)
+    overlay = overlay.resize((half_w, half_h), Image.Resampling.BILINEAR)
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     overlay.save(out_path, optimize=True)
 

@@ -39,9 +39,9 @@
     'teashop:counter': 'Qwen 奶茶店 · 手摇特调吧台',
     'teashop:booths': 'Qwen 奶茶店 · 蓝金丝绒卡座',
     'teashop:window': 'Qwen 奶茶店 · 拱形观景大窗',
-    'library:shelf_workshop': 'Claude 图书馆 · 书架 1 工坊档案架',
-    'library:shelf_memory': 'Claude 图书馆 · 书架 2 记忆典藏架',
-    'library:shelf_chronicle': 'Claude 图书馆 · 书架 3 栖隅编年史',
+    'library:shelf_workshop': 'Claude 图书馆 · 书架 1 记忆典藏架',
+    'library:shelf_memory': 'Claude 图书馆 · 书架 2 日记与心事架',
+    'library:shelf_chronicle': 'Claude 图书馆 · 书架 3 编年史与工坊架',
     'library:reading_desk': 'Claude 图书馆 · 绿灯阅读长桌',
     'library:cat_nook': 'Claude 图书馆 · 橘猫暖椅角',
     'town:post_office': '溪畔慢街 · 时空邮局',
@@ -79,7 +79,77 @@
   let mcpServers = [];
   let starterTemplates = [];
   let neighborProfiles = [];
-  let activeBoardTab = 'journal';
+  let activeBoardTab = 'residents';
+  let townTargetFps = (() => {
+    try {
+      return Number(localStorage.getItem('nooki_town_fps')) === 60 ? 60 : 30;
+    } catch { return 30; }
+  })();
+  let miniTerrariumHidden = (() => {
+    try {
+      return localStorage.getItem('nooki_mini_terrarium_hidden') === '1';
+    } catch { return false; }
+  })();
+  let memoryHibernateEnabled = (() => {
+    try {
+      return localStorage.getItem('nooki_memory_hibernate') !== '0';
+    } catch { return true; }
+  })();
+  let lastRenderFrameTs = 0;
+  let hiddenHibernateTimer = null;
+
+  function isCurrentSnowWeather() {
+    const w = worldState?.weather;
+    if (!w || typeof w !== 'object') return false;
+    const cond = String(w.condition || '').toLowerCase();
+    return Boolean(w.is_snow || cond === 'snow');
+  }
+
+  function shrinkCanvasBuffer(id) {
+    const c = byId(id);
+    if (c && (c.width > 1 || c.height > 1)) {
+      c.width = 1;
+      c.height = 1;
+    }
+  }
+
+  function applyMiniTerrariumVisibility() {
+    const card = byId('life-terrarium-card');
+    if (card) card.hidden = miniTerrariumHidden;
+    if (miniTerrariumHidden) {
+      shrinkCanvasBuffer('life-terrarium-canvas');
+    }
+  }
+
+  function pruneTownMemory(opts = {}) {
+    if (!renderer || typeof renderer.releaseUnusedAssets !== 'function') return;
+    const forceDeep = Boolean(opts.forceDeep);
+    if (!forceDeep && !memoryHibernateEnabled) return;
+    if (forceDeep) {
+      shrinkCanvasBuffer('life-town-canvas');
+      shrinkCanvasBuffer('life-town-minimap');
+      shrinkCanvasBuffer('life-terrarium-canvas');
+      renderer.releaseUnusedAssets([], { keepSnow: false });
+      return;
+    }
+    const keepSnow = isCurrentSnowWeather();
+    if (isTownMode()) {
+      renderer.releaseUnusedAssets([viewScene], { keepSnow });
+      return;
+    }
+    shrinkCanvasBuffer('life-town-canvas');
+    shrinkCanvasBuffer('life-town-minimap');
+    if (miniTerrariumHidden) {
+      shrinkCanvasBuffer('life-terrarium-canvas');
+      renderer.releaseUnusedAssets([], { keepSnow: false });
+      return;
+    }
+    const npcScene = normScene(worldState?.scene, 'home');
+    const miniScene = (worldState?.active_theater?.active && worldState.active_theater.scene)
+      ? normScene(worldState.active_theater.scene, 'town')
+      : npcScene;
+    renderer.releaseUnusedAssets([miniScene], { keepSnow });
+  }
   let activeModTab = 'installed';
   let editingModId = '';
   let pendingModSpriteDataUrl = '';
@@ -149,7 +219,14 @@
   let selectedTeaBase = 'brown_sugar_milk';
   let selectedTeaTopping = 'boba';
   let selectedTeaTaster = 'qwen';
-  let activeLibraryTab = 'workshop';
+  let activeLibraryTab = 'memory';
+  const LIBRARY_LAST_READ_KEY = 'nooki_library_last_read_v1';
+  let libraryDataCache = { personaId: '', fetchedAt: 0, memoryView: null, overview: null, agentData: null };
+  let libraryOpenBookId = '';
+  let libraryOpenPage = 0;
+  let librarySearchQuery = '';
+  let libraryCatalog = null;
+  let libraryBusy = false;
 
   function playDoorChime(enteringInterior = true) {
     try {
@@ -807,9 +884,13 @@
       hoverObj = null;
       hoverNpc = false;
       hoverNeighbor = null;
+      pruneTownMemory();
       updateHudSceneButtons();
       syncViewModeUi();
       renderAllCanvases();
+      if (next === 'library') {
+        void ensureLibraryData(false);
+      }
     };
 
     if (isTownMode()) {
@@ -1431,11 +1512,11 @@
       return;
     }
     if (act.panel === 'bookstore') {
-      openGenericObjectPopover('Claude 溪畔图书馆（三书架拟真藏书馆）', [
+      openGenericObjectPopover('Claude 溪畔图书馆（三大实体书架）', [
         { label: '🚪 推门进入图书馆室内', primary: true, onClick: () => switchScene('library', '推门而入 · Claude 溪畔图书馆', [11, 11]) },
-        { label: '📚 直接查阅三大拟真书架（工坊/记忆/编年史）', onClick: () => void openLibraryPanel('workshop') },
+        { label: '📚 直接查阅三大书架（记忆 / 日记 / 编年史）', onClick: () => void openLibraryPanel('diary') },
         { label: `叫上${currentPersonaName}来图书馆看书 ✨`, onClick: () => void inviteCompanionTo('library', 'library:reading_desk', 'Claude 溪畔图书馆') },
-      ], '胡桃木落地书架 + 绿灯长桌 + 暖椅橘猫 · 推门感受木质门铃与静谧翻书声');
+      ], '浑天仪记忆架 + 窗边蓝瓶日记架 + 木梯编年史架 · 推门感受木质门铃与静谧翻书声');
       return;
     }
     if (act.panel === 'shop' || act.panel === 'shelf') {
@@ -1472,12 +1553,12 @@
       ], '三层点心塔与热奶茶已备好 · 随时邀请伙伴围坐八卦');
       return;
     }
-    if (act.panel === 'library_workshop') {
-      void openLibraryPanel('workshop');
+    if (act.panel === 'library_memory_shelf' || act.panel === 'library_workshop') {
+      void openLibraryPanel('memory');
       return;
     }
-    if (act.panel === 'library_memory') {
-      void openLibraryPanel('memory');
+    if (act.panel === 'library_diary_shelf' || act.panel === 'library_memory') {
+      void openLibraryPanel('diary');
       return;
     }
     if (act.panel === 'library_chronicle') {
@@ -1485,11 +1566,35 @@
       return;
     }
     if (act.panel === 'library_desk') {
-      openGenericObjectPopover('绿灯阅读长桌 · Claude 工作台', [
-        { label: '📚 打开三大拟真书架检索档案', primary: true, onClick: () => void openLibraryPanel('workshop') },
-        { label: '🍵 在长桌旁开一场书友漫谈', onClick: () => void triggerGroupTheater({ triggerKind: 'auto', location: 'library:reading_desk', participants: ['claude', 'deepseek', 'qwen'] }) },
-        { label: `叫上${currentPersonaName}一起来长桌读书 ✨`, onClick: () => void inviteCompanionTo('library', 'library:reading_desk', '绿灯阅读长桌') },
-      ], '复古翠绿银行灯微暖发亮，桌上的红茶还冒着淡淡热气');
+      const lastRead = readLastLibraryBookmark();
+      const deskActions = [];
+      if (lastRead && lastRead.bookId) {
+        deskActions.push({
+          label: `继续翻阅：《${lastRead.bookTitle || '上次那本书'}》第 ${Number(lastRead.page || 0) + 1} 页`,
+          primary: true,
+          onClick: () => void openLibraryPanel(lastRead.shelf || 'diary', { bookId: lastRead.bookId, page: Number(lastRead.page || 0) }),
+        });
+      }
+      deskActions.push({
+        label: '全馆关键词检索（横跨三座书架）',
+        primary: !lastRead?.bookId,
+        onClick: () => void openLibraryPanel(activeLibraryTab || 'diary', { focusSearch: true }),
+      });
+      deskActions.push({
+        label: '在长桌旁开一场书友漫谈',
+        onClick: () => void triggerGroupTheater({ triggerKind: 'auto', location: 'library:reading_desk', participants: ['claude', 'deepseek', 'qwen'] }),
+      });
+      deskActions.push({
+        label: `叫上${currentPersonaName}一起来长桌读书 ✨`,
+        onClick: () => void inviteCompanionTo('library', 'library:reading_desk', '绿灯阅读长桌'),
+      });
+      openGenericObjectPopover(
+        '绿灯阅读长桌 · 馆长快捷台',
+        deskActions,
+        lastRead?.bookTitle
+          ? `桌上的烫金书还夹着你上次的丝带书签（《${lastRead.bookTitle}》），绿台灯暖暖亮着。`
+          : '复古翠绿银行灯微暖发亮，可一键检索三座书架的全部记忆、日记与小镇编年史。',
+      );
       return;
     }
     if (act.panel === 'library_cat') {
@@ -1497,14 +1602,7 @@
       return;
     }
     if (act.panel === 'bulletin') {
-      const wCity = worldState?.weather?.city || weatherLocation?.city || '溪畔慢街';
-      const wLabel = worldState?.weather?.label || '微风宜人';
-      const compLoc = locLabel(worldState?.location || 'home:sofa');
-      openGenericObjectPopover('溪畔慢街 · 水鸟广场布告栏', [
-        { label: '🌿 去东郊山谷自由领地铺路盖房', primary: true, onClick: () => switchScene('sandbox', '穿过东门 · 山谷自由领地', [3, 16]) },
-        { label: '🏮 过西桥去河西灯塔半岛观星垂钓', onClick: () => switchScene('west_peninsula', '跨过木桥 · 河西灯塔半岛', [28, 12]) },
-        { label: `叫上${currentPersonaName}来水鸟广场碰头 ✨`, onClick: () => void inviteCompanionTo('town', 'town:board', '水鸟喷泉广场') },
-      ], `实况：${wCity} ${wLabel} · ${currentPersonaName}此刻在「${compLoc}」`);
+      setDrawerOpen(true, 'residents');
       return;
     }
     if (act.panel === 'fountain') {
@@ -2145,9 +2243,9 @@
       }
     }
 
-    // Throttle sidebar 260×130 smart tracker redraw to ~5 FPS while in 60 FPS big-world mode!
+    // Only draw sidebar mini terrarium when in Pure Chat AND user hasn't collapsed it!
     const miniCanvas = byId('life-terrarium-canvas');
-    if (miniCanvas && (!isTownMode() || miniThrottleFrame % 12 === 0)) {
+    if (miniCanvas && !isTownMode() && !miniTerrariumHidden) {
       const npcScene = normScene(worldState?.scene, 'home');
       const npcSpot = renderer.tileCenterPx(renderer.resolveSpotForLocation(npcScene, worldState?.location, objectsCatalog, worldState));
       const trackerNpc = npcScene === viewScene
@@ -2282,188 +2380,1167 @@
     }
   }
 
-  function makeLibraryCard(titleText, metaText, bodyText) {
-    const card = document.createElement('article');
-    card.className = 'life-lib-card';
-    const head = document.createElement('div');
-    head.className = 'life-lib-card-head';
-    const title = document.createElement('strong');
-    title.textContent = titleText;
-    const meta = document.createElement('span');
-    meta.className = 'muted';
-    meta.textContent = metaText;
-    head.append(title, meta);
-    const body = document.createElement('p');
-    body.textContent = bodyText;
-    card.append(head, body);
-    return card;
+  function normalizeLibraryShelf(raw) {
+    const k = String(raw || '').trim();
+    if (k === 'diary' || k === 'memory' || k === 'chronicle') return k;
+    if (k === 'workshop') return 'memory';
+    return 'memory';
   }
 
-  async function renderLibraryPanel(tab = activeLibraryTab) {
-    activeLibraryTab = ['workshop', 'memory', 'chronicle'].includes(tab) ? tab : 'workshop';
-    document.querySelectorAll('[data-lib-tab]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.getAttribute('data-lib-tab') === activeLibraryTab);
+  function readLastLibraryBookmark() {
+    try {
+      const raw = window.localStorage?.getItem(LIBRARY_LAST_READ_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      if (parsed.personaId && currentPersonaId && parsed.personaId !== currentPersonaId) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveLastLibraryBookmark(shelf, book, page) {
+    try {
+      window.localStorage?.setItem(LIBRARY_LAST_READ_KEY, JSON.stringify({
+        personaId: currentPersonaId || '',
+        shelf: normalizeLibraryShelf(shelf),
+        bookId: String(book?.id || ''),
+        bookTitle: String(book?.title || ''),
+        page: Math.max(0, Number(page) || 0),
+        savedAt: Date.now(),
+      }));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function formatShortDate(value) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      const d = new Date(value * 1000);
+      if (Number.isFinite(d.getTime())) {
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      }
+    }
+    const str = String(value || '').trim();
+    if (!str) return '';
+    return str.replace('T', ' ').slice(0, 16);
+  }
+
+  function isMemoryRowPinned(row) {
+    return row?.desktop_pinned === true
+      || (row?.desktop_pinned === undefined && row?.important === true && ['manual', 'confirmed'].includes(row?.source));
+  }
+
+  function monthSpineTitle(ym) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ''));
+    if (!m) return '每日日记';
+    const cnMonths = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
+    const idx = Number(m[2]) - 1;
+    const cn = cnMonths[idx] || `${Number(m[2])}`;
+    return `${cn}月日记`;
+  }
+
+  function monthFullTitle(ym) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ''));
+    if (!m) return `${currentPersonaName}的每日日记`;
+    return `${m[1]}年${Number(m[2])}月日记`;
+  }
+
+  async function ensureLibraryData(force = false) {
+    const now = Date.now();
+    const fresh = !force
+      && libraryDataCache.personaId === (currentPersonaId || '')
+      && now - libraryDataCache.fetchedAt < 15000
+      && (libraryDataCache.memoryView || libraryDataCache.overview);
+    if (fresh) {
+      libraryCatalog = buildLibraryCatalog();
+      return libraryCatalog;
+    }
+    const pid = currentPersonaId || '';
+    const [memRes, ovRes, agRes] = await Promise.all([
+      window.whaleApp.memoryView?.(pid).catch(() => null),
+      window.whaleApp.getCompanionMemoryOverview?.(pid).catch(() => null),
+      window.whaleApp.agentState?.().catch(() => null),
+    ]);
+    libraryDataCache = {
+      personaId: pid,
+      fetchedAt: Date.now(),
+      memoryView: memRes?.ok ? memRes : libraryDataCache.personaId === pid ? libraryDataCache.memoryView : null,
+      overview: ovRes?.ok ? ovRes : libraryDataCache.personaId === pid ? libraryDataCache.overview : null,
+      agentData: agRes || libraryDataCache.agentData,
+    };
+    libraryCatalog = buildLibraryCatalog();
+    return libraryCatalog;
+  }
+
+  function buildLibraryCatalog() {
+    const memView = libraryDataCache.memoryView || {};
+    const overview = libraryDataCache.overview || {};
+    const agentData = libraryDataCache.agentData || {};
+    const activeFacts = (Array.isArray(memView.facts) ? memView.facts : []).filter((r) => r && r.active !== false);
+    const pendingCandidates = (Array.isArray(memView.candidates) ? memView.candidates : []).filter((r) => r && r.status === 'pending');
+    const pinnedFacts = activeFacts.filter(isMemoryRowPinned);
+
+    const makeMemoryEntry = (row) => {
+      const pinned = isMemoryRowPinned(row);
+      const srcTag = row.linked_channel === 'qq' ? 'QQ 互通' : (row.persona ? '桌面私聊' : '共享记忆');
+      return {
+        id: String(row.id || ''),
+        title: `${srcTag} · ${row.memory_type || 'fact'}`,
+        meta: formatShortDate(row.updated || row.created) || '长期记忆',
+        body: String(row.text || ''),
+        sub: row.desktop_provenance?.quote ? `原话摘录：「${String(row.desktop_provenance.quote).slice(0, 88)}」` : '',
+        pinned,
+        memoryRow: row,
+      };
+    };
+
+    const prefFacts = activeFacts.filter((r) => ['preference', 'task'].includes(r.memory_type));
+    const boundaryFacts = activeFacts.filter((r) => r.memory_type === 'boundary');
+    const eventFacts = activeFacts.filter((r) => ['event', 'relationship'].includes(r.memory_type));
+    const otherFacts = activeFacts.filter((r) => !['preference', 'task', 'boundary', 'event', 'relationship', 'diary'].includes(r.memory_type));
+    const legacyDiaryFacts = activeFacts.filter((r) => r.memory_type === 'diary');
+
+    // ── Shelf 1: 书架 1 · 记忆典藏架 (左一 · 浑天仪档案柜) ──
+    const shelfMemoryBooks = [
+      {
+        id: 'mem:pinned',
+        shelf: 'memory',
+        tier: 0,
+        spineTitle: '金书签卷',
+        title: '金色书签卷 · 置顶核心记忆',
+        tone: 'gold',
+        ribbon: true,
+        perPage: 3,
+        countLabel: `${pinnedFacts.length}`,
+        guidance: `夹了金色书签的 ${pinnedFacts.length} 条核心记忆，每次聊天都会优先放进她的脑海里。`,
+        marginalia: '点右上角「夹上金书签 / 取消金书签」可随时调整置顶，不必切去主面板。',
+        entries: pinnedFacts.map(makeMemoryEntry),
+        emptyText: '还没有夹上金色书签的核心记忆。翻开旁边任意记忆卷，点击「夹上金书签」即可收进这卷。',
+      },
+      {
+        id: 'mem:pref',
+        shelf: 'memory',
+        tier: 0,
+        spineTitle: '偏好日常',
+        title: '偏好与日常手账',
+        tone: 'emerald',
+        perPage: 3,
+        countLabel: `${prefFacts.length}`,
+        guidance: `记录着你的口味、作息、日常习惯与待办事项（共 ${prefFacts.length} 条）。`,
+        marginalia: '她最常翻这一卷——比如你爱喝什么、习惯几点睡、最近在忙什么。',
+        entries: prefFacts.map(makeMemoryEntry),
+        emptyText: '平时聊起喜欢的饮品、作息或手头事项时，会自动整理进这本偏好与日常手账。',
+      },
+      {
+        id: 'mem:boundary',
+        shelf: 'memory',
+        tier: 0,
+        spineTitle: '约定边界',
+        title: '约定与边界备忘录',
+        tone: 'burgundy',
+        perPage: 3,
+        countLabel: `${boundaryFacts.length}`,
+        guidance: `你们说好的相处默契与雷区边界（共 ${boundaryFacts.length} 条）。`,
+        marginalia: 'Claude 会把这卷放在最顺手的位置，提醒大家时刻尊重你的节奏。',
+        entries: boundaryFacts.map(makeMemoryEntry),
+        emptyText: '暂无特别记下的相处边界，你可以在聊天或长期记忆页随时补充。',
+      },
+      {
+        id: 'mem:event',
+        shelf: 'memory',
+        tier: 0,
+        spineTitle: '共同经历',
+        title: '共同经历与关系录',
+        tone: 'navy',
+        perPage: 3,
+        countLabel: `${eventFacts.length}`,
+        guidance: `一起经历过的大小事与关系节点（共 ${eventFacts.length} 条）。`,
+        marginalia: '每一次一起熬夜、逛小镇、完成任务，都会慢慢沉淀在这卷里。',
+        entries: eventFacts.map(makeMemoryEntry),
+        emptyText: '还没有归档的共同经历条目，多和她聊聊近况或一起在小镇逛逛吧。',
+      },
+      {
+        id: 'mem:fact',
+        shelf: 'memory',
+        tier: 1,
+        spineTitle: '对话摘录',
+        title: '对话事实摘录',
+        tone: 'walnut',
+        perPage: 3,
+        countLabel: `${otherFacts.length}`,
+        guidance: `零散记下的背景事实与对话细节（共 ${otherFacts.length} 条）。`,
+        marginalia: '想让某条零散事实永远被记住，可以顺手给它夹上一枚金书签。',
+        entries: otherFacts.map(makeMemoryEntry),
+        emptyText: '目前没有其他归类事实。',
+      },
+      {
+        id: 'mem:candidates',
+        shelf: 'memory',
+        tier: 1,
+        spineTitle: '待审核笺',
+        title: '待审核记忆候选笺',
+        tone: 'plum',
+        perPage: 3,
+        countLabel: `${pendingCandidates.length}`,
+        guidance: `系统暂存了 ${pendingCandidates.length} 条待你核对的候选记忆，批准后才会生效。`,
+        marginalia: '如需批量批准或拒绝候选条目，可点右下角「长期记忆总表」处理。',
+        entries: pendingCandidates.map((c) => ({
+          id: String(c.id || ''),
+          title: `候选 · ${c.category || 'fact'}`,
+          meta: `置信度 ${c.confidence ?? '-'}`,
+          body: String(c.text || ''),
+          sub: c.provenance?.quote ? `原话：「${String(c.provenance.quote).slice(0, 88)}」` : '',
+        })),
+        emptyText: '书案干干净净，目前没有等待审核的候选记忆。',
+      },
+    ];
+
+    // ── Shelf 2: 书架 2 · 日记与心事架 (中左 · 窗边蓝星光瓶) ──
+    const reflection = overview.reflection || null;
+    const reflectionEntries = [];
+    if (reflection?.summary) {
+      reflectionEntries.push({
+        id: 'refl:summary',
+        title: `${currentPersonaName}眼中的你`,
+        meta: formatShortDate(reflection.updated_at) || '最新印象',
+        body: String(reflection.summary || ''),
+        traits: Array.isArray(reflection.traits) ? reflection.traits : [],
+      });
+    }
+    if (Array.isArray(reflection?.milestones) && reflection.milestones.length) {
+      reflectionEntries.push({
+        id: 'refl:milestones',
+        title: '已解锁的关系里程碑',
+        meta: `共 ${reflection.milestones.length} 枚`,
+        body: reflection.milestones.map((m) => `· ${m.title || '暖心一刻'}${m.note ? `：${m.note}` : ''}`).join('\n'),
+      });
+    }
+    if (Array.isArray(reflection?.shared_moments) && reflection.shared_moments.length) {
+      reflectionEntries.push({
+        id: 'refl:moments',
+        title: '她记得的近期片段',
+        meta: `${reflection.shared_moments.length} 段`,
+        body: reflection.shared_moments.map((m) => `· ${m}`).join('\n'),
+      });
+    }
+
+    const diaries = Array.isArray(overview.diaries) ? overview.diaries : [];
+    const monthBuckets = new Map();
+    for (const d of diaries) {
+      const rawDate = String(d?.date || '').trim();
+      const ymMatch = /^(\d{4}-\d{2})/.exec(rawDate);
+      const ym = ymMatch ? ymMatch[1] : 'recent';
+      if (!monthBuckets.has(ym)) monthBuckets.set(ym, []);
+      monthBuckets.get(ym).push(d);
+    }
+    const sortedMonths = [...monthBuckets.keys()].sort((a, b) => b.localeCompare(a));
+    const diaryTones = ['burgundy', 'rose', 'sienna', 'walnut'];
+    const monthlyDiaryBooks = sortedMonths.map((ym, idx) => {
+      const rows = monthBuckets.get(ym) || [];
+      return {
+        id: `diary:month:${ym}`,
+        shelf: 'diary',
+        tier: 0,
+        spineTitle: monthSpineTitle(ym),
+        title: monthFullTitle(ym),
+        tone: diaryTones[idx % diaryTones.length],
+        ribbon: idx === 0,
+        perPage: 2,
+        countLabel: `${rows.length}篇`,
+        guidance: `${monthFullTitle(ym)}共收录 ${rows.length} 篇，每到一个新月份，书架都会自动为你装订新的一册。`,
+        marginalia: '窗边的阳光最适合读日记。想留住今天的记忆，点右下角「帮她写今日日记」就行。',
+        entries: rows.map((d, i) => ({
+          id: `d:${ym}:${i}`,
+          title: d.date || '今日日记',
+          postmark: d.mood ? `心情 · ${d.mood}` : '栖隅晴雨签',
+          body: String(d.text || ''),
+        })),
+        emptyText: '这一册日记还空着，点右下角「帮她写今日日记」就能写下第一页。',
+      };
     });
-    const content = byId('life-library-content');
-    const statusEl = byId('life-library-status');
-    if (!content) return;
-    content.textContent = '';
-
-    if (activeLibraryTab === 'workshop') {
-      if (statusEl) statusEl.textContent = '书架 1 · 工坊档案架：同步自 DSH Agent 工坊与小镇 Mod 插件库';
-      const loading = document.createElement('div');
-      loading.className = 'muted';
-      loading.textContent = '正在翻阅胡桃木工坊目录…';
-      content.append(loading);
-      let agentData = null;
-      try {
-        agentData = await window.whaleApp.agentState?.();
-      } catch {
-        agentData = null;
-      }
-      if (activeLibraryTab !== 'workshop') return;
-      content.textContent = '';
-      const sessions = Array.isArray(agentData?.sessions) ? agentData.sessions : [];
-      const plugins = Array.isArray(agentData?.plugins) ? agentData.plugins : [];
-      const customMods = objectsCatalog.filter((o) => o && o.source === 'plugin');
-      content.append(makeLibraryCard(
-        '🤖 DSH Agent 工坊实况',
-        agentData?.running ? '运行中' : '待命中',
-        `当前模型：${agentData?.model || '默认配置'} · 工作区：${agentData?.cwd || '未指定'} · 历史会话 ${sessions.length} 条 · 已装插件 ${plugins.length} 个`,
-      ));
-      if (sessions.length) {
-        for (const s of sessions.slice(0, 5)) {
-          content.append(makeLibraryCard(
-            `📘 ${s.title || s.id || '工坊笔记'}`,
-            s.active ? '当前会话' : '历史归档',
-            s.preview || s.cwd || '点击左下角或前往 Agent 工坊继续推进这段项目记录。',
-          ));
-        }
-      }
-      if (customMods.length) {
-        for (const mod of customMods.slice(0, 6)) {
-          content.append(makeLibraryCard(
-            `🧩 小镇 Mod · ${mod.name || mod.id}`,
-            mod.archetype || '互动摆件',
-            mod.description || `放置位置：${locLabel(mod.location || 'home:sofa')}`,
-          ));
-        }
-      } else {
-        content.append(makeLibraryCard(
-          '✨ 还没有安装外置小镇 Mod',
-          '书架空位',
-          '随时可以点击右下角「打开 Mod 工坊」，一键装入草莓菜园、水晶矿洞或扭蛋机，它们会自动编入这排书架。',
-        ));
-      }
-      return;
+    if (!monthlyDiaryBooks.length) {
+      monthlyDiaryBooks.push({
+        id: 'diary:month:starter',
+        shelf: 'diary',
+        tier: 0,
+        spineTitle: '每日日记',
+        title: `${currentPersonaName}的每日日记`,
+        tone: 'burgundy',
+        ribbon: true,
+        perPage: 2,
+        countLabel: '0篇',
+        guidance: '日记本已经包好了酒红精装封皮，只等写下第一篇今日日记。',
+        marginalia: '聊完天或做完一件事后，点右下角「帮她写今日日记」就会按月份自动归册。',
+        entries: [],
+        emptyText: '这个角色还没有写过日记；点下方「帮她写今日日记」，她会把今天聊过的话轻轻记下来。',
+      });
     }
 
-    if (activeLibraryTab === 'memory') {
-      if (statusEl) statusEl.textContent = `书架 2 · 记忆典藏架：归档 ${currentPersonaName} 的真实长期记忆、情感弧光与小屋收藏`;
-      const loading = document.createElement('div');
-      loading.className = 'muted';
-      loading.textContent = '正在轻手轻脚翻开她的精装日记本…';
-      content.append(loading);
-      let memOverview = null;
-      try {
-        memOverview = await window.whaleApp.getCompanionMemoryOverview?.(currentPersonaId);
-      } catch {
-        memOverview = null;
-      }
-      if (activeLibraryTab !== 'memory') return;
-      content.textContent = '';
-      const shelfItems = Array.isArray(worldState?.shelf) ? worldState.shelf : [];
-      const summaryItems = [];
-      const rawMemories = Array.isArray(memOverview?.memories)
-        ? memOverview.memories
-        : (Array.isArray(memOverview?.recent) ? memOverview.recent : []);
-      const rawArcs = Array.isArray(memOverview?.arcs) ? memOverview.arcs : [];
-      if (rawMemories.length) {
-        for (const m of rawMemories.slice(0, 6)) {
-          summaryItems.push(makeLibraryCard(
-            `🔮 ${m.title || m.category || '记忆片段'}`,
-            m.updated_at || m.created_at || '长期记忆',
-            String(m.content || m.summary || m.text || '').slice(0, 180) || '珍藏在长期记忆库中的点滴回忆。',
-          ));
-        }
-      }
-      if (rawArcs.length) {
-        for (const a of rawArcs.slice(0, 4)) {
-          summaryItems.push(makeLibraryCard(
-            `🌙 关系弧光 · ${a.title || a.theme || '共同经历'}`,
-            a.status || '进行中',
-            String(a.summary || a.note || '').slice(0, 160) || '你们一起走过的一段温暖篇章。',
-          ));
-        }
-      }
-      if (shelfItems.length) {
-        for (const item of shelfItems.slice(-5).reverse()) {
-          summaryItems.push(makeLibraryCard(
-            `🏷️ 展柜珍藏 · ${item.title || '小物'}`,
-            item.source === 'gift' ? '你送的礼物' : '小屋藏品',
-            item.note || '安安静静摆在她的玻璃展柜里。',
-          ));
-        }
-      }
-      if (!summaryItems.length) {
-        summaryItems.push(makeLibraryCard(
-          `📖 ${currentPersonaName}的精装记忆册`,
-          '静待落笔',
-          '平时和她多聊聊生活点滴，或在溪畔杂货铺送份小礼物，书架会自动替你们装订成册。',
-        ));
-      }
-      for (const el of summaryItems) content.append(el);
-      return;
+    const bottles = Array.isArray(worldState?.bottles) ? [...worldState.bottles].reverse() : [];
+    const drafts = Array.isArray(worldState?.unsent_drafts) ? [...worldState.unsent_drafts].reverse() : [];
+
+    const shelfDiaryBooks = [
+      {
+        id: 'diary:reflection',
+        shelf: 'diary',
+        tier: 0,
+        spineTitle: '她眼中的你',
+        title: `她眼中的你 · ${currentPersonaName}的印象手记`,
+        tone: 'emerald',
+        ribbon: true,
+        perPage: 2,
+        countLabel: '画像',
+        guidance: `${currentPersonaName}根据长期记忆和近期相处写下的印象画像。`,
+        marginalia: '随着聊得越来越久，她对你的印象标签和共同记忆会悄悄丰满起来。',
+        entries: reflectionEntries,
+        emptyText: '她还在慢慢熟悉你，多聊几次后这里会自动浮现出「她眼中的你」。',
+      },
+      ...monthlyDiaryBooks,
+      {
+        id: 'diary:bottles',
+        shelf: 'diary',
+        tier: 1,
+        spineTitle: '心事漂流瓶',
+        title: '星光漂流瓶 · 心事笺集',
+        tone: 'navy',
+        ribbon: true,
+        perPage: 2,
+        countLabel: `${bottles.length}只`,
+        guidance: `南湖沙滩与窗边收拢来的 ${bottles.length} 只发光蓝玻璃瓶。`,
+        marginalia: '点击书架下层发光的小蓝瓶，也可以直接拆开对应那一只漂流瓶。',
+        entries: bottles.map((b, i) => ({
+          id: `bottle:${i}`,
+          title: b.from === 'player' ? '你投进南湖的漂流瓶' : `${actorDisplayName(b.from || 'companion')}留下的漂流瓶`,
+          postmark: formatShortDate(b.ts || b.created_at) || '南湖拾遗',
+          body: String(b.text || b.message || b.content || ''),
+          sub: b.reply ? `回信：「${b.reply}」` : '',
+        })),
+        emptyText: '窗边蓝玻璃瓶里还空荡荡的，去南湖漂流瓶沙滩投一只漂流瓶吧。',
+      },
+      {
+        id: 'diary:drafts',
+        shelf: 'diary',
+        tier: 1,
+        spineTitle: '未寄出草稿',
+        title: '未寄出的信笺草稿',
+        tone: 'plum',
+        perPage: 2,
+        countLabel: `${drafts.length}封`,
+        guidance: `她写到一半又不好意思发出去的 ${drafts.length} 封小草稿。`,
+        marginalia: '有些话没在聊天框里发出来，但都被 Claude 替她仔细夹进了这本紫封小册。',
+        entries: drafts.map((d, i) => ({
+          id: `draft:${i}`,
+          title: d.title || d.topic || `未寄出的信笺 #${i + 1}`,
+          postmark: formatShortDate(d.ts || d.created_at) || '深夜草稿',
+          body: String(d.text || d.body || d.summary || ''),
+        })),
+        emptyText: '暂时没有未寄出的草稿，她最近心里话都直接跟你说了。',
+      },
+    ];
+    if (legacyDiaryFacts.length) {
+      shelfDiaryBooks.push({
+        id: 'diary:legacy',
+        shelf: 'diary',
+        tier: 1,
+        spineTitle: '往日随笔',
+        title: '往日日记摘录',
+        tone: 'teal',
+        perPage: 3,
+        countLabel: `${legacyDiaryFacts.length}篇`,
+        guidance: `从旧日记档案整理出来的 ${legacyDiaryFacts.length} 段随笔。`,
+        marginalia: '这些老随笔同样支持一键夹上金色书签。',
+        entries: legacyDiaryFacts.map(makeMemoryEntry),
+        emptyText: '暂无旧日记摘录。',
+      });
     }
 
-    if (statusEl) statusEl.textContent = '书架 3 · 栖隅编年史：记录小镇茶话会剧场回放、手摇特调与生活手账';
-    const history = Array.isArray(worldState?.theater_history) ? worldState.theater_history : [];
-    const logs = Array.isArray(worldState?.activity_log) ? worldState.activity_log : [];
-    const drinks = Array.isArray(worldState?.teashop_drinks) ? worldState.teashop_drinks : [];
-    if (history.length) {
-      for (const item of history.slice(-6).reverse()) {
+    // ── Shelf 3: 书架 3 · 编年史与工坊架 (右侧 · 木梯与地球仪) ──
+    const activityLogs = Array.isArray(worldState?.activity_log) ? [...worldState.activity_log].reverse() : [];
+    const dailyMemories = Array.isArray(worldState?.daily_memories) ? [...worldState.daily_memories].reverse() : [];
+    const chronicleEntries = [
+      ...dailyMemories.map((m, i) => ({
+        id: `dm:${i}`,
+        title: `每日小记 · ${m.date || '栖隅'}`,
+        postmark: m.weather || '小镇风物',
+        body: String(m.summary || m.text || ''),
+      })),
+      ...activityLogs.map((log, i) => ({
+        id: `log:${i}`,
+        title: locLabel(log.location || 'home:sofa'),
+        meta: `${log.actor === 'player' ? '你的足迹' : currentPersonaName}${log.ts ? ` · ${formatShortDate(log.ts)}` : ''}`,
+        body: String(log.summary || '在栖隅度过了静谧的一刻。'),
+      })),
+    ];
+
+    const theaterHistory = Array.isArray(worldState?.theater_history) ? [...worldState.theater_history].reverse() : [];
+    const drinks = Array.isArray(worldState?.teashop_drinks) ? [...worldState.teashop_drinks].reverse() : [];
+    const theaterEntries = [
+      ...theaterHistory.map((item, i) => {
         const cast = Array.isArray(item.participants) ? item.participants.map(actorDisplayName).join(' × ') : '邻居们';
-        const beatsPreview = Array.isArray(item.beats)
-          ? item.beats.slice(0, 3).map((b) => `${actorDisplayName(b.actor)}：「${b.line}」`).join(' / ')
-          : '';
-        content.append(makeLibraryCard(
-          `🎭 茶话会 · ${item.topic || '小镇日常'}`,
-          `${cast} · ${item.mode === 'llm' ? 'AI 导演' : '离线剧场'}`,
-          beatsPreview || '一场热热闹闹的小镇街角漫谈。',
-        ));
+        const beats = Array.isArray(item.beats)
+          ? item.beats.map((b) => `${actorDisplayName(b.actor)}：「${b.line}」`).join('\n')
+          : '一场热热闹闹的小镇街角漫谈。';
+        return {
+          id: `th:${i}`,
+          title: `茶话会 · ${item.topic || '小镇日常'}`,
+          postmark: `${cast} · ${item.mode === 'llm' ? 'AI 导演' : '离线剧场'}`,
+          body: beats,
+        };
+      }),
+      ...drinks.map((dr, i) => ({
+        id: `dr:${i}`,
+        title: `奶茶店品鉴 · ${dr.drink_name || '手摇特调'}`,
+        postmark: `${actorDisplayName(dr.taster || 'qwen')} 试喝`,
+        body: String(dr.reaction || '香甜顺口的一杯小镇特调。'),
+      })),
+    ];
+
+    const rawShelf = Array.isArray(worldState?.shelf_items)
+      ? worldState.shelf_items
+      : (Array.isArray(worldState?.shelf) ? worldState.shelf : []);
+    const shelfCollectEntries = [...rawShelf].reverse().map((item, i) => ({
+      id: `sh:${i}`,
+      title: item.title || '小屋藏品',
+      postmark: item.source === 'gift' ? '你送的礼物' : '玻璃展柜',
+      body: String(item.note || '安安静静摆在她的玻璃展柜里。'),
+    }));
+
+    const sessions = Array.isArray(agentData?.sessions) ? agentData.sessions : [];
+    const plugins = Array.isArray(agentData?.plugins) ? agentData.plugins : [];
+    const customMods = objectsCatalog.filter((o) => o && (o.is_custom || o.source === 'plugin'));
+    const workshopEntries = [
+      {
+        id: 'ws:status',
+        title: 'DSH Agent 工坊实况',
+        postmark: agentData?.running ? '运行中' : '待命中',
+        body: `当前模型：${agentData?.model || '默认配置'}\n历史会话：${sessions.length} 条 · 已装插件：${plugins.length} 个 · 已装小镇 Mod：${customMods.length} 个`,
+      },
+      ...customMods.map((mod, i) => ({
+        id: `mod:${i}`,
+        title: `小镇 Mod · ${mod.name || mod.object_id || mod.id}`,
+        postmark: mod.archetype || '互动摆件',
+        body: String(mod.description || `放置位置：${locLabel(mod.location || 'home:sofa')}`),
+      })),
+      ...sessions.slice(0, 12).map((s, i) => ({
+        id: `ses:${i}`,
+        title: `工坊会话 · ${s.title || s.id || '记录'}`,
+        postmark: s.active ? '当前会话' : '历史归档',
+        body: String(s.preview || s.cwd || '在 Agent 工坊里协作推进的项目记录。'),
+      })),
+    ];
+
+    const shelfChronicleBooks = [
+      {
+        id: 'chron:log',
+        shelf: 'chronicle',
+        tier: 0,
+        spineTitle: '栖隅编年',
+        title: '栖隅编年史 · 小镇见闻录',
+        tone: 'navy',
+        ribbon: true,
+        perPage: 3,
+        countLabel: `${chronicleEntries.length}`,
+        guidance: `记录着小镇里发生过的 ${chronicleEntries.length} 条生活足迹与每日风物。`,
+        marginalia: '每次散步、看雪、买礼物和闲逛，都会被温柔地记进这本蓝金烫金大典。',
+        entries: chronicleEntries,
+        emptyText: '小镇编年史刚刚翻开扉页，出门逛逛溪畔慢街就会记下第一笔见闻。',
+      },
+      {
+        id: 'chron:theater',
+        shelf: 'chronicle',
+        tier: 0,
+        spineTitle: '茶话剧集',
+        title: '街角茶话会 · 剧集与试喝录',
+        tone: 'sienna',
+        perPage: 2,
+        countLabel: `${theaterEntries.length}`,
+        guidance: `收录了 ${theaterHistory.length} 场邻居茶话会台词回放与 ${drinks.length} 篇奶茶试喝手记。`,
+        marginalia: '去 Qwen 奶茶店摇杯特调，或者点底栏「茶话会」就能录进新剧集。',
+        entries: theaterEntries,
+        emptyText: '还没有录制过街角茶话会，约上 Qwen、Claude 和 Grok 聊一局吧。',
+      },
+      {
+        id: 'chron:shelf',
+        shelf: 'chronicle',
+        tier: 1,
+        spineTitle: '置物图鉴',
+        title: '玻璃置物架 · 藏品图鉴',
+        tone: 'emerald',
+        perPage: 3,
+        countLabel: `${shelfCollectEntries.length}`,
+        guidance: `陈列着 ${shelfCollectEntries.length} 件你送的礼物与小镇纪念藏品。`,
+        marginalia: '去溪畔慢街杂货铺买份小礼物送给她，图鉴里就会多出一张藏品页。',
+        entries: shelfCollectEntries,
+        emptyText: '玻璃置物架还空着，去杂货礼品铺挑件小礼物送给她吧。',
+      },
+      {
+        id: 'chron:workshop',
+        shelf: 'chronicle',
+        tier: 1,
+        spineTitle: '工坊卷宗',
+        title: '工坊与小镇 Mod 卷宗',
+        tone: 'walnut',
+        perPage: 3,
+        countLabel: `${customMods.length + sessions.length}`,
+        guidance: `汇总了 ${customMods.length} 个已装小镇 Mod 与 ${sessions.length} 条 Agent 工坊会话。`,
+        marginalia: '点右下角「Mod 工坊」可以随时增装或创作新的互动摆件。',
+        entries: workshopEntries,
+        emptyText: '工坊卷宗待命中。',
+      },
+    ];
+
+    const shelves = {
+      memory: {
+        key: 'memory',
+        name: '书架 1 · 记忆典藏架',
+        subtitle: '浑天仪档案柜 · 按类别分卷整理长期记忆与金色书签',
+        statText: `${activeFacts.length} 条记忆 · ${pinnedFacts.length} 枚金书签`,
+        tiers: [
+          { tag: '上层 · 核心金书签、偏好与约定边界', books: shelfMemoryBooks.filter((b) => b.tier === 0) },
+          { tag: '下层 · 对话摘录与待审核记忆笺', books: shelfMemoryBooks.filter((b) => b.tier === 1) },
+        ],
+        books: shelfMemoryBooks,
+      },
+      diary: {
+        key: 'diary',
+        name: '书架 2 · 日记与心事架',
+        subtitle: '窗边蓝星光瓶 · 她眼中的你、按月装订的每日日记与漂流瓶',
+        statText: `${diaries.length} 篇月度日记 · ${bottles.length + drafts.length} 份漂流瓶与草稿`,
+        tiers: [
+          { tag: '上层 · 每日日记与画像（每月自动长出一册）', sunlit: true, books: shelfDiaryBooks.filter((b) => b.tier === 0) },
+          { tag: '下层 · 蓝星光漂流瓶与未寄出草稿', sunlit: true, showBottles: true, books: shelfDiaryBooks.filter((b) => b.tier === 1) },
+        ],
+        books: shelfDiaryBooks,
+        bottles,
+        drafts,
+      },
+      chronicle: {
+        key: 'chronicle',
+        name: '书架 3 · 编年史与工坊架',
+        subtitle: '木梯与地球仪 · 栖隅大事记、茶话会剧集、藏品图鉴与 Mod 卷宗',
+        statText: `${chronicleEntries.length} 条见闻 · ${theaterEntries.length} 场剧集 · ${customMods.length} 个 Mod`,
+        tiers: [
+          { tag: '上层 · 栖隅世界线与街角茶话会剧集', books: shelfChronicleBooks.filter((b) => b.tier === 0) },
+          { tag: '下层 · 置物架藏品图鉴与工坊 Mod 卷宗', books: shelfChronicleBooks.filter((b) => b.tier === 1) },
+        ],
+        books: shelfChronicleBooks,
+      },
+    };
+
+    return {
+      shelves,
+      allBooks: [...shelfMemoryBooks, ...shelfDiaryBooks, ...shelfChronicleBooks],
+      stats: {
+        memoryCount: activeFacts.length,
+        pinnedCount: pinnedFacts.length,
+        diaryCount: diaries.length,
+        bottleCount: bottles.length + drafts.length,
+        chronicleCount: chronicleEntries.length,
+        workshopCount: customMods.length + sessions.length,
+      },
+    };
+  }
+
+  function formatObjectTooltip(hit) {
+    if (!hit) return '';
+    const stats = libraryCatalog?.stats;
+    if (hit.id === 'library:shelf_workshop') {
+      const badge = stats ? `（${stats.memoryCount} 条记忆 · ${stats.pinnedCount} 枚金书签）` : '';
+      return `${hit.label}${badge} — ${hit.hint}`;
+    }
+    if (hit.id === 'library:shelf_memory') {
+      const badge = stats ? `（${stats.diaryCount} 篇日记 · ${stats.bottleCount} 只心事瓶）` : '';
+      return `${hit.label}${badge} — ${hit.hint}`;
+    }
+    if (hit.id === 'library:shelf_chronicle') {
+      const badge = stats ? `（${stats.chronicleCount} 条见闻 · ${stats.workshopCount} 卷工坊）` : '';
+      return `${hit.label}${badge} — ${hit.hint}`;
+    }
+    if (hit.id === 'library:reading_desk') {
+      const last = readLastLibraryBookmark();
+      if (last?.bookTitle) {
+        return `${hit.label}（上次读到《${last.bookTitle}》第 ${Number(last.page || 0) + 1} 页）— 点击续读或全馆检索`;
       }
     }
-    if (drinks.length) {
-      const latestDrink = drinks[drinks.length - 1];
-      content.append(makeLibraryCard(
-        `🧋 奶茶店试喝手记 · ${latestDrink.drink_name || '特调'}`,
-        `${actorDisplayName(latestDrink.taster || 'qwen')} 评鉴`,
-        latestDrink.reaction || '',
-      ));
-    }
-    for (const log of logs.slice(-8).reverse()) {
-      content.append(makeLibraryCard(
-        `📜 ${locLabel(log.location || 'home:sofa')}`,
-        log.actor === 'player' ? '你的足迹' : currentPersonaName,
-        log.summary || '在栖隅度过了静谧的一刻。',
-      ));
-    }
-    if (!content.children.length) {
-      content.append(makeLibraryCard(
-        '📜 栖隅编年史 · 卷一',
-        '新篇章',
-        '小镇的故事刚刚翻开第一页，去 Qwen 奶茶店摇杯特调或约邻居开场茶话会，都会永久记录在这里。',
-      ));
+    return `${hit.label} — ${hit.hint}`;
+  }
+
+  function setLibraryGuidance(titleText, bodyText) {
+    const titleEl = byId('life-library-claude-title');
+    const statusEl = byId('life-library-status');
+    if (titleEl && titleText) titleEl.textContent = titleText;
+    if (statusEl && bodyText) statusEl.textContent = bodyText;
+  }
+
+  function syncLibraryResumeButton() {
+    const resumeBtn = byId('life-library-resume-btn');
+    if (!resumeBtn) return;
+    const last = readLastLibraryBookmark();
+    if (last?.bookId && !libraryOpenBookId) {
+      resumeBtn.hidden = false;
+      resumeBtn.textContent = `续读《${String(last.bookTitle || '上次').slice(0, 10)}》`;
+    } else {
+      resumeBtn.hidden = true;
     }
   }
 
-  async function openLibraryPanel(tab = 'workshop') {
+  function findLibraryBook(bookId) {
+    return libraryCatalog?.allBooks?.find((b) => b.id === bookId) || null;
+  }
+
+  function openLibraryBook(bookId, page = 0) {
+    const book = findLibraryBook(bookId);
+    if (!book) return;
+    activeLibraryTab = book.shelf;
+    libraryOpenBookId = book.id;
+    libraryOpenPage = Math.max(0, Number(page) || 0);
+    librarySearchQuery = '';
+    const searchInput = byId('life-library-search-input');
+    const clearBtn = byId('life-library-search-clear');
+    if (searchInput) searchInput.value = '';
+    if (clearBtn) clearBtn.hidden = true;
+    saveLastLibraryBookmark(book.shelf, book, libraryOpenPage);
+    renderLibraryCurrentView();
+  }
+
+  function closeLibraryBook() {
+    libraryOpenBookId = '';
+    libraryOpenPage = 0;
+    renderLibraryCurrentView();
+  }
+
+  async function toggleLibraryMemoryPin(row) {
+    if (!row?.id || libraryBusy || typeof window.whaleApp?.memoryMutate !== 'function') return;
+    const memView = libraryDataCache.memoryView;
+    if (!memView) return;
+    const pinned = isMemoryRowPinned(row);
+    libraryBusy = true;
+    setLibraryGuidance('馆长 Claude · 正在整理书签', pinned ? '正在取下这枚金色书签…' : '正在夹上金色书签，设为置顶核心记忆…');
+    try {
+      const res = await window.whaleApp.memoryMutate({
+        personaId: currentPersonaId || '',
+        revision: memView.revision,
+        factsRevision: memView.facts_revision,
+        requestId: `lib-pin-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        action: pinned ? 'unpin' : 'pin',
+        id: row.id,
+        confirmed: true,
+      });
+      if (res?.ok && res.view) {
+        libraryDataCache.memoryView = res.view;
+        libraryDataCache.fetchedAt = Date.now();
+        libraryCatalog = buildLibraryCatalog();
+        setLibraryGuidance('馆长 Claude · 书签已更新', pinned ? '已取下金色书签。' : '已夹上金色书签！这卷记忆已收入《金色书签卷》。');
+      } else {
+        setLibraryGuidance('馆长 Claude · 书签未保存', res?.error || '未能修改金书签状态，请稍后再试。');
+      }
+    } catch (err) {
+      setLibraryGuidance('馆长 Claude · 书签未保存', err?.message || '未能修改金书签状态。');
+    } finally {
+      libraryBusy = false;
+      renderLibraryCurrentView();
+    }
+  }
+
+  async function triggerLibraryWriteDiary() {
+    if (libraryBusy || typeof window.whaleApp?.runCompanionMemoryAction !== 'function') return;
+    const btn = byId('life-library-write-diary-btn');
+    libraryBusy = true;
+    if (btn) btn.disabled = true;
+    setLibraryGuidance('馆长 Claude · 正在装订新日记', `正在让 ${currentPersonaName} 结合今天聊过的话与小镇经历写下今日日记…`);
+    try {
+      const res = await window.whaleApp.runCompanionMemoryAction({
+        personaId: currentPersonaId || '',
+        action: 'write_diary',
+      });
+      if (!res?.ok) {
+        setLibraryGuidance('馆长 Claude · 写日记暂未完成', res?.error || '写日记失败，请检查模型配置。');
+      } else {
+        await ensureLibraryData(true);
+        const latestDiaryBook = libraryCatalog?.shelves?.diary?.books?.find((b) => b.id.startsWith('diary:month:'));
+        if (latestDiaryBook) {
+          openLibraryBook(latestDiaryBook.id, 0);
+        } else {
+          activeLibraryTab = 'diary';
+          renderLibraryCurrentView();
+        }
+        setLibraryGuidance('馆长 Claude · 新页已入册', `今日日记已经装订进书架 2（${res.model || '后台模型'}），快翻翻看吧。`);
+      }
+    } catch (err) {
+      setLibraryGuidance('馆长 Claude · 写日记暂未完成', err?.message || '写日记失败。');
+    } finally {
+      libraryBusy = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderLibrarySearchResults(content, query) {
+    const q = query.trim().toLowerCase();
+    const hits = [];
+    const books = libraryCatalog?.allBooks || [];
+    for (const book of books) {
+      const perSpread = (book.perPage || 3) * 2;
+      book.entries.forEach((entry, idx) => {
+        const hay = `${entry.title || ''} ${entry.body || ''} ${entry.sub || ''} ${entry.postmark || ''} ${book.title || ''}`.toLowerCase();
+        if (hay.includes(q)) {
+          hits.push({
+            book,
+            entry,
+            page: Math.floor(idx / perSpread),
+          });
+        }
+      });
+    }
+
+    const panel = document.createElement('div');
+    panel.className = 'life-lib-search-panel';
+
+    const banner = document.createElement('div');
+    banner.className = 'life-lib-shelf-banner';
+    const bTitle = document.createElement('div');
+    bTitle.className = 'life-lib-shelf-banner-title';
+    bTitle.textContent = `全馆关键词检索：「${query.trim()}」`;
+    const bStat = document.createElement('span');
+    bStat.className = 'life-lib-shelf-banner-stat';
+    bStat.textContent = `横跨三座书架 · 共命中 ${hits.length} 条`;
+    banner.append(bTitle, bStat);
+    panel.append(banner);
+
+    if (!hits.length) {
+      const empty = document.createElement('div');
+      empty.className = 'life-lib-hit-card';
+      const p = document.createElement('p');
+      p.className = 'life-lib-hit-snippet';
+      p.textContent = `三座书架里暂时没有找到包含「${query.trim()}」的日记、长期记忆或小镇见闻。`;
+      empty.append(p);
+      panel.append(empty);
+      content.append(panel);
+      setLibraryGuidance('馆长 Claude · 全馆检索', `没找到「${query.trim()}」，换个更短的词试试，或点右上角 × 回到书架。`);
+      return;
+    }
+
+    const grid = document.createElement('div');
+    grid.className = 'life-lib-search-grid';
+    const shelfPrefix = { memory: '书架 1', diary: '书架 2', chronicle: '书架 3' };
+    for (const h of hits.slice(0, 24)) {
+      const card = document.createElement('article');
+      card.className = 'life-lib-hit-card';
+      const head = document.createElement('div');
+      head.className = 'life-lib-hit-head';
+      const badge = document.createElement('span');
+      badge.className = `life-lib-hit-badge is-${h.book.shelf}`;
+      badge.textContent = `${shelfPrefix[h.book.shelf] || '馆藏'} · ${h.book.spineTitle}`;
+      const meta = document.createElement('span');
+      meta.className = 'life-lib-entry-meta';
+      meta.textContent = h.entry.postmark || h.entry.meta || h.entry.title || '';
+      head.append(badge, meta);
+
+      const snippet = document.createElement('p');
+      snippet.className = 'life-lib-hit-snippet';
+      const rawBody = String(h.entry.body || h.entry.title || '');
+      snippet.textContent = rawBody.length > 96 ? `${rawBody.slice(0, 96)}…` : rawBody;
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'life-lib-hit-jump';
+      jumpBtn.textContent = `翻开此页（第 ${h.page + 1} 跨页）->`;
+      jumpBtn.addEventListener('click', () => openLibraryBook(h.book.id, h.page));
+
+      card.append(head, snippet, jumpBtn);
+      grid.append(card);
+    }
+    panel.append(grid);
+    content.append(panel);
+    setLibraryGuidance('馆长 Claude · 全馆检索', `在三座书架里替你翻出了 ${hits.length} 条记录，点任意一张「翻开此页」就能直达对应书页。`);
+  }
+
+  function renderLibraryBookSpread(content, book) {
+    const perPage = book.perPage || 3;
+    const perSpread = perPage * 2;
+    const totalEntries = book.entries.length;
+    const totalSpreads = Math.max(1, Math.ceil(totalEntries / perSpread));
+    const curSpread = Math.max(0, Math.min(totalSpreads - 1, libraryOpenPage));
+    libraryOpenPage = curSpread;
+    saveLastLibraryBookmark(book.shelf, book, curSpread);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'life-lib-reader-wrap';
+
+    // Top Silk Ribbon Switcher (all books on this shelf)
+    const shelfObj = libraryCatalog?.shelves?.[book.shelf];
+    const ribbons = document.createElement('div');
+    ribbons.className = 'life-lib-ribbons';
+    for (const sibling of (shelfObj?.books || [])) {
+      const rbtn = document.createElement('button');
+      rbtn.type = 'button';
+      rbtn.className = sibling.id === book.id ? 'life-lib-ribbon-tab is-active' : 'life-lib-ribbon-tab';
+      rbtn.textContent = sibling.spineTitle;
+      rbtn.addEventListener('click', () => openLibraryBook(sibling.id, 0));
+      ribbons.append(rbtn);
+    }
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'life-lib-ribbon-back';
+    backBtn.textContent = '放回书架 (Esc)';
+    backBtn.addEventListener('click', () => closeLibraryBook());
+    ribbons.append(backBtn);
+    wrap.append(ribbons);
+
+    // Burgundy Hardcover + 2 Parchment Pages
+    const hardcover = document.createElement('div');
+    hardcover.className = 'life-lib-hardcover';
+    const spread = document.createElement('div');
+    spread.className = 'life-lib-spread';
+
+    const startIdx = curSpread * perSpread;
+    const leftItems = book.entries.slice(startIdx, startIdx + perPage);
+    const rightItems = book.entries.slice(startIdx + perPage, startIdx + perSpread);
+
+    const buildPage = (sideCls, pageTitle, items, isFirstLeft) => {
+      const pageEl = document.createElement('div');
+      pageEl.className = `life-lib-page ${sideCls}`;
+
+      const head = document.createElement('div');
+      head.className = 'life-lib-page-head';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'life-lib-page-title';
+      titleEl.textContent = pageTitle;
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'life-lib-postmark';
+      badgeEl.textContent = isFirstLeft
+        ? `共 ${totalEntries} 条`
+        : `第 ${curSpread * 2 + (sideCls === 'is-left' ? 1 : 2)} 页`;
+      head.append(titleEl, badgeEl);
+      pageEl.append(head);
+
+      const list = document.createElement('div');
+      list.className = 'life-lib-entry-list';
+      if (!items.length) {
+        const emptyCard = document.createElement('article');
+        emptyCard.className = 'life-lib-entry';
+        const p = document.createElement('p');
+        p.className = 'life-lib-entry-body';
+        p.textContent = isFirstLeft && !totalEntries
+          ? (book.emptyText || '这一页还是空白的，等待未来的故事落笔。')
+          : '这一面留作空白扉页，方便日后继续添写。';
+        emptyCard.append(p);
+        list.append(emptyCard);
+      } else {
+        for (const entry of items) {
+          const card = document.createElement('article');
+          card.className = entry.pinned ? 'life-lib-entry is-pinned' : 'life-lib-entry';
+
+          const eHead = document.createElement('div');
+          eHead.className = 'life-lib-entry-head';
+          const eMeta = document.createElement('span');
+          eMeta.className = 'life-lib-entry-meta';
+          eMeta.textContent = entry.title || '馆藏条目';
+          eHead.append(eMeta);
+
+          if (entry.postmark || entry.meta) {
+            const pm = document.createElement('span');
+            pm.className = 'life-lib-postmark';
+            pm.textContent = entry.postmark || entry.meta;
+            eHead.append(pm);
+          }
+
+          if (entry.memoryRow && entry.memoryRow.editable !== false) {
+            const bmBtn = document.createElement('button');
+            bmBtn.type = 'button';
+            bmBtn.className = entry.pinned ? 'life-lib-bookmark-btn is-pinned' : 'life-lib-bookmark-btn';
+            bmBtn.textContent = entry.pinned ? '已夹金书签' : '夹上金书签';
+            bmBtn.disabled = libraryBusy;
+            bmBtn.addEventListener('click', () => void toggleLibraryMemoryPin(entry.memoryRow));
+            eHead.append(bmBtn);
+          }
+          card.append(eHead);
+
+          if (Array.isArray(entry.traits) && entry.traits.length) {
+            const tr = document.createElement('div');
+            tr.className = 'life-lib-trait-row';
+            for (const trait of entry.traits) {
+              const chip = document.createElement('span');
+              chip.className = 'life-lib-trait-chip';
+              chip.textContent = String(trait);
+              tr.append(chip);
+            }
+            card.append(tr);
+          }
+
+          if (entry.body) {
+            const body = document.createElement('p');
+            body.className = 'life-lib-entry-body';
+            body.textContent = entry.body;
+            card.append(body);
+          }
+          if (entry.sub) {
+            const sub = document.createElement('p');
+            sub.className = 'life-lib-entry-sub';
+            sub.textContent = entry.sub;
+            card.append(sub);
+          }
+          list.append(card);
+        }
+      }
+      pageEl.append(list);
+
+      if (sideCls === 'is-right' && book.marginalia) {
+        const note = document.createElement('div');
+        note.className = 'life-lib-marginalia';
+        note.textContent = `Claude 眉批：${book.marginalia}`;
+        pageEl.append(note);
+      }
+      return pageEl;
+    };
+
+    spread.append(
+      buildPage('is-left', book.title, leftItems, true),
+      buildPage('is-right', `${book.spineTitle} · 续页`, rightItems, false),
+    );
+    hardcover.append(spread);
+
+    // Pager Controls
+    const pager = document.createElement('div');
+    pager.className = 'life-lib-pager';
+    const prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
+    prevBtn.className = 'life-lib-pager-btn';
+    prevBtn.textContent = '← 上一跨页';
+    prevBtn.disabled = curSpread <= 0;
+    prevBtn.addEventListener('click', () => {
+      if (curSpread > 0) {
+        libraryOpenPage = curSpread - 1;
+        renderLibraryCurrentView();
+      }
+    });
+
+    const pageInfo = document.createElement('span');
+    pageInfo.className = 'life-lib-pager-info';
+    pageInfo.textContent = `第 ${curSpread + 1} / ${totalSpreads} 跨页 · 支持键盘 ← / → 翻页，Esc 放回书架`;
+
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'life-lib-pager-btn';
+    nextBtn.textContent = '下一跨页 →';
+    nextBtn.disabled = curSpread >= totalSpreads - 1;
+    nextBtn.addEventListener('click', () => {
+      if (curSpread < totalSpreads - 1) {
+        libraryOpenPage = curSpread + 1;
+        renderLibraryCurrentView();
+      }
+    });
+
+    pager.append(prevBtn, pageInfo, nextBtn);
+    hardcover.append(pager);
+    wrap.append(hardcover);
+    content.append(wrap);
+
+    setLibraryGuidance(`正在翻阅：《${book.title}》`, book.guidance || '使用方向键 ← / → 翻页，按 Esc 放回胡桃木书架。');
+  }
+
+  function renderLibraryShelfView(content, shelfObj) {
+    const banner = document.createElement('div');
+    banner.className = 'life-lib-shelf-banner';
+    banner.setAttribute('data-shelf', shelfObj.key);
+    const bTitle = document.createElement('div');
+    bTitle.className = 'life-lib-shelf-banner-title';
+    bTitle.textContent = `${shelfObj.name} · ${shelfObj.subtitle}`;
+    const bStat = document.createElement('span');
+    bStat.className = 'life-lib-shelf-banner-stat';
+    bStat.textContent = shelfObj.statText;
+    banner.append(bTitle, bStat);
+    content.append(banner);
+
+    for (const tier of shelfObj.tiers) {
+      const tierEl = document.createElement('section');
+      tierEl.className = tier.sunlit ? 'life-lib-tier is-sunlit' : 'life-lib-tier';
+      const tag = document.createElement('span');
+      tag.className = 'life-lib-tier-tag';
+      tag.textContent = tier.tag;
+      tierEl.append(tag);
+
+      const row = document.createElement('div');
+      row.className = 'life-lib-tier-row';
+
+      for (const book of tier.books) {
+        const count = book.entries.length;
+        const spineW = Math.max(52, Math.min(84, 52 + Math.round(Math.sqrt(count) * 7)));
+        const spineH = Math.max(136, Math.min(164, 140 + (book.ribbon ? 14 : 0) + Math.min(10, count)));
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `life-lib-spine tone-${book.tone || 'walnut'}`;
+        btn.style.setProperty('--spine-w', `${spineW}px`);
+        btn.style.setProperty('--spine-h', `${spineH}px`);
+        btn.setAttribute('aria-label', `${book.title}（${book.countLabel}）`);
+
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'life-lib-spine-title';
+        titleSpan.textContent = book.spineTitle;
+
+        const cntSpan = document.createElement('span');
+        cntSpan.className = 'life-lib-spine-count';
+        cntSpan.textContent = book.countLabel;
+
+        btn.append(titleSpan, cntSpan);
+        if (book.ribbon) {
+          const rib = document.createElement('span');
+          rib.className = 'life-lib-spine-ribbon';
+          btn.append(rib);
+        }
+
+        btn.addEventListener('mouseenter', () => {
+          setLibraryGuidance(`准备抽出：《${book.title}》`, book.guidance);
+        });
+        btn.addEventListener('focus', () => {
+          setLibraryGuidance(`准备抽出：《${book.title}》`, book.guidance);
+        });
+        btn.addEventListener('click', () => openLibraryBook(book.id, 0));
+        row.append(btn);
+      }
+
+      if (tier.showBottles) {
+        const bottlesWrap = document.createElement('div');
+        bottlesWrap.className = 'life-lib-bottles-group';
+        const bottleItems = [
+          ...(shelfObj.bottles || []).slice(0, 3).map((b, idx) => ({
+            label: formatShortDate(b.ts || b.created_at).slice(5, 10) || `瓶#${idx + 1}`,
+            height: [76, 68, 82][idx % 3],
+            bookId: 'diary:bottles',
+            page: Math.floor(idx / 4),
+            hint: `拆开漂流瓶：「${String(b.text || b.message || '').slice(0, 36)}」`,
+          })),
+          ...(shelfObj.drafts || []).slice(0, 2).map((d, idx) => ({
+            label: '密语',
+            height: 64 + (idx % 2) * 10,
+            bookId: 'diary:drafts',
+            page: Math.floor(idx / 4),
+            hint: `拆开未寄出草稿：「${String(d.title || d.text || '').slice(0, 36)}」`,
+          })),
+        ];
+        const displayBottles = bottleItems.length
+          ? bottleItems.slice(0, 4)
+          : [
+              { label: '星愿', height: 74, bookId: 'diary:bottles', page: 0, hint: '窗边空星光瓶 · 去南湖投一只漂流瓶就会在这里发亮。' },
+              { label: '心笺', height: 64, bookId: 'diary:drafts', page: 0, hint: '存放她未寄出的深夜草稿。' },
+            ];
+        for (const item of displayBottles) {
+          const bBtn = document.createElement('button');
+          bBtn.type = 'button';
+          bBtn.className = 'life-lib-bottle-btn';
+          bBtn.style.setProperty('--bottle-h', `${item.height}px`);
+          bBtn.setAttribute('aria-label', item.hint);
+          const cork = document.createElement('span');
+          cork.className = 'life-lib-bottle-cork';
+          const neck = document.createElement('span');
+          neck.className = 'life-lib-bottle-neck';
+          const body = document.createElement('span');
+          body.className = 'life-lib-bottle-body';
+          const btag = document.createElement('span');
+          btag.className = 'life-lib-bottle-tag';
+          btag.textContent = item.label;
+          body.append(btag);
+          bBtn.append(cork, neck, body);
+          bBtn.addEventListener('mouseenter', () => setLibraryGuidance('窗边星光漂流瓶', item.hint));
+          bBtn.addEventListener('click', () => openLibraryBook(item.bookId, item.page));
+          bottlesWrap.append(bBtn);
+        }
+        row.append(bottlesWrap);
+
+        const callout = document.createElement('div');
+        callout.className = 'life-lib-bottle-callout';
+        const cStrong = document.createElement('strong');
+        cStrong.textContent = '星光漂流瓶';
+        const cTxt = document.createTextNode('点击任意发光小蓝瓶，直接拆开她的心事笺或未寄出的草稿。');
+        callout.append(cStrong, cTxt);
+        row.append(callout);
+      } else {
+        const stack = document.createElement('div');
+        stack.className = 'life-lib-decor-stack';
+        stack.setAttribute('aria-hidden', 'true');
+        for (const cls of ['b1', 'b2', 'b3']) {
+          const db = document.createElement('span');
+          db.className = `life-lib-decor-book ${cls}`;
+          stack.append(db);
+        }
+        row.append(stack);
+      }
+
+      const plank = document.createElement('div');
+      plank.className = 'life-lib-plank';
+      tierEl.append(row, plank);
+      content.append(tierEl);
+    }
+
+    setLibraryGuidance(`馆长 Claude · ${shelfObj.name}`, `${shelfObj.subtitle}。悬停书脊查看导读，点击抽出来双页翻阅。`);
+  }
+
+  function renderLibraryCurrentView() {
+    const content = byId('life-library-content');
+    if (!content) return;
+    document.querySelectorAll('[data-lib-tab]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-lib-tab') === activeLibraryTab && !librarySearchQuery.trim());
+    });
+    content.textContent = '';
+    syncLibraryResumeButton();
+
+    if (!libraryCatalog) {
+      const loading = document.createElement('div');
+      loading.className = 'life-lib-shelf-banner';
+      loading.textContent = 'Claude 正在绿灯桌旁为你整理三座胡桃木书架…';
+      content.append(loading);
+      return;
+    }
+
+    if (librarySearchQuery.trim()) {
+      renderLibrarySearchResults(content, librarySearchQuery);
+      return;
+    }
+
+    if (libraryOpenBookId) {
+      const book = findLibraryBook(libraryOpenBookId);
+      if (book) {
+        renderLibraryBookSpread(content, book);
+        return;
+      }
+      libraryOpenBookId = '';
+    }
+
+    const shelfObj = libraryCatalog.shelves[activeLibraryTab] || libraryCatalog.shelves.memory;
+    renderLibraryShelfView(content, shelfObj);
+  }
+
+  async function renderLibraryPanel(tab = activeLibraryTab, opts = {}) {
+    activeLibraryTab = normalizeLibraryShelf(tab);
+    if (!opts.keepBook) {
+      libraryOpenBookId = String(opts.bookId || '');
+      libraryOpenPage = Math.max(0, Number(opts.page) || 0);
+    }
+    if (!opts.keepSearch) {
+      librarySearchQuery = '';
+      const searchInput = byId('life-library-search-input');
+      const clearBtn = byId('life-library-search-clear');
+      if (searchInput) searchInput.value = '';
+      if (clearBtn) clearBtn.hidden = true;
+    }
+    renderLibraryCurrentView();
+    await ensureLibraryData(Boolean(opts.force));
+    renderLibraryCurrentView();
+    if (opts.focusSearch) {
+      requestAnimationFrame(() => byId('life-library-search-input')?.focus());
+    }
+  }
+
+  async function openLibraryPanel(tab = 'memory', opts = {}) {
     closeAllModals();
     closePopovers();
     const panel = byId('life-library-panel');
     if (!panel) return;
     panel.hidden = false;
-    await renderLibraryPanel(tab);
+    await renderLibraryPanel(tab, opts);
   }
 
   function syncTownClock() {
@@ -2570,55 +3647,38 @@
       return;
     }
 
-    const top = document.createElement('div');
-    top.className = 'life-board-status-top';
-    const title = document.createElement('strong');
-    const tempPart = ts.temp_c !== null && ts.temp_c !== undefined ? ` ${ts.temp_c}℃` : '';
-    const intPart = ts.weather_intensity_label ? `（${ts.weather_intensity_label}）` : '';
-    title.textContent = `${ts.city || '溪畔慢街'} · ${ts.weather_label || '晴朗'}${intPart}${tempPart}`;
-    const clockSpan = document.createElement('span');
-    clockSpan.className = 'muted';
-    clockSpan.textContent = `${ts.day_phase || '白昼'} ${ts.local_time || ''}`.trim();
-    top.append(title, clockSpan);
-
-    const pills = document.createElement('div');
-    pills.className = 'life-board-status-pills';
-    const addPill = (text, cls = '') => {
-      const p = document.createElement('span');
-      p.className = cls ? `life-status-pill ${cls}` : 'life-status-pill';
-      p.textContent = text;
-      pills.append(p);
+    const addLine = (keyText, valText, extraCls = '') => {
+      const row = document.createElement('div');
+      row.className = extraCls ? `life-gazette-line ${extraCls}` : 'life-gazette-line';
+      const k = document.createElement('span');
+      k.className = 'life-gazette-key';
+      k.textContent = keyText;
+      const v = document.createElement('span');
+      v.textContent = valText;
+      row.append(k, v);
+      el.append(row);
     };
 
-    const modeMap = { work: '💼 工作中锁定', chat_active: '💬 聊天陪伴中', autonomous: '🌿 自主活动中' };
-    addPill(modeMap[ts.priority_mode] || '🌿 自主活动中', ts.priority_mode === 'autonomous' ? 'is-live' : 'is-accent');
+    const tempPart = ts.temp_c !== null && ts.temp_c !== undefined ? ` ${ts.temp_c}℃` : '';
+    const phaseTime = `${ts.day_phase || '白昼'} ${ts.local_time || ''}`.trim();
+    addLine('天象', `${ts.city || '溪畔慢街'} · ${ts.weather_label || '晴朗'}${tempPart}${phaseTime ? ` · ${phaseTime}` : ''}`);
 
-    if (ts.theater_active) {
-      addPill(`🍵 茶话会进行中 · ${locLabel(ts.theater_location || 'town:cafe')}`, 'is-accent');
-    }
-    const sched = ts.scheduler || {};
-    if (sched.enabled) {
-      const tickTxt = sched.auto_tick_count > 0 ? `自动心跳 ${sched.auto_tick_count} 次` : '自动心跳待命中';
-      addPill(`⏱️ ${tickTxt}`, 'is-live');
-    } else {
-      addPill('⏱️ 手动心跳');
-    }
-    if (Number(ts.custom_structure_count || 0) > 0) {
-      addPill(`🏡 山谷自建 ${ts.custom_structure_count} 座`);
-    }
-    const nbCount = Array.isArray(st?.neighbors) ? st.neighbors.length : 0;
-    if (nbCount > 0) {
-      addPill(`👥 在镇住民 ${nbCount + 1} 位`);
-    }
-    if (Number(ts.mcp_active_count || 0) > 0) {
-      const deg = Number(ts.mcp_degraded_count || 0);
-      addPill(
-        deg > 0 ? `🔌 地标实源 ${ts.mcp_active_count}（${deg} 降级）` : `🔌 地标实源 ${ts.mcp_active_count} 就绪`,
-        deg > 0 ? 'is-accent' : 'is-live',
-      );
-    }
+    const modeMap = { work: '工作中锁定', chat_active: '聊天陪伴中', autonomous: '自主活动中' };
+    const shells = Number(st?.wallet?.shells ?? st?.shells ?? 0);
+    const customCnt = Number(ts.custom_structure_count || 0);
+    const atmoParts = [modeMap[ts.priority_mode] || '自主活动中'];
+    if (shells > 0) atmoParts.push(`贝壳 ${shells}`);
+    if (customCnt > 0) atmoParts.push(`山谷已建 ${customCnt} 座`);
+    if (ts.theater_active) atmoParts.push(`茶话会进行中（${locLabel(ts.theater_location || 'town:cafe')}）`);
+    addLine('氛围', atmoParts.join(' · '));
 
-    el.append(top, pills);
+    const compLoc = locLabel(st?.location || 'home:sofa');
+    addLine('搭档', `${currentPersonaName}此刻在「${compLoc}」`, 'is-companion');
+
+    const summonBtn = byId('life-bulletin-summon-comp');
+    if (summonBtn) {
+      summonBtn.textContent = `广场 · 叫上${currentPersonaName}来水鸟广场碰头`;
+    }
   }
 
   function renderInspectorDrawer() {
@@ -2741,6 +3801,34 @@
         empty.className = 'muted';
         empty.textContent = '把 txt/md 放到 data/her_desk/ 她就会慢慢阅读；或点心事墙写便签。';
         arcsEl.append(empty);
+      }
+
+      // Populate Overview corkboard bottom sticky-note & shelf teasers
+      const noteTitleEl = byId('life-bulletin-note-title');
+      const noteTimeEl = byId('life-bulletin-note-time');
+      const noteTeaserEl = byId('life-bulletin-note-teaser');
+      if (noteTitleEl) noteTitleEl.textContent = `${currentPersonaName} · 心事墙便签`;
+      const latestDraft = drafts.length ? drafts[drafts.length - 1] : null;
+      if (noteTimeEl) noteTimeEl.textContent = latestDraft?.reason ? String(latestDraft.reason) : '';
+      if (noteTeaserEl) {
+        noteTeaserEl.textContent = latestDraft?.text
+          ? String(latestDraft.text).slice(0, 88)
+          : (st?.bubble ? `「${st.bubble}」` : '点公寓心事墙写下想说的话，或等她散步回来悄悄留便签。');
+      }
+      const shelfTeaserEl = byId('life-bulletin-shelf-teaser');
+      if (shelfTeaserEl) {
+        shelfTeaserEl.textContent = '';
+        const topArc = arcsObj[0];
+        const line1 = document.createElement('div');
+        line1.textContent = topArc
+          ? `在读：《${topArc.title || topArc.arc_id}》 ${Number(topArc.progress_pct || 0)}%`
+          : '在读：书桌暂空（放入 data/her_desk/ 自动阅读）';
+        const shelfArr = Array.isArray(st?.shelf_items) ? [...st.shelf_items].reverse() : [];
+        const line2 = document.createElement('div');
+        line2.textContent = shelfArr.length
+          ? `藏品：${shelfArr.slice(0, 3).map((x) => x.title || '小物件').join(' · ')}`
+          : '藏品：置物架还是空的，点下方按钮送她第一件礼物~';
+        shelfTeaserEl.append(line1, line2);
       }
     }
 
@@ -2964,7 +4052,8 @@
   }
 
   function setBoardTab(tabName) {
-    const clean = ['journal', 'residents', 'mods'].includes(tabName) ? tabName : 'journal';
+    const mapped = tabName === 'overview' ? 'residents' : tabName;
+    const clean = ['residents', 'journal', 'mods'].includes(mapped) ? mapped : 'residents';
     activeBoardTab = clean;
     document.querySelectorAll('.life-board-tab').forEach((btn) => {
       const on = btn.dataset.boardTab === clean;
@@ -2975,6 +4064,7 @@
       pane.hidden = pane.dataset.boardPane !== clean;
     });
     if (clean === 'residents') {
+      renderBoardTownStatus();
       renderBoardResidents();
       if (!neighborProfiles.length) void loadNeighborProfiles();
     } else if (clean === 'mods') {
@@ -3007,21 +4097,81 @@
       ? neighborProfiles
       : (Array.isArray(worldState?.neighbors) ? worldState.neighbors : []);
 
-    // Companion card first
-    const compCard = document.createElement('div');
+    const countRibbon = byId('life-bulletin-residents-count');
+    if (countRibbon) {
+      countRibbon.textContent = `在镇住民去向墙 · ${profiles.length + 1} 位`;
+    }
+
+    const spriteClassFor = (id) => {
+      if (id === 'claude') return 'is-claude';
+      if (id === 'qwen') return 'is-qwen';
+      if (id === 'grok') return 'is-grok';
+      return 'is-whale';
+    };
+    const pinClassFor = (id) => {
+      if (id === 'claude') return 'is-rust';
+      if (id === 'qwen') return 'is-indigo';
+      if (id === 'grok') return 'is-gold';
+      return 'is-blue';
+    };
+    const accentFor = (id, fallback) => {
+      if (fallback) return fallback;
+      if (id === 'claude') return '#a64e2a';
+      if (id === 'qwen') return '#42569e';
+      if (id === 'grok') return '#98621a';
+      return '#365882';
+    };
+
+    // 1) Companion Pinned Postcard
+    const compCard = document.createElement('article');
     compCard.className = 'life-resident-card';
-    const compHead = document.createElement('div');
-    compHead.className = 'life-resident-head';
-    const compTitle = document.createElement('div');
-    compTitle.className = 'life-resident-title-group';
+    const compPin = document.createElement('span');
+    compPin.className = 'life-pin is-blue life-resident-pin-top';
+    compCard.append(compPin);
+
+    const compTop = document.createElement('div');
+    compTop.className = 'life-resident-postcard-top';
+    const compPortrait = document.createElement('div');
+    compPortrait.className = 'life-resident-portrait-box is-whale';
+    const compSprite = document.createElement('div');
+    compSprite.className = 'life-resident-sprite is-whale';
+    compPortrait.append(compSprite);
+
+    const compInfo = document.createElement('div');
+    compInfo.className = 'life-resident-info-col';
+    const compNameRow = document.createElement('div');
+    compNameRow.className = 'life-resident-name-row';
     const cName = document.createElement('strong');
-    cName.textContent = `${currentPersonaName}（主角搭档）`;
-    const cSub = document.createElement('small');
-    cSub.textContent = '温馨栖隅公寓 · 你的跨屏数字生命搭档';
-    compTitle.append(cName, cSub);
+    cName.textContent = currentPersonaName;
+    cName.style.color = '#365882';
+    const compMoodStamp = document.createElement('span');
+    compMoodStamp.className = 'life-resident-mood-stamp';
+    compMoodStamp.textContent = worldState?.mood?.label || '平静惬意';
+    compNameRow.append(cName, compMoodStamp);
+
+    const cRole = document.createElement('div');
+    cRole.className = 'life-resident-role-sub';
+    cRole.textContent = '主角搭档 · 温馨公寓';
+    const compLive = document.createElement('div');
+    compLive.className = 'life-resident-live';
+    compLive.textContent = `此刻：${locLabel(worldState?.location || 'home:sofa')}`;
+    compInfo.append(compNameRow, cRole, compLive);
+    compTop.append(compPortrait, compInfo);
+    compCard.append(compTop);
+
+    const compThought = document.createElement('p');
+    compThought.className = 'life-resident-thought';
+    const cues = Array.isArray(worldState?.brain_cues) ? worldState.brain_cues.filter(Boolean) : [];
+    compThought.textContent = worldState?.bubble
+      ? `「${worldState.bubble}」`
+      : (cues.length ? `惦记着：${cues.slice(0, 2).join('；')}` : '「正安静待在小屋里等你随时来找我聊天~」');
+    compCard.append(compThought);
+
+    const compActions = document.createElement('div');
+    compActions.className = 'life-resident-card-actions';
     const goCompBtn = document.createElement('button');
     goCompBtn.type = 'button';
-    goCompBtn.className = 'surf-mini-btn';
+    goCompBtn.className = 'life-signpost-btn';
     goCompBtn.textContent = '去找 TA';
     goCompBtn.addEventListener('click', () => {
       const targetScene = normScene(worldState?.scene, 'home');
@@ -3030,26 +4180,16 @@
       terrariumFollowNpc = true;
       syncViewModeUi();
     });
-    compHead.append(compTitle, goCompBtn);
-    const compLive = document.createElement('div');
-    compLive.className = 'life-resident-live';
-    const compMood = worldState?.mood?.label || '平静';
-    const compFatigue = Math.round(Number(worldState?.drives?.fatigue || 0) * 100);
-    compLive.textContent = `此刻：${locLabel(worldState?.location || 'home:sofa')} · ${compMood} · 疲惫 ${compFatigue}%`;
-    compCard.append(compHead, compLive);
-    if (worldState?.bubble) {
-      const compThought = document.createElement('p');
-      compThought.className = 'life-resident-thought';
-      compThought.textContent = `「${worldState.bubble}」`;
-      compCard.append(compThought);
-    }
-    const cues = Array.isArray(worldState?.brain_cues) ? worldState.brain_cues.filter(Boolean) : [];
-    if (cues.length) {
-      const cueP = document.createElement('p');
-      cueP.className = 'life-resident-sub';
-      cueP.textContent = `惦记着你最近在关注：${cues.slice(0, 2).join('；')}`;
-      compCard.append(cueP);
-    }
+    const compTeaBtn = document.createElement('button');
+    compTeaBtn.type = 'button';
+    compTeaBtn.className = 'life-signpost-btn is-primary';
+    compTeaBtn.textContent = '邀茶话会';
+    compTeaBtn.addEventListener('click', () => {
+      setDrawerOpen(false);
+      void triggerGroupTheater({ triggerKind: 'auto', participants: ['deepseek', 'claude', 'qwen'] });
+    });
+    compActions.append(goCompBtn, compTeaBtn);
+    compCard.append(compActions);
     listEl.append(compCard);
 
     if (!profiles.length) {
@@ -3060,28 +4200,68 @@
       return;
     }
 
+    // 2) Neighbor Pinned Postcards (Claude / Qwen / Grok)
     for (const prof of profiles) {
       const nid = String(prof.id || '');
       const live = liveMap.get(nid) || prof;
-      const card = document.createElement('div');
+      const card = document.createElement('article');
       card.className = 'life-resident-card';
 
-      const head = document.createElement('div');
-      head.className = 'life-resident-head';
-      const titleGroup = document.createElement('div');
-      titleGroup.className = 'life-resident-title-group';
+      const pin = document.createElement('span');
+      pin.className = `life-pin ${pinClassFor(nid)} life-resident-pin-top`;
+      card.append(pin);
+
+      const top = document.createElement('div');
+      top.className = 'life-resident-postcard-top';
+      const sprCls = spriteClassFor(nid);
+      const portrait = document.createElement('div');
+      portrait.className = `life-resident-portrait-box ${sprCls}`;
+      const sprite = document.createElement('div');
+      sprite.className = `life-resident-sprite ${sprCls}`;
+      portrait.append(sprite);
+
+      const info = document.createElement('div');
+      info.className = 'life-resident-info-col';
+      const nameRow = document.createElement('div');
+      nameRow.className = 'life-resident-name-row';
       const strong = document.createElement('strong');
       strong.textContent = prof.name || nid;
-      if (prof.accent) strong.style.color = prof.accent;
-      const small = document.createElement('small');
-      small.textContent = prof.title || '栖隅住民';
-      titleGroup.append(strong, small);
+      strong.style.color = accentFor(nid, prof.accent);
+      nameRow.append(strong);
+      const moodLbl = live.mood_label || prof.mood_label;
+      if (moodLbl) {
+        const moodStamp = document.createElement('span');
+        moodStamp.className = 'life-resident-mood-stamp';
+        moodStamp.textContent = moodLbl;
+        nameRow.append(moodStamp);
+      }
 
-      const headBtns = document.createElement('div');
-      headBtns.className = 'life-actions-row';
+      const roleSub = document.createElement('div');
+      roleSub.className = 'life-resident-role-sub';
+      roleSub.textContent = prof.title || '栖隅住民';
+
+      const liveTag = document.createElement('div');
+      liveTag.className = 'life-resident-live';
+      const livePlace = locLabel(live.location || '');
+      liveTag.textContent = `此刻：${livePlace}`;
+
+      info.append(nameRow, roleSub, liveTag);
+      top.append(portrait, info);
+      card.append(top);
+
+      const thoughtTxt = live.live_thought || prof.live_thought || live.status_text || prof.contrast_summary || '';
+      if (thoughtTxt) {
+        const thoughtP = document.createElement('p');
+        thoughtP.className = 'life-resident-thought';
+        thoughtP.textContent = thoughtTxt.startsWith('「') ? thoughtTxt : `「${thoughtTxt}」`;
+        card.append(thoughtP);
+      }
+
+      const acts = document.createElement('div');
+      acts.className = 'life-resident-card-actions';
       const goBtn = document.createElement('button');
       goBtn.type = 'button';
-      goBtn.className = 'surf-mini-btn';
+      goBtn.className = 'life-signpost-btn';
       goBtn.textContent = '去找 TA';
       goBtn.addEventListener('click', () => {
         const targetScene = normScene(live.interior_scene || live.scene, 'town');
@@ -3098,96 +4278,34 @@
       });
       const teaBtn = document.createElement('button');
       teaBtn.type = 'button';
-      teaBtn.className = 'surf-mini-btn';
-      teaBtn.textContent = '🍵 茶话会';
+      teaBtn.className = 'life-signpost-btn is-primary';
+      teaBtn.textContent = '邀茶话会';
       teaBtn.addEventListener('click', () => {
         setDrawerOpen(false);
         const partner = nid === 'grok' ? 'claude' : 'grok';
         void triggerGroupTheater({ triggerKind: 'auto', participants: [nid, partner, 'deepseek'] });
       });
-      headBtns.append(goBtn, teaBtn);
-      head.append(titleGroup, headBtns);
-
-      const badges = document.createElement('div');
-      badges.className = 'life-resident-badges';
-      const liveTag = document.createElement('div');
-      liveTag.className = 'life-resident-live';
-      const livePlace = locLabel(live.location || '');
-      const statusTxt = live.status_text ? ` · ${live.status_text}` : '';
-      liveTag.textContent = `此刻：${livePlace}${statusTxt}`;
-      badges.append(liveTag);
-
-      const moodLbl = live.mood_label || prof.mood_label;
-      if (moodLbl) {
-        const moodPill = document.createElement('span');
-        moodPill.className = 'life-resident-mood';
-        moodPill.textContent = `心情：${moodLbl}`;
-        badges.append(moodPill);
-      }
-
-      card.append(head, badges);
-
-      const thoughtTxt = live.live_thought || prof.live_thought;
-      if (thoughtTxt) {
-        const thoughtP = document.createElement('p');
-        thoughtP.className = 'life-resident-thought';
-        thoughtP.textContent = `💭 ${thoughtTxt}`;
-        card.append(thoughtP);
-      }
-
-      const bondScore = Math.max(0, Math.min(100, Number(live.bond_score ?? prof.bond_score ?? 15)));
-      const bondTier = String(live.bond_tier || prof.bond_tier || '初识邻里');
-      const bondBox = document.createElement('div');
-      bondBox.className = 'life-resident-bond';
-      const bondHead = document.createElement('div');
-      bondHead.className = 'life-resident-bond-head';
-      const bTierEl = document.createElement('span');
-      bTierEl.textContent = `街坊默契 · ${bondTier}`;
-      const bScoreEl = document.createElement('strong');
-      bScoreEl.textContent = `${bondScore}/100`;
-      bondHead.append(bTierEl, bScoreEl);
-      const bTrack = document.createElement('div');
-      bTrack.className = 'life-drive-track';
-      const bFill = document.createElement('div');
-      bFill.className = 'life-drive-fill';
-      bFill.style.width = `${bondScore}%`;
-      bTrack.append(bFill);
-      bondBox.append(bondHead, bTrack);
-      card.append(bondBox);
-
-      const mems = Array.isArray(live.memories) && live.memories.length
-        ? live.memories
-        : (Array.isArray(prof.memories) ? prof.memories : []);
-      if (mems.length) {
-        const memWrap = document.createElement('div');
-        memWrap.className = 'life-resident-memories';
-        for (const m of mems.slice(-2).reverse()) {
-          const item = document.createElement('div');
-          item.className = 'life-resident-memory-item';
-          item.textContent = `最近共同回忆：${m}`;
-          memWrap.append(item);
-        }
-        card.append(memWrap);
-      }
-
-      if (prof.contrast_summary) {
-        const cP = document.createElement('p');
-        cP.className = 'life-resident-meta';
-        cP.textContent = `反差萌点：${prof.contrast_summary}`;
-        card.append(cP);
-      } else if (prof.persona_brief) {
-        const brief = document.createElement('p');
-        brief.className = 'life-resident-meta';
-        brief.textContent = prof.persona_brief;
-        card.append(brief);
-      }
+      acts.append(goBtn, teaBtn);
+      card.append(acts);
 
       const details = document.createElement('details');
       details.className = 'life-resident-details';
       const summary = document.createElement('summary');
-      summary.textContent = '展开完整人设档案、小癖好与关系网';
+      const bondScore = Math.max(0, Math.min(100, Number(live.bond_score ?? prof.bond_score ?? 15)));
+      const bondTier = String(live.bond_tier || prof.bond_tier || '初识邻里');
+      summary.textContent = `档案与默契 · ${bondTier} (${bondScore}/100)`;
       const dBody = document.createElement('div');
       dBody.className = 'life-resident-details-body';
+
+      const mems = Array.isArray(live.memories) && live.memories.length
+        ? live.memories
+        : (Array.isArray(prof.memories) ? prof.memories : []);
+      for (const m of mems.slice(-2).reverse()) {
+        const item = document.createElement('div');
+        item.className = 'life-resident-memory-item';
+        item.textContent = `最近共同回忆：${m}`;
+        dBody.append(item);
+      }
       if (prof.persona_brief) {
         const briefP = document.createElement('p');
         briefP.className = 'life-resident-meta';
@@ -3206,28 +4324,12 @@
         styleP.textContent = `说话风格：${prof.speech_style}`;
         dBody.append(styleP);
       }
-      if (prof.likes) {
-        const likesP = document.createElement('p');
-        likesP.className = 'life-resident-sub';
-        likesP.textContent = `偏好：${prof.likes}`;
-        dBody.append(likesP);
-      }
       if (prof.schedule_summary) {
         const schedP = document.createElement('p');
         schedP.className = 'life-resident-sub';
         schedP.textContent = `日常作息：${prof.schedule_summary}`;
         dBody.append(schedP);
       }
-      if (Array.isArray(prof.pair_notes) && prof.pair_notes.length) {
-        for (const pn of prof.pair_notes) {
-          const pEl = document.createElement('p');
-          pEl.className = 'life-resident-sub';
-          pEl.textContent = `🤝 ${pn}`;
-          dBody.append(pEl);
-        }
-      }
-      details.append(summary, dBody);
-      card.append(details);
 
       const noteRow = document.createElement('div');
       noteRow.className = 'life-resident-note-row';
@@ -3258,7 +4360,10 @@
         }
       });
       noteRow.append(input, saveBtn);
-      card.append(noteRow);
+      dBody.append(noteRow);
+
+      details.append(summary, dBody);
+      card.append(details);
       listEl.append(card);
     }
   }
@@ -4743,6 +5848,7 @@
       rafId = 0;
     }
     lastRafTs = 0;
+    lastRenderFrameTs = 0;
     if (miniLoopTimer) {
       clearInterval(miniLoopTimer);
       miniLoopTimer = null;
@@ -4752,9 +5858,14 @@
   function rafFrame(ts) {
     rafId = 0;
     if (document.hidden || !isTownMode()) return;
+    if (townTargetFps < 60 && lastRenderFrameTs > 0 && (ts - lastRenderFrameTs) < 31) {
+      rafId = requestAnimationFrame(rafFrame);
+      return;
+    }
+    lastRenderFrameTs = ts;
     const dt = lastRafTs > 0
-      ? Math.min(0.05, Math.max(0.001, (ts - lastRafTs) / 1000))
-      : 1 / 60;
+      ? Math.min(0.06, Math.max(0.001, (ts - lastRafTs) / 1000))
+      : 1 / townTargetFps;
     lastRafTs = ts;
 
     animAccum += dt;
@@ -4776,17 +5887,27 @@
   function syncLoop() {
     if (document.hidden) {
       stopAllLoops();
+      if (memoryHibernateEnabled && !hiddenHibernateTimer) {
+        hiddenHibernateTimer = setTimeout(() => {
+          hiddenHibernateTimer = null;
+          if (document.hidden) pruneTownMemory({ forceDeep: true });
+        }, 25000);
+      }
       return;
+    }
+    if (hiddenHibernateTimer) {
+      clearTimeout(hiddenHibernateTimer);
+      hiddenHibernateTimer = null;
     }
     if (isTownMode()) {
       if (miniLoopTimer) {
         clearInterval(miniLoopTimer);
         miniLoopTimer = null;
       }
-      stepMiniSmoothCamera(0.05);
       renderAllCanvases();
       if (!rafId) {
         lastRafTs = 0;
+        lastRenderFrameTs = 0;
         rafId = requestAnimationFrame(rafFrame);
       }
       return;
@@ -4795,13 +5916,19 @@
       cancelAnimationFrame(rafId);
       rafId = 0;
       lastRafTs = 0;
+      lastRenderFrameTs = 0;
     }
-    stepMiniSmoothCamera(0.2);
-    renderAllCanvases();
+    if (miniTerrariumHidden) {
+      if (miniLoopTimer) {
+        clearInterval(miniLoopTimer);
+        miniLoopTimer = null;
+      }
+      return;
+    }
     if (!miniLoopTimer) {
       // Folded 260x130 desktop terrarium smart tracker runs at low-power 5 FPS (200ms) & pauses when hidden!
       miniLoopTimer = setInterval(() => {
-        if (document.hidden || isTownMode()) return;
+        if (document.hidden || isTownMode() || miniTerrariumHidden) return;
         animTick += 1;
         stepSimulation(0.2, true);
         stepMiniSmoothCamera(0.2);
@@ -4809,10 +5936,13 @@
         if (animTick % 150 === 0) syncTownClock();
       }, 200);
     }
+    stepMiniSmoothCamera(0.2);
+    renderAllCanvases();
   }
 
-  function setDrawerOpen(open) {
+  function setDrawerOpen(open, preferredTab) {
     const drawer = byId('life-world-drawer');
+    const backdrop = byId('life-bulletin-backdrop');
     const inspectorBtn = byId('life-town-inspector-btn');
     if (!drawer) return;
     if (drawerCloseTimer) {
@@ -4823,9 +5953,12 @@
     if (open) {
       window.whaleAgentDrawer?.close?.();
       window.whaleSurf?.closeDrawer?.();
+      if (preferredTab) activeBoardTab = preferredTab;
       drawer.hidden = false;
+      if (backdrop) backdrop.hidden = false;
       requestAnimationFrame(() => {
         drawer.classList.add('is-open');
+        if (backdrop) backdrop.classList.add('is-open');
         document.body.classList.add('life-world-drawer-open');
         setBoardTab(activeBoardTab);
         renderInspectorDrawer();
@@ -4833,10 +5966,14 @@
       });
     } else {
       drawer.classList.remove('is-open');
+      if (backdrop) backdrop.classList.remove('is-open');
       document.body.classList.remove('life-world-drawer-open');
       drawerCloseTimer = setTimeout(() => {
         drawerCloseTimer = null;
-        if (!drawer.classList.contains('is-open')) drawer.hidden = true;
+        if (!drawer.classList.contains('is-open')) {
+          drawer.hidden = true;
+          if (backdrop) backdrop.hidden = true;
+        }
       }, 240);
     }
   }
@@ -4913,8 +6050,12 @@
     document.body.classList.remove('life-town-mode', 'life-town-chat-collapsed');
     const stage = byId('life-town-stage');
     if (stage) stage.hidden = true;
+    miniSmoothCam.scene = '';
+    miniSmoothCam.x = NaN;
+    miniSmoothCam.y = NaN;
     syncViewModeUi();
     syncChatToggleBtn();
+    pruneTownMemory();
     syncLoop();
   }
 
@@ -5035,8 +6176,22 @@
     });
 
     byId('life-town-exit-btn')?.addEventListener('click', () => exitTownMode());
-    byId('life-town-inspector-btn')?.addEventListener('click', () => setDrawerOpen(!isDrawerOpen()));
+    byId('life-town-inspector-btn')?.addEventListener('click', () => setDrawerOpen(!isDrawerOpen(), 'residents'));
     byId('life-world-close')?.addEventListener('click', () => setDrawerOpen(false));
+    byId('life-bulletin-backdrop')?.addEventListener('click', () => setDrawerOpen(false));
+    byId('life-bulletin-go-sandbox')?.addEventListener('click', () => {
+      setDrawerOpen(false);
+      switchScene('sandbox', '穿过东门 · 山谷自由领地', [3, 16]);
+    });
+    byId('life-bulletin-go-west')?.addEventListener('click', () => {
+      setDrawerOpen(false);
+      switchScene('west_peninsula', '跨过木桥 · 河西灯塔半岛', [28, 12]);
+    });
+    byId('life-bulletin-summon-comp')?.addEventListener('click', () => {
+      setDrawerOpen(false);
+      void inviteCompanionTo('town', 'town:board', '水鸟喷泉广场');
+    });
+    byId('life-bulletin-open-journal')?.addEventListener('click', () => setBoardTab('journal'));
     byId('life-town-scene-home')?.addEventListener('click', () => switchScene('home'));
     byId('life-town-scene-town')?.addEventListener('click', () => switchScene('town'));
     byId('life-town-scene-teashop')?.addEventListener('click', () => switchScene('teashop'));
@@ -5073,11 +6228,35 @@
         participants: ['qwen', 'claude', 'grok', 'deepseek'],
       });
     });
-    byId('life-library-close')?.addEventListener('click', () => closeAllModals());
+    byId('life-library-close')?.addEventListener('click', () => {
+      libraryOpenBookId = '';
+      librarySearchQuery = '';
+      closeAllModals();
+    });
     document.querySelectorAll('[data-lib-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        void renderLibraryPanel(btn.getAttribute('data-lib-tab') || 'workshop');
+        void renderLibraryPanel(btn.getAttribute('data-lib-tab') || 'memory');
       });
+    });
+    const libSearchInput = byId('life-library-search-input');
+    const libSearchClear = byId('life-library-search-clear');
+    libSearchInput?.addEventListener('input', () => {
+      librarySearchQuery = String(libSearchInput.value || '');
+      if (libSearchClear) libSearchClear.hidden = !librarySearchQuery.trim();
+      renderLibraryCurrentView();
+    });
+    libSearchClear?.addEventListener('click', () => {
+      librarySearchQuery = '';
+      if (libSearchInput) libSearchInput.value = '';
+      libSearchClear.hidden = true;
+      renderLibraryCurrentView();
+    });
+    byId('life-library-resume-btn')?.addEventListener('click', () => {
+      const last = readLastLibraryBookmark();
+      if (last?.bookId) openLibraryBook(last.bookId, Number(last.page || 0));
+    });
+    byId('life-library-write-diary-btn')?.addEventListener('click', () => {
+      void triggerLibraryWriteDiary();
     });
     byId('life-library-open-memory')?.addEventListener('click', () => {
       closeAllModals();
@@ -5589,6 +6768,44 @@
 
     // Player WASD / Arrow keyboard movement (never hijacks inputs!)
     window.addEventListener('keydown', (e) => {
+      const libPanel = byId('life-library-panel');
+      if (libPanel && !libPanel.hidden) {
+        clearHeldKeys();
+        const activeTag = String(document.activeElement?.tagName || '').toUpperCase();
+        const inSearch = document.activeElement?.id === 'life-library-search-input';
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (inSearch && librarySearchQuery.trim()) {
+            librarySearchQuery = '';
+            const inp = byId('life-library-search-input');
+            const clr = byId('life-library-search-clear');
+            if (inp) inp.value = '';
+            if (clr) clr.hidden = true;
+            renderLibraryCurrentView();
+          } else if (libraryOpenBookId) {
+            closeLibraryBook();
+          } else {
+            closeAllModals();
+          }
+          return;
+        }
+        if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT' && libraryOpenBookId) {
+          const book = findLibraryBook(libraryOpenBookId);
+          if (book) {
+            const totalSpreads = Math.max(1, Math.ceil(book.entries.length / ((book.perPage || 3) * 2)));
+            if (e.key === 'ArrowLeft' && libraryOpenPage > 0) {
+              e.preventDefault();
+              libraryOpenPage -= 1;
+              renderLibraryCurrentView();
+            } else if (e.key === 'ArrowRight' && libraryOpenPage < totalSpreads - 1) {
+              e.preventDefault();
+              libraryOpenPage += 1;
+              renderLibraryCurrentView();
+            }
+          }
+        }
+        return;
+      }
       if (!isTownMode() || hasOpenModal()) {
         clearHeldKeys();
         return;
@@ -5824,7 +7041,7 @@
         const hit = renderer.hitTestObject(viewScene, info.x, info.y, objectsCatalog, worldState);
         hoverObj = hit;
         townCanvas.style.cursor = hit ? 'pointer' : (viewMode === 'terrarium' ? 'grab' : 'default');
-        positionTooltip(hit ? `${hit.label} — ${hit.hint}` : '', e.clientX, e.clientY);
+        positionTooltip(formatObjectTooltip(hit), e.clientX, e.clientY);
       });
       townCanvas.addEventListener('mouseleave', () => {
         hoverObj = null;
@@ -5994,14 +7211,60 @@
     document.addEventListener('visibilitychange', syncLoop);
     window.addEventListener('beforeunload', () => {
       stopAllLoops();
+      if (hiddenHibernateTimer) clearTimeout(hiddenHibernateTimer);
       if (toastTimer) clearTimeout(toastTimer);
       unsubStream?.();
       unsubBackend?.();
       void window.whaleApp.lifeWorldUnsubscribe?.();
     });
+    let assetRepaintPending = false;
+    renderer?.onAssetLoaded?.(() => {
+      if (assetRepaintPending || document.hidden) return;
+      assetRepaintPending = true;
+      requestAnimationFrame(() => {
+        assetRepaintPending = false;
+        if (!document.hidden && (isTownMode() || !miniTerrariumHidden)) {
+          renderAllCanvases();
+        }
+      });
+    });
+    applyMiniTerrariumVisibility();
     syncViewModeUi();
     syncLoop();
     void refreshAndSubscribe(currentPersonaId);
+  }
+
+  function setTownFps(fps) {
+    townTargetFps = Number(fps) === 60 ? 60 : 30;
+    try { localStorage.setItem('nooki_town_fps', String(townTargetFps)); } catch { /* ignore */ }
+    lastRenderFrameTs = 0;
+  }
+
+  function setMiniTerrariumHidden(hidden) {
+    miniTerrariumHidden = Boolean(hidden);
+    try { localStorage.setItem('nooki_mini_terrarium_hidden', miniTerrariumHidden ? '1' : '0'); } catch { /* ignore */ }
+    if (!miniTerrariumHidden) {
+      miniSmoothCam.scene = '';
+      miniSmoothCam.x = NaN;
+      miniSmoothCam.y = NaN;
+    }
+    applyMiniTerrariumVisibility();
+    pruneTownMemory();
+    syncLoop();
+  }
+
+  function setMemoryHibernate(enabled) {
+    memoryHibernateEnabled = Boolean(enabled);
+    try { localStorage.setItem('nooki_memory_hibernate', memoryHibernateEnabled ? '1' : '0'); } catch { /* ignore */ }
+    if (memoryHibernateEnabled) pruneTownMemory();
+  }
+
+  function getPerfSettings() {
+    return {
+      townFps: townTargetFps,
+      miniTerrariumHidden,
+      memoryHibernateEnabled,
+    };
   }
 
   function onPersonaChanged(personaId, personaName) {
@@ -6031,6 +7294,11 @@
     openDrawer: () => setDrawerOpen(true),
     closeDrawer: () => setDrawerOpen(false),
     isDrawerOpen,
+    getPerfSettings,
+    setTownFps,
+    setMiniTerrariumHidden,
+    setMemoryHibernate,
+    pruneTownMemory,
   });
 
   if (document.readyState === 'loading') {

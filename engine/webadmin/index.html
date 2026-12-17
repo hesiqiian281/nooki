@@ -1109,6 +1109,31 @@ button.btn[disabled] {
   margin-top: 8px;
   min-height: 70px;
 }
+.persona textarea.persona-editor-ta {
+  margin-top: 6px;
+  min-height: 340px;
+  padding: 12px 14px;
+  font-size: 13.5px;
+  line-height: 1.72;
+  resize: vertical;
+}
+.persona-ta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.persona-ta-bar .hint {
+  margin: 0;
+}
+.persona-new textarea {
+  min-height: 180px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.68;
+  resize: vertical;
+}
 .persona input[type=text] {
   min-width: 150px;
   max-width: 220px;
@@ -4273,20 +4298,50 @@ document.addEventListener('click', ev=>{
 
 function buildCore(){
   const c = el('div',{class:'card'},[el('h2',{html:'基础（机器人自身设置）'})]);
-  c.appendChild(el('div',{class:'sub',html:'各功能自己的设置，去左边对应的页签改。切换厂商会自动预填默认模型、地址和之前保存的 key；保存后立刻生效、不用重启。'}));
+  c.appendChild(el('div',{class:'sub',html:'各功能自己的设置，去左边对应的页签改。点下方快捷预设可一键填入常见模型地址；保存前可先点「一键测试连通」排查 Key / 额度 / 代理问题。'}));
+  const presetBar = el('div',{class:'row',style:'flex-wrap:wrap;gap:6px;margin-bottom:8px;align-items:center'});
+  const presetLabel = el('span',{class:'hint',style:'margin:0 4px 0 0'});
+  presetLabel.textContent = '快捷预设：';
+  presetBar.appendChild(presetLabel);
+  c.appendChild(presetBar);
   (ST.core.fields||[]).forEach(f=>{
     c.appendChild(fieldRow('core',{key:f.key,type:f.type,hint:f.hint,options:f.options,value:ST.core.values[f.key]}));
   });
-  // —— 多模型：选厂商 → 预填默认模型/地址；「拉取模型列表」把该 key 可用的都列出来 ——
+  // —— 多模型：快捷预设 + 选厂商预填 + 「拉取模型列表」 + 「一键测试连通」 ——
   const prov = ST.core.providers||[];
   const byKey = k => c.querySelector('[data-key="'+k+'"]');
   const modelIn = byKey('LLM_MODEL'), visionIn = byKey('LLM_VISION_MODEL');
+  const urlIn = byKey('LLM_BASE_URL'), keyIn = byKey('LLM_API_KEY');
   attachModelMenu(modelIn);
   attachModelMenu(visionIn);
   const sel = byKey('LLM_PROVIDER');
+  const applyQuickPreset = (preset)=>{
+    if(sel && preset.provider){
+      sel.value = preset.provider;
+      sel.dispatchEvent(new Event('change'));
+    }
+    if(urlIn && preset.url !== undefined) urlIn.value = preset.url;
+    if(modelIn && preset.model !== undefined) modelIn.value = preset.model;
+    if(visionIn && preset.vision !== undefined) visionIn.value = preset.vision;
+  };
+  [
+    {label:'DeepSeek 官方', provider:'deepseek'},
+    {label:'通义千问', provider:'qwen'},
+    {label:'Kimi', provider:'moonshot'},
+    {label:'智谱 GLM', provider:'zhipu'},
+    {label:'硅基流动', provider:'siliconflow'},
+    {label:'本地 Ollama', provider:'custom', url:'http://127.0.0.1:11434/v1', model:'qwen2.5:7b', vision:''},
+    {label:'OpenAI 兼容中转', provider:'custom', url:'https://api.openai.com/v1', model:'gpt-4o-mini', vision:''},
+  ].forEach(preset=>{
+    const pb = el('button',{class:'btn ghost',style:'padding:4px 10px;font-size:12px',onclick:e=>{
+      applyQuickPreset(preset);
+      flash(e.target,'已填入「'+preset.label+'」预设，填好 Key 后可测试连通',true);
+    }});
+    pb.textContent = preset.label;
+    presetBar.appendChild(pb);
+  });
   if(sel && prov.length){
     let oldProvider = sel.value;
-    const keyIn = byKey('LLM_API_KEY');
     const keyCache = Object.assign({}, ST.core.keys||{});
     if(oldProvider && keyIn && keyIn.value.trim()) keyCache[oldProvider] = keyIn.value.trim();
     sel.addEventListener('change', ()=>{
@@ -4299,24 +4354,50 @@ function buildCore(){
       }
       if(modelIn && p.model) modelIn.value = p.model;
       if(visionIn) visionIn.value = p.vision||'';
-      const url = byKey('LLM_BASE_URL');
-      if(url && p.url) url.value = p.url;
+      if(urlIn && p.url) urlIn.value = p.url;
       oldProvider = sel.value;
     });
   }
   if(modelIn){
-    const btn = el('button',{class:'btn ghost',html:'拉取模型列表',onclick:async e=>{
+    const btn = el('button',{class:'btn ghost',onclick:async e=>{
       flash(e.target,'拉取中…',true);
       const r = await api('models',{
         provider: sel ? sel.value : '',
-        base_url: (byKey('LLM_BASE_URL')||{}).value || '',
-        api_key: (byKey('LLM_API_KEY')||{}).value || '',
+        base_url: (urlIn||{}).value || '',
+        api_key: (keyIn||{}).value || '',
       });
       if(!r.ok) return flash(e.target, r.error||'这家没提供模型列表接口，手填就行', false);
       setModelOptions(r.models||[]);
       flash(e.target, '拿到 '+(r.models||[]).length+' 个模型：点模型输入框下拉选择', true);
     }});
-    modelIn.closest('.row').appendChild(btn);
+    btn.textContent = '拉取模型列表';
+    const testResult = el('div',{class:'hint',style:'margin-top:4px;min-height:18px'});
+    const testBtn = el('button',{class:'btn ghost',onclick:async e=>{
+      e.target.disabled = true;
+      testResult.textContent = '正在测试接口地址、Key 与当前模型是否连通…';
+      testResult.style.color = '';
+      try{
+        const r = await api('models/test',{
+          provider: sel ? sel.value : '',
+          base_url: (urlIn||{}).value || '',
+          api_key: (keyIn||{}).value || '',
+          model: (modelIn||{}).value || '',
+        });
+        testResult.textContent = r.message || (r.ok ? '连通成功' : (r.error || '连通测试失败'));
+        testResult.style.color = r.ok ? '#15803d' : '#b91c1c';
+        flash(e.target, r.ok ? '连通成功' : '未连通', !!r.ok);
+      }catch(err){
+        testResult.textContent = '测试请求异常：' + String(err&&err.message||err||'未知错误');
+        testResult.style.color = '#b91c1c';
+      }finally{
+        e.target.disabled = false;
+      }
+    }});
+    testBtn.textContent = '一键测试连通';
+    const row = modelIn.closest('.row');
+    row.appendChild(btn);
+    row.appendChild(testBtn);
+    row.insertAdjacentElement('afterend', testResult);
   }
   c.appendChild(saveBar(c));
   return c;
@@ -4380,37 +4461,7 @@ function buildPersona(){
   const c = el('div',{class:'card'},[el('h2',{html:'人设库'})]);
   c.appendChild(el('div',{class:'sub',html:'可以建很多个人设。**人设是按会话生效的**：哪个群 / 哪个私聊用哪个角色，在下面「会话绑定」里单独设；没设过的会话跟着「全局默认」。'}));
 
-  // —— 总纲（.env 里那句）——
-  const head = el('textarea'); head.value = ST.system_prompt||''; head.dataset.key='DEEPSEEK_SYSTEM_PROMPT';
-  c.appendChild(el('div',{class:'row'},[el('label',{html:'总纲（所有人设共用的底子，存 .env）'})]));
-  c.appendChild(head);
-  c.appendChild(el('div',{class:'bar'},[
-    el('button',{class:'btn ghost',html:'保存总纲',onclick:async e=>{
-      const r = await api('config',{values:{DEEPSEEK_SYSTEM_PROMPT:head.value}});
-      flash(e.target, r.ok?'总纲已保存':'保存失败', r.ok);
-    }}),
-  ]));
-
-  // —— 新建 ——
-  const box = el('div',{class:'persona-new'});
-  const nm = el('input',{type:'text'}); nm.placeholder='人设名字，如 猫娘';
-  const kw = el('input',{type:'text'}); kw.placeholder='触发关键词（可选），如：猫娘,小猫';
-  const tx = el('textarea'); tx.placeholder='人设内容，如：你是一只黏人的猫娘，说话带「喵」';
-  box.appendChild(el('div',{class:'row'},[el('label',{html:'新建人设'}),nm]));
-  box.appendChild(el('div',{class:'row'},[el('label',{html:'触发关键词'}),kw]));
-  box.appendChild(tx);
-  box.appendChild(el('div',{class:'bar'},[
-    el('button',{class:'btn',html:'新建并启用',onclick:async e=>{
-      if(!nm.value.trim()||!tx.value.trim()) return flash(e.target,'名字和内容都要填',false);
-      const r = await api('persona',{action:'add',name:nm.value,text:tx.value,
-        keywords:kw.value.split(/[,，、;；|\n]+/).map(x=>x.trim()).filter(Boolean),activate:true});
-      flash(e.target, r.ok?('已新建并启用「'+r.name+'」'):(r.error||'失败'), r.ok);
-      if(r.ok){ _notifyParentPersonasChanged('add', r.id||''); refresh(); }
-    }}),
-  ]));
-  c.appendChild(box);
-
-  // —— 列表 ——
+  // —— 已有角色列表放最上面，直接大框编辑 ——
   const list = el('div',{class:'list'});
   (ST.personas||[]).forEach(p=>{
     const on = p.id === ST.persona_current;
@@ -4418,8 +4469,26 @@ function buildPersona(){
     const nameIn = el('input',{type:'text'}); nameIn.value = p.name;
     const kwIn = el('input',{type:'text'}); kwIn.value = (p.keywords||[]).join('、');
     kwIn.placeholder = '触发关键词，如：鲸鱼、肥鱼';
-    const textIn = el('textarea'); textIn.value = p.text; textIn.rows = 3;
+    const textIn = el('textarea',{class:'persona-editor-ta'});
+    textIn.value = p.text;
+    textIn.rows = 16;
     const cardEl = buildPersonaCard(p);      // 声明在按钮之前：保存时要读它
+    const countHint = el('span',{class:'hint'});
+    const syncCount = ()=>{ countHint.textContent = '人设正文（共 ' + (textIn.value||'').length + ' 字，可拖动右下角自由调高）'; };
+    syncCount();
+    textIn.addEventListener('input', syncCount);
+    let expanded = false;
+    const expandBtn = el('button',{class:'btn ghost',style:'padding:3px 10px;font-size:12px',onclick:()=>{
+      expanded = !expanded;
+      if(expanded){
+        textIn.style.height = Math.max(360, textIn.scrollHeight + 24) + 'px';
+        expandBtn.textContent = '收起高度';
+      }else{
+        textIn.style.height = '';
+        expandBtn.textContent = '展开全文';
+      }
+    }});
+    expandBtn.textContent = '展开全文';
     card.appendChild(el('div',{class:'row'},[
       el('label',{html:(on?'★ 全局默认':'　')}),
       nameIn,
@@ -4428,7 +4497,7 @@ function buildPersona(){
         flash(e.target, r.ok?('全局默认 →「'+r.name+'」'):(r.error||'失败'), r.ok);
         if(r.ok){ _notifyParentPersonasChanged('use', p.id); refresh(); }
       }}),
-      el('button',{class:'btn ghost',html:'保存',onclick:async e=>{
+      el('button',{class:'btn',html:'保存',onclick:async e=>{
         const r = await api('persona',{action:'update',id:p.id,name:nameIn.value,text:textIn.value,
                                        keywords:kwIn.value.split(/[,，、;；|\n]+/).map(x=>x.trim()).filter(Boolean),
                                        card:cardEl._readCard()});
@@ -4443,12 +4512,50 @@ function buildPersona(){
       }}),
     ]));
     card.appendChild(el('div',{class:'row'},[el('label',{html:'触发关键词'}),kwIn]));
+    card.appendChild(el('div',{class:'persona-ta-bar'},[countHint, expandBtn]));
     card.appendChild(textIn);
     card.appendChild(cardEl);
     list.appendChild(card);
   });
-  if(!(ST.personas||[]).length) list.appendChild(el('p',{class:'msg',html:'还没有人设，上面新建一个。'}));
+  if(!(ST.personas||[]).length) list.appendChild(el('p',{class:'msg',html:'还没有人设，在下方新建一个。'}));
   c.appendChild(list);
+
+  // —— 新建人设（已有角色时默认折叠，不抢占首屏空间）——
+  const newWrap = el('details',{class:'pcard'});
+  if(!(ST.personas||[]).length) newWrap.open = true;
+  newWrap.appendChild(el('summary',{html:'新建人设'}));
+  const box = el('div',{class:'persona-new',style:'padding:8px 4px 2px'});
+  const nm = el('input',{type:'text'}); nm.placeholder='人设名字，如 猫娘';
+  const kw = el('input',{type:'text'}); kw.placeholder='触发关键词（可选），如：猫娘,小猫';
+  const tx = el('textarea',{rows:8}); tx.placeholder='人设内容，如：你是一只黏人的猫娘，说话带「喵」';
+  box.appendChild(el('div',{class:'row'},[el('label',{html:'人设名字'}),nm]));
+  box.appendChild(el('div',{class:'row'},[el('label',{html:'触发关键词'}),kw]));
+  box.appendChild(tx);
+  box.appendChild(el('div',{class:'bar'},[
+    el('button',{class:'btn',html:'新建并启用',onclick:async e=>{
+      if(!nm.value.trim()||!tx.value.trim()) return flash(e.target,'名字和内容都要填',false);
+      const r = await api('persona',{action:'add',name:nm.value,text:tx.value,
+        keywords:kw.value.split(/[,，、;；|\n]+/).map(x=>x.trim()).filter(Boolean),activate:true});
+      flash(e.target, r.ok?('已新建并启用「'+r.name+'」'):(r.error||'失败'), r.ok);
+      if(r.ok){ _notifyParentPersonasChanged('add', r.id||''); refresh(); }
+    }}),
+  ]));
+  newWrap.appendChild(box);
+  c.appendChild(newWrap);
+
+  // —— 总纲（.env 里那句，折叠收在下方）——
+  const headWrap = el('details',{class:'pcard'});
+  headWrap.appendChild(el('summary',{html:'总纲（所有人设共用的底子，存 .env）'}));
+  const head = el('textarea',{rows:3,style:'min-height:78px;margin-top:8px'});
+  head.value = ST.system_prompt||''; head.dataset.key='DEEPSEEK_SYSTEM_PROMPT';
+  headWrap.appendChild(head);
+  headWrap.appendChild(el('div',{class:'bar'},[
+    el('button',{class:'btn ghost',html:'保存总纲',onclick:async e=>{
+      const r = await api('config',{values:{DEEPSEEK_SYSTEM_PROMPT:head.value}});
+      flash(e.target, r.ok?'总纲已保存':'保存失败', r.ok);
+    }}),
+  ]));
+  c.appendChild(headWrap);
 
   if(ST.persona_current){
     c.appendChild(el('div',{class:'bar'},[

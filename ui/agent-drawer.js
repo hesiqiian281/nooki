@@ -249,6 +249,10 @@
     byId('agent-approval-title').textContent = `${req.kindLabel || '工具操作'} · ${req.summaryText || req.title || ''}`;
     byId('agent-approval-cwd').textContent = `目录：${req.cwd || ''}`;
     byId('agent-approval-args').textContent = req.inputSummary || '（无附加参数）';
+    const allowTaskBtn = byId('agent-approval-allow-task');
+    if (allowTaskBtn) {
+      allowTaskBtn.textContent = `本次任务放行「${req.kindLabel || '同类操作'}」`;
+    }
     card.dataset.approvalId = req.approvalId || '';
   }
 
@@ -790,6 +794,7 @@
     const recoveryBar = byId('agent-recovery-bar');
     const resumeSnapshotBtn = byId('agent-resume-snapshot-btn');
     const stopBtn = byId('agent-stop-btn');
+    const compactBtn = byId('agent-compact-btn');
     const interjectInput = byId('agent-interject-input');
     const interjectBtn = byId('agent-interject-send');
     const footerHint = byId('agent-footer-hint');
@@ -819,6 +824,7 @@
 
     const busy = Boolean(st.activeTask && ['starting', 'running', 'awaiting_approval'].includes(st.activeTask.status));
     if (stopBtn) stopBtn.disabled = !busy;
+    if (compactBtn) compactBtn.disabled = busy || !st.hasApiKey;
     if (interjectInput) {
       interjectInput.placeholder = busy
         ? '随时插话补充或纠正方向（发送后会打断当前步并继续）…'
@@ -989,8 +995,11 @@
     if (pluginNote) {
       const sourceTag = st.dshSource === 'managed' ? '托管版' : '全局版';
       const dshInfo = st.dshAvailable ? `DSH ${st.dshVersion || '已就绪'}（${sourceTag}）` : '未检测到本机 DSH';
+      const nodeInfo = st.nodeVersion ? ` · Node v${st.nodeVersion}` : '';
       const customCount = Array.isArray(st.plugins) ? st.plugins.length : 0;
-      pluginNote.textContent = `${dshInfo} · 已安装自定义插件 ${customCount} 个`;
+      const compatMsg = st.dshCompat?.message ? ` · ${st.dshCompat.message}` : '';
+      pluginNote.textContent = `${dshInfo}${nodeInfo} · 已安装自定义插件 ${customCount} 个${compatMsg}`;
+      pluginNote.style.color = st.dshCompat?.level === 'warn' ? 'var(--warn)' : '';
     }
     renderPluginsList(st);
   }
@@ -1239,8 +1248,10 @@
     const subagentsClose = byId('agent-subagents-close');
     const resetBtn = byId('agent-reset-btn');
     const stopBtn = byId('agent-stop-btn');
+    const compactBtn = byId('agent-compact-btn');
     const resumeSnapshotBtn = byId('agent-resume-snapshot-btn');
     const approveAllow = byId('agent-approval-allow');
+    const approveAllowTask = byId('agent-approval-allow-task');
     const approveReject = byId('agent-approval-reject');
     const interjectForm = byId('agent-interject-form');
     const interjectInput = byId('agent-interject-input');
@@ -1360,9 +1371,25 @@
       const id = byId('agent-approval-banner')?.dataset.approvalId || '';
       await window.whaleApp.agentApprove(id, true);
     });
+    approveAllowTask?.addEventListener('click', async () => {
+      const id = byId('agent-approval-banner')?.dataset.approvalId || '';
+      await window.whaleApp.agentApprove(id, true, { allowKindForTask: true });
+    });
     approveReject?.addEventListener('click', async () => {
       const id = byId('agent-approval-banner')?.dataset.approvalId || '';
       await window.whaleApp.agentApprove(id, false);
+    });
+    compactBtn?.addEventListener('click', async () => {
+      const busy = Boolean(currentState?.activeTask && ['starting', 'running', 'awaiting_approval'].includes(currentState.activeTask.status));
+      if (busy) return;
+      compactBtn.disabled = true;
+      try {
+        freshSessionView = false;
+        setActiveTab('live');
+        await window.whaleApp.agentRun({ prompt: '/compact', source: 'drawer' });
+      } finally {
+        compactBtn.disabled = false;
+      }
     });
 
     for (const id of ['agent-cfg-protocol', 'agent-cfg-baseurl', 'agent-cfg-model', 'agent-cfg-apikey', 'agent-cfg-cwd', 'agent-cfg-permission', 'agent-cfg-autodispatch', 'agent-cfg-autoread', 'agent-cfg-image-input']) {

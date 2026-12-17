@@ -444,6 +444,7 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
   lifeWorldTheaterInterject: (payload) => ipcRenderer.invoke('life-world:theater-interject', payload && typeof payload === 'object' ? payload : {}),
   lifeWorldTheaterDismiss: (payload) => ipcRenderer.invoke('life-world:theater-dismiss', payload && typeof payload === 'object' ? payload : {}),
   lifeWorldTeashopMix: (payload) => ipcRenderer.invoke('life-world:teashop-mix', payload && typeof payload === 'object' ? payload : {}),
+  lifeWorldWorldBrainToggle: (payload) => ipcRenderer.invoke('life-world:world-brain-toggle', payload && typeof payload === 'object' ? payload : {}),
   onLifeWorldState: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, state) => callback(state);
@@ -579,7 +580,11 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
   agentDeleteSession: (sessionId) => ipcRenderer.invoke('agent:delete-session', { sessionId: String(sessionId || '') }),
   agentInstallPlugin: (spec) => ipcRenderer.invoke('agent:install-plugin', { spec: String(spec || '') }),
   agentRemovePlugin: (name) => ipcRenderer.invoke('agent:remove-plugin', { name: String(name || '') }),
-  agentApprove: (approvalId, allow) => ipcRenderer.invoke('agent:approve', { approvalId: String(approvalId || ''), allow: allow === true }),
+  agentApprove: (approvalId, allow, options = null) => ipcRenderer.invoke('agent:approve', {
+    approvalId: String(approvalId || ''),
+    allow: allow === true,
+    allowKindForTask: Boolean(options && typeof options === 'object' && options.allowKindForTask === true),
+  }),
   agentListModels: (payload) => ipcRenderer.invoke('agent:list-models', payload && typeof payload === 'object' ? payload : {}),
   narrateAgentResult: (payload) => ipcRenderer.invoke('chat:narrate-agent', payload && typeof payload === 'object' ? payload : {}),
   onAgentState: (callback) => {

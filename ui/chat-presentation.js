@@ -97,12 +97,138 @@
     if (joined !== String(text || '').trim() && !placeholder) return null;
     return parts.map(p => ({ text: p.text, attachments: [...p.images.map(i => images[i]), ...p.files.map(i => files[i])] }));
   }
+  function hasRichMarkdown(text) {
+    const raw = String(text || '');
+    if (!raw) return false;
+    return /(?:^|\n)(?:#{1,4}\s+\S|>\s?\S|(?:---+|___+|\*\*\*+)\s*(?:\n|$)|(?:[-*+]\s+\S|\d+\.\s+\S))/.test(raw)
+      || /(?:^|[^\s\\])\*\*[^*\n]+?\*\*/.test(raw)
+      || /`[^`\n]+?`/.test(raw);
+  }
+  function appendInlineMarkdown(document, target, line) {
+    const src = String(line || '');
+    const rx = /\*\*([^*\n]+?)\*\*|`([^`\n]+?)`/g;
+    let last = 0;
+    let match;
+    while ((match = rx.exec(src)) !== null) {
+      if (match.index > last) {
+        const plain = document.createElement('span');
+        plain.textContent = src.slice(last, match.index);
+        target.append(plain);
+      }
+      if (match[1] !== undefined) {
+        const strong = document.createElement('strong');
+        strong.textContent = match[1];
+        target.append(strong);
+      } else if (match[2] !== undefined) {
+        const code = document.createElement('code');
+        code.className = 'chat-md-code';
+        code.textContent = match[2];
+        target.append(code);
+      }
+      last = match.index + match[0].length;
+    }
+    if (last < src.length) {
+      const tail = document.createElement('span');
+      tail.textContent = src.slice(last);
+      target.append(tail);
+    }
+  }
+  function renderRichMarkdown(document, container, text) {
+    const rootBox = document.createElement('div');
+    rootBox.className = 'chat-md';
+    const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) { i += 1; continue; }
+      if (/^(?:---+|___+|\*\*\*+)\s*$/.test(line.trim())) {
+        const hr = document.createElement('hr');
+        hr.className = 'chat-md-hr';
+        rootBox.append(hr);
+        i += 1;
+        continue;
+      }
+      const heading = line.match(/^(#{1,4})\s+(.+)$/);
+      if (heading) {
+        const h = document.createElement('div');
+        h.className = `chat-md-h chat-md-h${heading[1].length}`;
+        appendInlineMarkdown(document, h, heading[2].trim());
+        rootBox.append(h);
+        i += 1;
+        continue;
+      }
+      if (/^>\s?/.test(line)) {
+        const bq = document.createElement('blockquote');
+        bq.className = 'chat-md-quote';
+        let firstLine = true;
+        while (i < lines.length && /^>\s?/.test(lines[i])) {
+          const inner = lines[i].replace(/^>\s?/, '');
+          if (inner.trim()) {
+            const p = document.createElement('p');
+            p.className = 'chat-md-p';
+            appendInlineMarkdown(document, p, inner);
+            bq.append(p);
+            firstLine = false;
+          } else if (!firstLine) {
+            firstLine = true;
+          }
+          i += 1;
+        }
+        rootBox.append(bq);
+        continue;
+      }
+      if (/^[-*+]\s+\S/.test(line)) {
+        const ul = document.createElement('ul');
+        ul.className = 'chat-md-list';
+        while (i < lines.length && /^[-*+]\s+\S/.test(lines[i])) {
+          const li = document.createElement('li');
+          appendInlineMarkdown(document, li, lines[i].replace(/^[-*+]\s+/, ''));
+          ul.append(li);
+          i += 1;
+        }
+        rootBox.append(ul);
+        continue;
+      }
+      if (/^\d+\.\s+\S/.test(line)) {
+        const ol = document.createElement('ol');
+        ol.className = 'chat-md-list';
+        while (i < lines.length && /^\d+\.\s+\S/.test(lines[i])) {
+          const li = document.createElement('li');
+          appendInlineMarkdown(document, li, lines[i].replace(/^\d+\.\s+/, ''));
+          ol.append(li);
+          i += 1;
+        }
+        rootBox.append(ol);
+        continue;
+      }
+      const p = document.createElement('p');
+      p.className = 'chat-md-p';
+      let paraLineIdx = 0;
+      while (
+        i < lines.length
+        && lines[i].trim()
+        && !/^(?:---+|___+|\*\*\*+)\s*$/.test(lines[i].trim())
+        && !/^#{1,4}\s+/.test(lines[i])
+        && !/^>\s?/.test(lines[i])
+        && !/^[-*+]\s+\S/.test(lines[i])
+        && !/^\d+\.\s+\S/.test(lines[i])
+      ) {
+        if (paraLineIdx > 0) p.append(document.createElement('br'));
+        appendInlineMarkdown(document, p, lines[i]);
+        paraLineIdx += 1;
+        i += 1;
+      }
+      rootBox.append(p);
+    }
+    container.append(rootBox);
+  }
   function renderText(document, firstBubble, text, parts, user = false,
-    copy = value => root.navigator.clipboard.writeText(value), attachments = []) {
+    copy = value => root.navigator.clipboard.writeText(value), attachments = [], options = {}) {
     const groups = user && userGroups(text, parts, attachments);
     const userParts = user && Array.isArray(parts) && parts.length >= 2 && parts.length <= 8
       && parts.every(p => typeof p === 'string' && p && p === p.trim()) && parts.join('\n\n') === String(text || '').trim();
     const hasCode = !user && codeSections(text).some(section => 'code' in section);
+    const richMd = !user && Boolean(options?.richMarkdown);
     return (hasCode ? [String(text || '')] : groups ? groups.map(p => p.text) : userParts ? parts : replyParts(text, parts)).map((part, index) => {
       const bubble = index === 0 ? firstBubble : document.createElement('div');
       if (index !== 0) bubble.className = 'bubble';
@@ -110,13 +236,19 @@
       body.className = 'bubble-text';
       bubble.chatText = part;
       const plainMultiline = !user && !hasCode && /[\r\n]/.test(part);
-      if (plainMultiline) {
+      if (richMd && !hasCode && hasRichMarkdown(part)) {
+        renderRichMarkdown(document, body, part);
+      } else if (plainMultiline) {
         const original = document.createElement('pre'); original.className = 'chat-plain-original';
         original.textContent = part; body.append(original);
       } else if (!hasCode) body.textContent = part;
       else for (const section of codeSections(part)) {
         if ('text' in section) {
-          const prose = document.createElement('span'); prose.textContent = section.text; body.append(prose);
+          if (richMd && hasRichMarkdown(section.text)) {
+            renderRichMarkdown(document, body, section.text);
+          } else {
+            const prose = document.createElement('span'); prose.textContent = section.text; body.append(prose);
+          }
           continue;
         }
         const block = document.createElement('div'); block.className = 'chat-code-block';

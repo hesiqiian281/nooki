@@ -735,3 +735,137 @@
 .chat-code-block pre { box-sizing: border-box; max-width: 100%; margin: 0; padding: 10px 12px; overflow: auto; white-space: pre; overflow-wrap: normal; tab-size: 4; }
 .chat-code-block code { font: 12.5px/1.65 var(--font-mono); white-space: pre; color: var(--text); }
 .chat-plain-original { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font: inherit; }
+.chat-md { display: flex; flex-direction: column; gap: 7px; white-space: normal; overflow-wrap: anywhere; line-height: 1.72; }
+.chat-md-p { margin: 0; }
+.chat-md-h { font-weight: 700; color: var(--text); margin: 4px 0 0; line-height: 1.45; }
+.chat-md-h1 { font-size: 1.12em; }
+.chat-md-h2 { font-size: 1.06em; }
+.chat-md-h3, .chat-md-h4 { font-size: 1.01em; }
+.chat-md-quote { margin: 2px 0; padding: 6px 12px; border-left: 3px solid var(--accent-line, var(--line)); background: var(--sunken); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--text-2); display: flex; flex-direction: column; gap: 5px; }
+.chat-md-hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.chat-md-list { margin: 0; padding-left: 1.35em; display: flex; flex-direction: column; gap: 4px; }
+.chat-md-list li { line-height: 1.68; }
+.chat-md-code { font-family: var(--font-mono); font-size: 0.9em; padding: 1px 5px; border-radius: var(--r-xs); background: var(--sunken); border: 1px solid var(--line); }
+
+/* @ Mention Direct Agent Dispatch Picker */
+.composer { position: relative; }
+.agent-mention-menu {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 6px);
+  max-height: 248px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop, 0 10px 28px rgba(0, 0, 0, 0.22));
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.agent-mention-menu[hidden] { display: none; }
+.agent-mention-header {
+  padding: 4px 8px 6px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.agent-mention-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+.agent-mention-item:hover,
+.agent-mention-item.is-active {
+  background: var(--surface-2);
+}
+.agent-mention-item-icon {
+  flex: none;
+  width: 20px;
+  text-align: center;
+  font-size: 13px;
+}
+.agent-mention-item-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.agent-mention-item-title {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-mention-item-desc {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-mention-item-badge {
+  flex: none;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--accent);
+  border: 1px solid var(--line);
+}
+.agent-mention-item.is-danger .agent-mention-item-badge {
+  color: var(--err);
+}
+.agent-mention-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--accent-line, var(--line-strong));
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-caption);
+}
+.agent-mention-bar[hidden] { display: none; }
+.agent-mention-pill-icon { color: var(--accent); flex: none; }
+.agent-mention-pill-text { font-weight: 600; flex: none; }
+.agent-mention-pill-sub {
+  min-width: 0;
+  flex: 1;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-mention-bar button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: var(--r-xs);
+}
+.agent-mention-bar button:hover {
+  background: var(--sunken);
+  color: var(--text);
+}

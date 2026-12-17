@@ -1145,6 +1145,43 @@ async def api_models(req: Request):
         return JSONResponse({"ok": False, "error": str(e)[:240]})
 
 
+async def api_models_test(req: Request):
+    """一键测试模型连通性（支持未保存的临时表单配置，返回清晰中文诊断）。"""
+    try:
+        body = await req.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    provider = str(body.get("provider") or config.PROVIDER or "deepseek").strip().lower()
+    raw_url = str(body.get("base_url") or "").strip()
+    raw_key = str(body.get("api_key") or "").strip()
+    raw_model = str(body.get("model") or "").strip()
+
+    if raw_url:
+        base_url = raw_url
+    elif provider in config.PROVIDERS and config.PROVIDERS[provider].get("url"):
+        base_url = str(config.PROVIDERS[provider]["url"])
+    else:
+        base_url = str(config.BASE_URL or "")
+
+    if raw_key and not _is_masked_secret(raw_key):
+        api_key = raw_key
+    else:
+        saved = _llm_saved_keys()
+        api_key = saved.get(provider, "") or (
+            str(config.API_KEY or "").strip() if provider == str(config.PROVIDER or "").strip().lower() else ""
+        )
+
+    model = raw_model or (
+        str(config.PROVIDERS.get(provider, {}).get("model") or "")
+        if provider in config.PROVIDERS
+        else str(config.MODEL or "")
+    )
+    result = await llm.test_connection(base_url=base_url, api_key=api_key, model=model)
+    return JSONResponse(result)
+
+
 async def api_backup(req: Request):
     """下载一份数据备份（zip，base64 塞在 JSON 里 —— 免得依赖 python-multipart）。"""
     try:
@@ -2587,6 +2624,7 @@ def _mount() -> None:
     app.add_api_route("/console/api/feed/items", api_feed_items, methods=["GET", "POST"])
     app.add_api_route("/console/api/life", api_life, methods=["GET", "POST"])
     app.add_api_route("/console/api/models", api_models, methods=["GET", "POST"])
+    app.add_api_route("/console/api/models/test", api_models_test, methods=["POST"])
     # 管理员与登录（见上面的「管理员与登录」一节）
     app.add_api_route("/console/api/admin/status", api_admin_status, methods=["GET"])
     app.add_api_route("/console/api/admin/setup", api_admin_setup, methods=["POST"])

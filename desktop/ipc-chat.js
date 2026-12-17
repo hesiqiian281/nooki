@@ -1099,6 +1099,22 @@ function registerChatIpc(ipcMain, deps) {
     }
   });
 
+  ipcMain.handle('life-world:world-brain-toggle', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const id = String(body.personaId || currentPersonaId || '').trim();
+    if (id && !/^p_[a-f0-9]{8}$/.test(id)) return { ok: false, error: '人设标识无效。' };
+    try {
+      return await deps.requestApi('/app/api/life-world/world-brain', {
+        method: 'POST',
+        timeoutMs: 8000,
+        body: JSON.stringify({ persona_id: id, enabled: Boolean(body.enabled) }),
+      });
+    } catch {
+      return { ok: false, error: '保存世界实况入脑开关失败。' };
+    }
+  });
+
   ipcMain.handle('life-world:tick', async (event, payload) => {
     if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
     const body = payload && typeof payload === 'object' ? payload : {};

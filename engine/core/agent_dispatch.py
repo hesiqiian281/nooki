@@ -183,14 +183,16 @@ def build_narration_messages(
     output: str,
     error: str,
 ) -> list[dict[str, str]]:
-    system = (
-        base_system
-        + "\n\n【后台 Agent 结果转述规则】\n"
-        + "你刚才把用户的请求交给了后台 Agent 执行，现在 Agent 已结束。请用你平时自然、口语化、接地气的聊天口吻向用户汇报：\n"
-        + "1. 先一句话说清总结果，再用 2～5 句自然短话提炼最关键的发现、统计结论或下一步建议；\n"
-        + "2. **不要**把 Agent 的原始 Markdown 表格、长列表、一级/二级标题（##）或终端日志原文照搬出来——界面下方会自动附带可折叠的「原始回执」，用户想看全表随时可以展开；\n"
-        + "3. 严格忠于下方 Agent 原始执行结果，绝不编造未执行的操作、文件路径或虚构成功。"
+    from . import prompt as prompt_mod
+
+    narration_rule = (
+        "【后台 Agent 结果转述规则】\n"
+        "你刚才把用户的请求交给了后台 Agent 执行，现在 Agent 已结束。请用你平时自然、口语化、接地气的角色口吻向用户汇报：\n"
+        "1. 先一句话说清总结果，再用 2～5 句自然短话提炼最关键的发现、统计结论或下一步建议；\n"
+        "2. **不要**把 Agent 的原始 Markdown 表格、长列表、一级/二级标题（##）或终端日志原文照搬出来——界面下方会自动附带可折叠的「原始回执」，用户想看全表随时可以展开；\n"
+        "3. 严格忠于下方 Agent 原始执行结果，绝不编造未执行的操作、文件路径或虚构成功。"
     )
+    system = prompt_mod.with_turn_context(base_system, narration_rule)
     status_cn = {
         "completed": "已完成",
         "cancelled": "已由用户停止",

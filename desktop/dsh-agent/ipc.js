@@ -198,7 +198,9 @@ function registerDshAgentIpc(ipcMain, deps) {
     const denied = guard(event);
     if (denied) return denied;
     const data = payload && typeof payload === 'object' ? payload : {};
-    return manager.resolveApproval(data.approvalId, data.allow === true);
+    return manager.resolveApproval(data.approvalId, data.allow === true, {
+      allowKindForTask: data.allowKindForTask === true,
+    });
   });
 
   ipcMain.handle('agent:list-models', async (event, payload) => {
