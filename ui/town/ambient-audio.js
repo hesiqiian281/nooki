@@ -3,13 +3,86 @@
 (function (root) {
   const STORAGE_KEY = 'nooki_town_ambient_audio_v1';
 
-  const INDOOR_SCENES = new Set(['home', 'library', 'teashop']);
+  const INDOOR_SCENES = new Set(['home', 'library', 'teashop', 'vinyl_room']);
+
+  const VINYL_AMBIENT_PRESETS = Object.freeze({
+    vinyl_rain_lofi: {
+      id: 'vinyl_rain_lofi',
+      title: '雨夜低保真爵士',
+      label: '💿 黑胶 · 雨夜低保真爵士',
+      rain: 0.30,
+      rainCutoff: 760,
+      hearth: 0.24,
+      hearthCrackle: true,
+      ocean: 0.0,
+      oceanRateHz: 0.11,
+      roomAir: 0.14,
+      chordMode: 'lofi',
+    },
+    vinyl_late_radio: {
+      id: 'vinyl_late_radio',
+      title: '凌晨三点电台底噪',
+      label: '💿 黑胶 · 凌晨三点电台底噪',
+      rain: 0.08,
+      rainCutoff: 1180,
+      hearth: 0.26,
+      hearthCrackle: true,
+      ocean: 0.0,
+      oceanRateHz: 0.11,
+      roomAir: 0.28,
+      chordMode: 'radio',
+    },
+    vinyl_ocean_synth: {
+      id: 'vinyl_ocean_synth',
+      title: '灯塔海风合成器',
+      label: '💿 黑胶 · 灯塔海风合成器',
+      rain: 0.0,
+      rainCutoff: 800,
+      hearth: 0.10,
+      hearthCrackle: false,
+      ocean: 0.44,
+      oceanRateHz: 0.09,
+      roomAir: 0.16,
+      chordMode: 'synth',
+    },
+    vinyl_hearth_vinyl: {
+      id: 'vinyl_hearth_vinyl',
+      title: '壁炉黑胶噼啪声',
+      label: '💿 黑胶 · 壁炉黑胶噼啪声',
+      rain: 0.0,
+      rainCutoff: 640,
+      hearth: 0.38,
+      hearthCrackle: true,
+      ocean: 0.0,
+      oceanRateHz: 0.11,
+      roomAir: 0.12,
+      chordMode: 'warm',
+    },
+  });
 
   /**
-   * Compute target layer gains & filter parameters for any (scene, weather, timeBucket).
+   * Compute target layer gains & filter parameters for any (scene, weather, timeBucket, vinylPreset).
    * Exported for deterministic unit testing and UI badge display.
    */
-  function resolveSoundscapeMix({ scene = 'home', weather = null, timeBucket = 'day' } = {}) {
+  function resolveSoundscapeMix({ scene = 'home', weather = null, timeBucket = 'day', vinylPreset = '' } = {}) {
+    const vpKey = String(vinylPreset || '').trim();
+    if (vpKey && VINYL_AMBIENT_PRESETS[vpKey]) {
+      const vp = VINYL_AMBIENT_PRESETS[vpKey];
+      return {
+        scene: String(scene || 'vinyl_room'),
+        indoor: true,
+        vinylPreset: vp.id,
+        chordMode: vp.chordMode,
+        rain: vp.rain,
+        rainCutoff: vp.rainCutoff,
+        hearth: vp.hearth,
+        hearthCrackle: vp.hearthCrackle,
+        ocean: vp.ocean,
+        oceanRateHz: vp.oceanRateHz,
+        roomAir: vp.roomAir,
+        label: vp.label,
+      };
+    }
     const sc = String(scene || 'home');
     const indoor = INDOOR_SCENES.has(sc);
     const w = weather && typeof weather === 'object' ? weather : {};
@@ -64,6 +137,19 @@
         label = '奶茶店 · 雨天暖室低语';
       } else {
         label = '奶茶店 · 柔和暖店底噪';
+      }
+    } else if (sc === 'vinyl_room') {
+      hearth = 0.26;
+      hearthCrackle = true;
+      roomAir = 0.20;
+      if (isRain) {
+        rain = 0.28 * rainFactor;
+        rainCutoff = 680;
+        label = '黑胶电台屋 · 雨夜黑胶噼啪';
+      } else if (isSnow) {
+        label = '黑胶电台屋 · 雪夜暖管唱机';
+      } else {
+        label = isCozyEvening ? '黑胶电台屋 · 深夜模拟电台' : '黑胶电台屋 · 复古黑胶暖噪';
       }
     } else if (sc === 'west_peninsula') {
       ocean = isRain ? 0.46 : 0.56;
@@ -149,14 +235,16 @@
 
     let enabled = false;
     let volume = 0.42;
+    let vinylPreset = '';
     try {
       const saved = JSON.parse(storage?.getItem(STORAGE_KEY) || 'null');
       if (saved && typeof saved === 'object') {
         if (typeof saved.volume === 'number' && Number.isFinite(saved.volume)) {
           volume = Math.max(0, Math.min(1, saved.volume));
         }
-        // Keep persisted volume; require explicit click to unlock audio on fresh launch
-        // unless user explicitly toggles on.
+        if (typeof saved.vinylPreset === 'string' && VINYL_AMBIENT_PRESETS[saved.vinylPreset]) {
+          vinylPreset = saved.vinylPreset;
+        }
         enabled = Boolean(saved.enabled);
       }
     } catch { /* ignore */ }
@@ -166,7 +254,9 @@
     let nodes = null;
     let suspendTimer = null;
     let crackleTimer = null;
-    let currentContext = { scene: 'home', weather: null, timeBucket: 'day' };
+    let vinylChordTimer = null;
+    let vinylChordIdx = 0;
+    let currentContext = { scene: 'home', weather: null, timeBucket: 'day', vinylPreset };
     let currentMix = resolveSoundscapeMix(currentContext);
     let disposed = false;
 
@@ -175,6 +265,7 @@
         storage?.setItem(STORAGE_KEY, JSON.stringify({
           enabled,
           volume: Number(volume.toFixed(2)),
+          vinylPreset,
         }));
       } catch { /* ignore */ }
     }
@@ -184,9 +275,152 @@
         enabled,
         active: Boolean(enabled && unlocked && audioCtx && audioCtx.state === 'running' && !doc?.hidden),
         volume,
+        vinylPreset,
         label: currentMix.label,
         mix: currentMix,
       });
+    }
+
+    function stopVinylChordLoop() {
+      if (vinylChordTimer) {
+        clearTimeout(vinylChordTimer);
+        vinylChordTimer = null;
+      }
+    }
+
+    function playSoftVinylChord() {
+      if (!audioCtx || !nodes || audioCtx.state !== 'running' || !enabled || doc?.hidden) return;
+      const mode = currentMix.chordMode;
+      if (!mode) return;
+      const progressions = {
+        lofi: [[261.63, 329.63, 392.0, 493.88], [220.0, 261.63, 329.63, 392.0], [174.61, 220.0, 261.63, 329.63], [196.0, 246.94, 293.66, 349.23]],
+        synth: [[196.0, 293.66, 392.0], [220.0, 329.63, 440.0], [174.61, 261.63, 349.23], [164.81, 246.94, 329.63]],
+        radio: [[293.66, 440.0], [261.63, 392.0], [246.94, 369.99]],
+        warm: [[196.0, 246.94, 293.66], [174.61, 220.0, 261.63]],
+      };
+      const chords = progressions[mode] || progressions.lofi;
+      const notes = chords[vinylChordIdx % chords.length];
+      vinylChordIdx += 1;
+      try {
+        const now = audioCtx.currentTime;
+        const dur = mode === 'synth' ? 3.8 : 2.6;
+        const lp = audioCtx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(mode === 'radio' ? 920 : 1280, now);
+        const chordGain = audioCtx.createGain();
+        const peak = mode === 'radio' ? 0.022 : 0.036;
+        chordGain.gain.setValueAtTime(0.0001, now);
+        chordGain.gain.linearRampToValueAtTime(peak, now + 0.35);
+        chordGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        lp.connect(chordGain);
+        chordGain.connect(nodes.masterWarmth);
+        for (const freq of notes) {
+          const osc = audioCtx.createOscillator();
+          osc.type = mode === 'synth' ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.connect(lp);
+          osc.start(now);
+          osc.stop(now + dur + 0.05);
+        }
+      } catch { /* ignore */ }
+    }
+
+    function scheduleVinylChordLoop() {
+      stopVinylChordLoop();
+      if (disposed || !enabled || !unlocked || doc?.hidden || !currentMix.chordMode) return;
+      const delayMs = currentMix.chordMode === 'synth' ? 4200 : 3400;
+      vinylChordTimer = setTimeout(() => {
+        vinylChordTimer = null;
+        playSoftVinylChord();
+        scheduleVinylChordLoop();
+      }, delayMs);
+    }
+
+    function playStageInstrument(kind = 'guitar') {
+      if (disposed || !AudioCtxCtor) return false;
+      try {
+        if (!audioCtx) ensureGraph();
+        if (!audioCtx) return false;
+        const resumeP = audioCtx.state === 'suspended' ? audioCtx.resume() : Promise.resolve();
+        Promise.resolve(resumeP).then(() => {
+          if (!audioCtx) return;
+          const now = audioCtx.currentTime;
+          const out = audioCtx.createGain();
+          out.gain.setValueAtTime(Math.max(0.14, volume * 0.45), now);
+          out.connect(audioCtx.destination);
+          if (kind === 'drums') {
+            // Punchy kick + crisp snare + shimmer hi-hat fill
+            const kick = audioCtx.createOscillator();
+            const kg = audioCtx.createGain();
+            kick.frequency.setValueAtTime(140, now);
+            kick.frequency.exponentialRampToValueAtTime(44, now + 0.14);
+            kg.gain.setValueAtTime(0.7, now);
+            kg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+            kick.connect(kg); kg.connect(out);
+            kick.start(now); kick.stop(now + 0.2);
+
+            const nBuf = createNoiseBuffer(audioCtx, 'pink', 0.25);
+            [0.16, 0.30, 0.42].forEach((offset, idx) => {
+              const s = audioCtx.createBufferSource();
+              s.buffer = nBuf;
+              const f = audioCtx.createBiquadFilter();
+              f.type = idx === 1 ? 'bandpass' : 'highpass';
+              f.frequency.setValueAtTime(idx === 1 ? 1650 : 5200, now + offset);
+              const g = audioCtx.createGain();
+              g.gain.setValueAtTime(idx === 1 ? 0.42 : 0.24, now + offset);
+              g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
+              s.connect(f); f.connect(g); g.connect(out);
+              s.start(now + offset); s.stop(now + offset + 0.14);
+            });
+          } else if (kind === 'synth') {
+            // Retro 80s arpeggio triad
+            [329.63, 415.30, 493.88, 659.25].forEach((freq, i) => {
+              const osc = audioCtx.createOscillator();
+              const lp = audioCtx.createBiquadFilter();
+              const g = audioCtx.createGain();
+              osc.type = 'sawtooth';
+              osc.frequency.setValueAtTime(freq, now + i * 0.085);
+              lp.type = 'lowpass';
+              lp.frequency.setValueAtTime(1900, now + i * 0.085);
+              g.gain.setValueAtTime(0.18, now + i * 0.085);
+              g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.085 + 0.34);
+              osc.connect(lp); lp.connect(g); g.connect(out);
+              osc.start(now + i * 0.085); osc.stop(now + i * 0.085 + 0.38);
+            });
+          } else if (kind === 'mic') {
+            // Warm studio broadcast 2-tone chime
+            [523.25, 659.25].forEach((freq, i) => {
+              const osc = audioCtx.createOscillator();
+              const g = audioCtx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(freq, now + i * 0.11);
+              g.gain.setValueAtTime(0.24, now + i * 0.11);
+              g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.45);
+              osc.connect(g); g.connect(out);
+              osc.start(now + i * 0.11); osc.stop(now + i * 0.11 + 0.5);
+            });
+          } else {
+            // Warm indie electric guitar strum (E-minor9 chord)
+            [164.81, 246.94, 293.66, 369.99, 493.88].forEach((freq, i) => {
+              const osc = audioCtx.createOscillator();
+              const lp = audioCtx.createBiquadFilter();
+              const g = audioCtx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(freq, now + i * 0.032);
+              lp.type = 'lowpass';
+              lp.frequency.setValueAtTime(2400, now + i * 0.032);
+              lp.frequency.exponentialRampToValueAtTime(650, now + i * 0.032 + 0.65);
+              g.gain.setValueAtTime(0.22, now + i * 0.032);
+              g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.032 + 0.72);
+              osc.connect(lp); lp.connect(g); g.connect(out);
+              osc.start(now + i * 0.032); osc.stop(now + i * 0.032 + 0.78);
+            });
+          }
+        }).catch(() => {});
+        return true;
+      } catch {
+        return false;
+      }
     }
 
     function stopCrackleLoop() {
@@ -394,10 +628,12 @@
           if (disposed) return;
           applyMixToNodes(0.35);
           scheduleCrackleLoop();
+          scheduleVinylChordLoop();
           publish();
         }).catch(() => {});
       } else {
         stopCrackleLoop();
+        stopVinylChordLoop();
         if (audioCtx && nodes) {
           applyMixToNodes(0.08);
           if (audioCtx.state === 'running') {
@@ -422,16 +658,43 @@
           scene: next.scene ?? currentContext.scene,
           weather: next.weather !== undefined ? next.weather : currentContext.weather,
           timeBucket: next.timeBucket ?? currentContext.timeBucket,
+          vinylPreset: next.vinylPreset !== undefined ? next.vinylPreset : vinylPreset,
         };
         currentMix = resolveSoundscapeMix(currentContext);
         if (audioCtx && nodes && audioCtx.state === 'running') {
           applyMixToNodes(0.45);
           if (currentMix.hearthCrackle) scheduleCrackleLoop();
           else stopCrackleLoop();
+          if (currentMix.chordMode) scheduleVinylChordLoop();
+          else stopVinylChordLoop();
         }
         publish();
         return currentMix;
       },
+      setVinylPreset(presetId = '') {
+        const key = String(presetId || '').trim();
+        vinylPreset = VINYL_AMBIENT_PRESETS[key] ? key : '';
+        currentContext = { ...currentContext, vinylPreset };
+        currentMix = resolveSoundscapeMix(currentContext);
+        if (vinylPreset && !enabled) {
+          enabled = true;
+          unlocked = true;
+        }
+        persist();
+        syncPowerState();
+        if (audioCtx && nodes && audioCtx.state === 'running') {
+          applyMixToNodes(0.35);
+          if (currentMix.chordMode) {
+            playSoftVinylChord();
+            scheduleVinylChordLoop();
+          } else {
+            stopVinylChordLoop();
+          }
+        }
+        publish();
+        return currentMix;
+      },
+      playStageInstrument,
       unlockIfEnabled() {
         if (!enabled || unlocked || disposed) return;
         unlocked = true;
@@ -463,6 +726,7 @@
           enabled,
           active: Boolean(enabled && unlocked && audioCtx && audioCtx.state === 'running' && !doc?.hidden),
           volume,
+          vinylPreset,
           label: currentMix.label,
           mix: currentMix,
           ctxState: audioCtx ? audioCtx.state : 'uninitialized',
@@ -471,6 +735,7 @@
       dispose() {
         disposed = true;
         stopCrackleLoop();
+        stopVinylChordLoop();
         if (suspendTimer) clearTimeout(suspendTimer);
         doc?.removeEventListener?.('visibilitychange', onVisibility);
         try {
@@ -483,7 +748,7 @@
     };
   }
 
-  const exported = Object.freeze({ resolveSoundscapeMix, createAmbientAudio });
+  const exported = Object.freeze({ VINYL_AMBIENT_PRESETS, resolveSoundscapeMix, createAmbientAudio });
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   else root.whaleTownAmbientAudio = exported;
 })(typeof window !== 'undefined' ? window : globalThis);

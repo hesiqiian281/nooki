@@ -1165,6 +1165,227 @@ class LifeWorldV3Tests(unittest.TestCase):
         self.assertEqual(len(th_hist["beats"]), 2)
         self.assertEqual(th_hist["source"], "offline")
 
+    def test_phase_a1_theater_json_extraction_and_neighbor_1v1_interactions(self) -> None:
+        from core import life_world_theater as lwt
+
+        # 1. Thinking-model <think> blocks with stray braces NEVER break JSON extraction!
+        tricky_raw = (
+            '<think>Let me draft { "draft": 1, "bad": true } before finalizing.</think>\n'
+            '好的，脚本如下：\n```json\n'
+            '{"beats":[{"actor":"grok","text":"这波热点真热闹","emotion":"smirk","duration_sec":5}],'
+            '"log_summary":"聊了条新热点"}\n```'
+        )
+        parsed = lwt._extract_json_obj(tricky_raw)
+        self.assertIsInstance(parsed, dict)
+        self.assertEqual(parsed["beats"][0]["actor"], "grok")
+        self.assertEqual(parsed["log_summary"], "聊了条新热点")
+
+        # Fallback surf scripts rotate multiple distinct variants instead of repeating one canned line
+        fb_texts = {
+            lwt._fallback_script(
+                scene_id=f"th_var_{i}",
+                location="town:cafe",
+                trigger_kind="surf",
+                trigger_title="AI 新模型开源发布",
+                trigger_ref=f"surf://test/{i}",
+                participants=["grok", "claude", "deepseek"],
+                weather={"city": "溪畔慢街", "label": "晴朗"},
+            )["beats"][0]["text"]
+            for i in range(6)
+        }
+        self.assertGreaterEqual(len(fb_texts), 3)
+
+        aid = "whale_phase_a1_nb"
+        t0 = 1798005000.0
+        st0 = self.lw.get_state(aid, now_ts=t0)
+        orig_scene = st0["scene"]
+        orig_loc = st0["location"]
+
+        # 2. All 6 signature interactions (offline/0-token & daily gate for qwen:pouch)
+        r_bm = asyncio.run(self.lw.interact_with_neighbor(aid, neighbor_id="claude", kind="signature", action_id="bookmark", now_ts=t0 + 1, allow_llm=False))
+        self.assertTrue(r_bm["ok"], r_bm)
+        self.assertEqual(r_bm["bond_delta"], 3)
+
+        r_cr = asyncio.run(self.lw.interact_with_neighbor(aid, neighbor_id="claude", kind="signature", action_id="clawd", now_ts=t0 + 2, allow_llm=False))
+        self.assertTrue(r_cr["ok"], r_cr)
+        self.assertIn("Clawd", r_cr["reply"])
+
+        r_p1 = asyncio.run(self.lw.interact_with_neighbor(aid, neighbor_id="qwen", kind="signature", action_id="pouch", now_ts=t0 + 3, allow_llm=False))
+        self.assertTrue(r_p1["ok"], r_p1)
+        self.assertFalse(r_p1["already_today"])
+        self.assertGreater(r_p1["coins_delta"], 0)
+        coins_after_pouch = r_p1["state"]["coins"]
+
+        r_p2 = asyncio.run(self.lw.interact_with_neighbor(aid, neighbor_id="qwen", kind="signature", action_id="pouch", now_ts=t0 + 60, allow_llm=False))
+        self.assertTrue(r_p2["ok"])
+        self.assertTrue(r_p2["already_today"])
+        self.assertEqual(r_p2["coins_delta"], 0)
+        self.assertEqual(r_p2["state"]["coins"], coins_after_pouch)
+
+        r_qh = asyncio.run(self.lw.interact_with_neighbor(aid, neighbor_id="qwen", kind="signature", action_id="qianwen_help", now_ts=t0 + 70, allow_llm=False))
+        self.assertTrue(r_qh["ok"])
+        self.assertGreaterEqual(len(r_qh["state"]["teashop_drinks"]), 1)
+
+        r_gw = asyncio.run(self.lw.interact_with_neighbor(aid, neighbor_id="grok", kind="signature", action_id="grok_wiki", now_ts=t0 + 80, allow_llm=False))
+        self.assertTrue(r_gw["ok"])
+        self.assertIn("Grok 百科", r_gw["reply"])
+
+        r_gr = asyncio.run(self.lw.interact_with_neighbor(aid, neighbor_id="grok", kind="signature", action_id="radio_roast", now_ts=t0 + 90, allow_llm=False))
+        self.assertTrue(r_gr["ok"])
+
+        # 3. Gift from inventory: buy vinyl_record (Grok's favorite -> +8 bond) & consume it cleanly
+        buy_res = self.lw.buy_shop_item(aid, "vinyl_record", ts=t0 + 100)
+        self.assertTrue(buy_res["ok"], buy_res)
+        inv_id = buy_res["state"]["inventory"][-1]["inv_id"]
+        grok_score_before = buy_res["state"]["neighbor_bonds"]["grok"]["score"]
+
+        g_res = asyncio.run(self.lw.interact_with_neighbor(aid, neighbor_id="grok", kind="gift", inv_id=inv_id, now_ts=t0 + 110))
+        self.assertTrue(g_res["ok"], g_res)
+        self.assertEqual(g_res["bond_delta"], 8)
+        self.assertEqual(g_res["state"]["neighbor_bonds"]["grok"]["score"], grok_score_before + 8)
+        self.assertFalse(any(i.get("inv_id") == inv_id for i in g_res["state"]["inventory"]))
+        # Re-gifting consumed inv_id must fail cleanly
+        g_dup = asyncio.run(self.lw.interact_with_neighbor(aid, neighbor_id="grok", kind="gift", inv_id=inv_id, now_ts=t0 + 115))
+        self.assertFalse(g_dup["ok"])
+
+        # 4. Stateless isolated 1v1 quick chat ("顺嘴搭句话"): strictly [system, user] only!
+        captured_msgs: list[list[dict]] = []
+
+        async def _fake_model_call(messages):
+            captured_msgs.append(list(messages))
+            return "嘿，黑胶机正转着呢，今天想听点爵士还是摇滚？"
+
+        c_res = asyncio.run(
+            self.lw.interact_with_neighbor(
+                aid,
+                neighbor_id="grok",
+                kind="chat",
+                text="今晚电台放什么歌？",
+                now_ts=t0 + 120,
+                allow_llm=True,
+                model_call=_fake_model_call,
+            )
+        )
+        self.assertTrue(c_res["ok"], c_res)
+        self.assertEqual(c_res["source"], "llm")
+        self.assertEqual(len(captured_msgs), 1)
+        self.assertEqual([m["role"] for m in captured_msgs[0]], ["system", "user"])
+        self.assertIn("爵士", c_res["reply"])
+        # Companion stays undisturbed in her own scene/location!
+        self.assertEqual(c_res["state"]["scene"], orig_scene)
+        self.assertEqual(c_res["state"]["location"], orig_loc)
+
+        # 4b. Ephemeral multi-turn history inside the dedicated neighbor chat modal stays isolated & bounded
+        c_res2 = asyncio.run(
+            self.lw.interact_with_neighbor(
+                aid,
+                neighbor_id="grok",
+                kind="chat",
+                text="那就放点爵士吧",
+                history=[
+                    {"role": "user", "content": "今晚电台放什么歌？"},
+                    {"role": "assistant", "content": "黑胶机正转着呢，今天想听点爵士还是摇滚？"},
+                    {"role": "system", "content": "ignored_injected_role"},
+                ],
+                now_ts=t0 + 125,
+                allow_llm=True,
+                model_call=_fake_model_call,
+            )
+        )
+        self.assertTrue(c_res2["ok"], c_res2)
+        self.assertEqual([m["role"] for m in captured_msgs[-1]], ["system", "user", "assistant", "user"])
+
+        # 5. Append-Only single-entry bond memory deletion survives full replay!
+        bonds_view = self.lw.list_neighbor_bonds_view(aid)
+        grok_view = next(b for b in bonds_view if b["id"] == "grok")
+        self.assertGreaterEqual(len(grok_view["entries"]), 3)
+        target_entry = grok_view["entries"][-1]
+        del_res = self.lw.delete_neighbor_bond_memory(
+            aid,
+            neighbor_id="grok",
+            memory_id=target_entry["id"],
+            text=target_entry["text"],
+            ts=t0 + 130,
+        )
+        self.assertTrue(del_res["ok"], del_res)
+        remaining_ids = {e["id"] for e in del_res["state"]["neighbor_bonds"]["grok"]["memory_entries"]}
+        self.assertNotIn(target_entry["id"], remaining_ids)
+
+        events = self.lw.service.list_events(aid)
+        replayed = self.lw.reduce_state(None, events, actor_id=aid)
+        self.assertEqual(
+            replayed["neighbor_bonds"]["grok"]["memory_entries"],
+            del_res["state"]["neighbor_bonds"]["grok"]["memory_entries"],
+        )
+        # Roster exposes signature_actions + memory_entries for UI
+        grok_roster = next(n for n in del_res["state"]["neighbors"] if n["id"] == "grok")
+        self.assertEqual(len(grok_roster["signature_actions"]), 2)
+        self.assertIsInstance(grok_roster["memory_entries"], list)
+
+    def test_phase_a2_vinyl_room_store_recommend_stage_jam_and_replay(self) -> None:
+        aid = "whale_phase_a2_vinyl"
+        t0 = 1798015000.0
+
+        # 1. Shop view returns 4 ambient vinyls + 2 weather-matched daily picks
+        view0 = self.lw.get_vinyl_shop_view(aid, now_ts=t0)
+        self.assertTrue(view0["ok"])
+        self.assertEqual(len(view0["catalog"]), 4)
+        self.assertEqual(len(view0["daily_picks"]), 2)
+        coins0 = view0["coins"]
+
+        # 2. Buying a vinyl deducts coins, unlocks it, boosts Grok bond (+3), and prevents duplicate buy
+        buy1 = self.lw.buy_vinyl_record(aid, "vinyl_rain_lofi", ts=t0 + 10)
+        self.assertTrue(buy1["ok"], buy1)
+        self.assertIn("vinyl_rain_lofi", buy1["state"]["owned_vinyls"])
+        self.assertEqual(buy1["state"]["coins"], coins0 - 28)
+        grok_after_buy = buy1["state"]["neighbor_bonds"]["grok"]["score"]
+        self.assertGreaterEqual(grok_after_buy, 18)
+
+        buy_dup = self.lw.buy_vinyl_record(aid, "vinyl_rain_lofi", ts=t0 + 20)
+        self.assertFalse(buy_dup["ok"])
+
+        # 3. Grok isolated 1-turn music recommend (never touches chatlog!)
+        captured = []
+
+        async def _fake_rec(messages):
+            captured.append(list(messages))
+            return '{"song":"Aruarian Dance — Nujabes","genre":"Chillhop","comment":"写代码循环神曲，不接受反驳。"}'
+
+        rec = asyncio.run(
+            self.lw.recommend_vinyl_track(aid, mood="深夜写代码", now_ts=t0 + 30, allow_llm=True, model_call=_fake_rec)
+        )
+        self.assertTrue(rec["ok"], rec)
+        self.assertEqual(rec["source"], "llm")
+        self.assertEqual([m["role"] for m in captured[0]], ["system", "user"])
+        self.assertIn("Nujabes", rec["pick"]["song"])
+
+        # 4. Stage instrument jam: daily 1st awards +4 coins & +1 Grok bond; 2nd same day keeps witty reply with 0 bonus
+        jam1 = self.lw.jam_vinyl_stage(aid, "guitar", ts=t0 + 40)
+        self.assertTrue(jam1["ok"], jam1)
+        self.assertTrue(jam1["first_today"])
+        self.assertEqual(jam1["coins_delta"], 4)
+        self.assertEqual(jam1["state"]["coins"], coins0 - 28 + 4)
+
+        jam2 = self.lw.jam_vinyl_stage(aid, "drums", ts=t0 + 50)
+        self.assertTrue(jam2["ok"], jam2)
+        self.assertFalse(jam2["first_today"])
+        self.assertEqual(jam2["coins_delta"], 0)
+
+        # 5. Append-Only deterministic full replay preserves owned_vinyls, coins & Grok bond identically!
+        events = self.lw.service.list_events(aid)
+        replayed = self.lw.reduce_state(None, events, actor_id=aid)
+        self.assertEqual(replayed["owned_vinyls"], ["vinyl_rain_lofi"])
+        self.assertEqual(replayed["coins"], jam1["state"]["coins"])
+        self.assertEqual(
+            replayed["neighbor_bonds"]["grok"]["score"],
+            jam1["state"]["neighbor_bonds"]["grok"]["score"],
+        )
+
+        # 6. Inviting companion into vinyl_room works cleanly
+        inv = self.lw.invite_companion_to(aid, "vinyl_room", "vinyl:lounge", label="Grok 黑胶电台屋", ts=t0 + 60)
+        self.assertTrue(inv["ok"], inv)
+        self.assertEqual(inv["state"]["scene"], "vinyl_room")
+
 
 if __name__ == "__main__":
     unittest.main()

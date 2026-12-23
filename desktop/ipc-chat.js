@@ -1560,6 +1560,147 @@ function registerChatIpc(ipcMain, deps) {
     }
   });
 
+  ipcMain.handle('life-world:neighbor-interact', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const id = String(body.personaId || currentPersonaId || '').trim();
+    if (id && !/^p_[a-f0-9]{8}$/.test(id)) return { ok: false, error: '人设标识无效。' };
+    const nid = String(body.neighborId || body.neighbor_id || '').trim().toLowerCase();
+    if (!['claude', 'qwen', 'grok'].includes(nid)) return { ok: false, error: '住民标识无效。' };
+    const kind = String(body.kind || 'signature').trim().toLowerCase();
+    if (!['signature', 'gift', 'chat'].includes(kind)) return { ok: false, error: '互动类型无效。' };
+    const rawHistory = Array.isArray(body.history) ? body.history.slice(-6) : [];
+    const safeHistory = rawHistory
+      .filter((item) => item && typeof item === 'object' && ['user', 'assistant'].includes(String(item.role || '').trim().toLowerCase()))
+      .map((item) => ({
+        role: String(item.role).trim().toLowerCase(),
+        content: String(item.content || item.text || '').trim().slice(0, 140),
+      }))
+      .filter((item) => item.content);
+    try {
+      return await deps.requestApi('/app/api/life-world/neighbor-interact', {
+        method: 'POST',
+        timeoutMs: 28000,
+        body: JSON.stringify({
+          persona_id: id,
+          neighbor_id: nid,
+          kind,
+          action_id: String(body.actionId || body.action_id || '').trim().slice(0, 32),
+          text: String(body.text || '').trim().slice(0, 120),
+          inv_id: String(body.invId || body.inv_id || '').trim().slice(0, 64),
+          location: String(body.location || '').trim().slice(0, 48),
+          history: safeHistory,
+        }),
+      });
+    } catch {
+      return { ok: false, error: '和邻里互动失败，请稍后重试。' };
+    }
+  });
+
+  ipcMain.handle('life-world:neighbor-memory-delete', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const id = String(body.personaId || currentPersonaId || '').trim();
+    if (id && !/^p_[a-f0-9]{8}$/.test(id)) return { ok: false, error: '人设标识无效。' };
+    const nid = String(body.neighborId || body.neighbor_id || '').trim().toLowerCase();
+    if (!['claude', 'qwen', 'grok'].includes(nid)) return { ok: false, error: '住民标识无效。' };
+    const memoryId = String(body.memoryId || body.memory_id || '').trim().slice(0, 64);
+    const text = String(body.text || '').trim().slice(0, 140);
+    if (!memoryId && !text) return { ok: false, error: '缺少要删除的回忆标识。' };
+    try {
+      return await deps.requestApi('/app/api/life-world/neighbor-memory/delete', {
+        method: 'POST',
+        timeoutMs: 8000,
+        body: JSON.stringify({
+          persona_id: id,
+          neighbor_id: nid,
+          memory_id: memoryId,
+          text,
+        }),
+      });
+    } catch {
+      return { ok: false, error: '删除邻里回忆失败。' };
+    }
+  });
+
+  const mediaControl = require('./media-control');
+
+  ipcMain.handle('media:status', async (event) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    return mediaControl.getMediaStatus();
+  });
+
+  ipcMain.handle('media:control', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : { action: payload };
+    const action = String(body.action || 'toggle').trim().toLowerCase();
+    if (!mediaControl.VALID_ACTIONS.has(action)) return { ok: false, error: '不支持的音频控制指令。' };
+    return mediaControl.sendMediaCommand(action);
+  });
+
+  ipcMain.handle('life-world:vinyl-catalog', async (event, personaId) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const id = String(personaId || currentPersonaId || '').trim();
+    if (id && !/^p_[a-f0-9]{8}$/.test(id)) return { ok: false, error: '人设标识无效。' };
+    try {
+      return await deps.requestApi(`/app/api/life-world/vinyl/catalog?persona_id=${encodeURIComponent(id)}`, { timeoutMs: 8000 });
+    } catch {
+      return { ok: false, error: '读取黑胶唱片架失败。' };
+    }
+  });
+
+  ipcMain.handle('life-world:vinyl-buy', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const id = String(body.personaId || currentPersonaId || '').trim();
+    if (id && !/^p_[a-f0-9]{8}$/.test(id)) return { ok: false, error: '人设标识无效。' };
+    const vinylId = String(body.vinylId || body.vinyl_id || '').trim().slice(0, 48);
+    if (!/^[a-z0-9_]{3,48}$/.test(vinylId)) return { ok: false, error: '黑胶唱片标识无效。' };
+    try {
+      return await deps.requestApi('/app/api/life-world/vinyl/buy', {
+        method: 'POST',
+        timeoutMs: 8000,
+        body: JSON.stringify({ persona_id: id, vinyl_id: vinylId }),
+      });
+    } catch {
+      return { ok: false, error: '购买黑胶唱片失败。' };
+    }
+  });
+
+  ipcMain.handle('life-world:vinyl-recommend', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const id = String(body.personaId || currentPersonaId || '').trim();
+    if (id && !/^p_[a-f0-9]{8}$/.test(id)) return { ok: false, error: '人设标识无效。' };
+    try {
+      return await deps.requestApi('/app/api/life-world/vinyl/recommend', {
+        method: 'POST',
+        timeoutMs: 24000,
+        body: JSON.stringify({ persona_id: id, mood: String(body.mood || '').trim().slice(0, 60) }),
+      });
+    } catch {
+      return { ok: false, error: '让 Grok 推歌失败，请稍后重试。' };
+    }
+  });
+
+  ipcMain.handle('life-world:vinyl-jam', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const id = String(body.personaId || currentPersonaId || '').trim();
+    if (id && !/^p_[a-f0-9]{8}$/.test(id)) return { ok: false, error: '人设标识无效。' };
+    const inst = String(body.instrument || 'guitar').trim().toLowerCase();
+    if (!['guitar', 'drums', 'synth', 'mic'].includes(inst)) return { ok: false, error: '乐器标识无效。' };
+    try {
+      return await deps.requestApi('/app/api/life-world/vinyl/jam', {
+        method: 'POST',
+        timeoutMs: 8000,
+        body: JSON.stringify({ persona_id: id, instrument: inst }),
+      });
+    } catch {
+      return { ok: false, error: '舞台乐器互动失败。' };
+    }
+  });
+
   ipcMain.handle('life-world:mcp-status', async (event) => {
     if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
     try {

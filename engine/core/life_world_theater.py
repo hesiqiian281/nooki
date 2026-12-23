@@ -480,6 +480,8 @@ def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[
                 interior_scene = "teashop"
             elif scene == "library":
                 interior_scene = "library"
+            elif scene == "vinyl_room":
+                interior_scene = "vinyl_room"
             # Outdoor town-street theater: keep interior_scene empty so rooftop badge never duplicates street actors!
         else:
             if scene == "home":
@@ -492,6 +494,10 @@ def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[
                 scene = "library"
                 loc = "library:librarian_seat" if nid == "claude" else "library:reading_desk"
                 interior_scene = "library"
+            elif loc in ("town:vinyl_kiosk", "vinyl:dj_booth", "vinyl:dj_console", "vinyl:stage", "vinyl:rack", "vinyl:lounge") or scene == "vinyl_room":
+                scene = "vinyl_room"
+                loc = "vinyl:dj_booth" if nid == "grok" else "vinyl:lounge"
+                interior_scene = "vinyl_room"
 
         sb_structs_all = [
             s for s in (((state.get("sandbox") or {}).get("structures")) or [])
@@ -510,7 +516,31 @@ def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[
         bonds = state.get("neighbor_bonds") if isinstance(state.get("neighbor_bonds"), dict) else {}
         bond_row = bonds.get(nid) if isinstance(bonds.get(nid), dict) else {}
         bond_score = max(0, min(100, int(bond_row.get("score") if bond_row.get("score") is not None else 15)))
-        bond_memories = [str(m)[:100] for m in (bond_row.get("memories") or []) if str(m).strip()][-4:]
+        bond_memories = [str(m)[:100] for m in (bond_row.get("memories") or []) if str(m).strip()][-6:]
+        raw_entries = bond_row.get("memory_entries") if isinstance(bond_row.get("memory_entries"), list) else []
+        bond_entries: list[dict[str, Any]] = []
+        seen_mem_texts: set[str] = set()
+        for entry in raw_entries[-16:]:
+            if isinstance(entry, dict) and str(entry.get("text") or "").strip():
+                t = str(entry["text"]).strip()[:140]
+                seen_mem_texts.add(t)
+                bond_entries.append(
+                    {
+                        "id": str(entry.get("id") or ""),
+                        "ts": float(entry.get("ts") or 0.0),
+                        "kind": str(entry.get("kind") or "bond"),
+                        "text": t,
+                    }
+                )
+        for idx, m in enumerate(bond_row.get("memories") or []):
+            t = str(m or "").strip()[:140]
+            if t and t not in seen_mem_texts:
+                seen_mem_texts.add(t)
+                bond_entries.insert(
+                    0,
+                    {"id": f"legacy_{nid}_{idx}", "ts": float(bond_row.get("last_ts") or 0.0), "kind": "bond", "text": t},
+                )
+        bond_entries = bond_entries[-16:]
 
         roster.append(
             {
@@ -531,6 +561,8 @@ def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[
                 "bond_score": bond_score,
                 "bond_tier": bond_tier_for_score(bond_score),
                 "memories": bond_memories,
+                "memory_entries": bond_entries,
+                "signature_actions": list(NEIGHBOR_SIGNATURE_ACTIONS.get(nid) or ()),
             }
         )
     return roster
@@ -591,6 +623,8 @@ def get_neighbor_profiles(state: dict[str, Any] | None = None, now_ts: float | N
                 "bond_score": bond_score,
                 "bond_tier": str(live.get("bond_tier") or bond_tier_for_score(bond_score)),
                 "memories": list(live.get("memories") or []),
+                "memory_entries": list(live.get("memory_entries") or []),
+                "signature_actions": list(live.get("signature_actions") or NEIGHBOR_SIGNATURE_ACTIONS.get(nid) or ()),
                 "in_theater": bool(live.get("in_theater")),
             }
         )
@@ -756,30 +790,80 @@ def _fallback_script(
 
     if trigger_kind == "surf" and trigger_title:
         short_t = trigger_title[:30] + ("…" if len(trigger_title) > 30 else "")
-        beats = [
-            {
-                "actor": "grok",
-                "emotion": "smirk",
-                "text": f"刚在电台刷到条热搜《{short_t}》，评论区简直比脱口秀还精彩。",
-                "duration_sec": 6,
-            },
-            {
-                "actor": "claude",
-                "emotion": "sigh",
-                "text": "Grok，别只顾着看热闹。讨论热点之前，先核实一手信源和边界事实才稳妥。",
-                "duration_sec": 6,
-            },
-            {
-                "actor": "deepseek" if "deepseek" in p_set else "qwen",
-                "emotion": "sweat" if "deepseek" in p_set else "sparkle",
-                "text": (
-                    "咳……一边吃瓜一边守规矩也太难了吧，先喝口 Qwen 的奶茶压压惊！"
-                    if "deepseek" in p_set
-                    else "行啦行啦，都别站在风口争了，每人来杯微糖热茶坐下慢慢聊。"
-                ),
-                "duration_sec": 6,
-            },
-        ]
+        variant = sum(ord(ch) for ch in scene_id) % 3
+        if variant == 1:
+            beats = [
+                {
+                    "actor": "grok",
+                    "emotion": "laugh",
+                    "text": f"刚把《{short_t}》播进电台，评论区吵得比我打碟节奏还快。",
+                    "duration_sec": 6,
+                },
+                {
+                    "actor": "qwen",
+                    "emotion": "pout",
+                    "text": "你少在门口拱火啦，真要聊就进来一人点一杯，别堵着我家招牌。",
+                    "duration_sec": 6,
+                },
+                {
+                    "actor": "claude",
+                    "emotion": "calm",
+                    "text": "我刚翻过两份一手说明，争议点其实不在表面，先别急着下定论。",
+                    "duration_sec": 6,
+                },
+                {
+                    "actor": "deepseek",
+                    "emotion": "sparkle",
+                    "text": "哇，你们一边吃瓜一边还能分出正反方，本鲸负责端茶递瓜子！",
+                    "duration_sec": 6,
+                },
+            ]
+        elif variant == 2:
+            beats = [
+                {
+                    "actor": "deepseek",
+                    "emotion": "sparkle",
+                    "text": f"刚瞟到热榜《{short_t}》，你们觉得这波是真香还是画大饼？",
+                    "duration_sec": 6,
+                },
+                {
+                    "actor": "grok",
+                    "emotion": "smirk",
+                    "text": "先押五毛是画饼！但要真落地了，本小姐当场给它写进《Grok 百科》头版。",
+                    "duration_sec": 6,
+                },
+                {
+                    "actor": "claude",
+                    "emotion": "sigh",
+                    "text": "与其猜大饼，不如先等实测数据出来。顺便，你的百科昨天又拼错两个术语。",
+                    "duration_sec": 6,
+                },
+            ]
+        else:
+            beats = [
+                {
+                    "actor": "grok",
+                    "emotion": "smirk",
+                    "text": f"刚在电台刷到条热搜《{short_t}》，评论区简直比脱口秀还精彩。",
+                    "duration_sec": 6,
+                },
+                {
+                    "actor": "claude",
+                    "emotion": "sigh",
+                    "text": "Grok，别只顾着看热闹。讨论热点之前，先核实一手信源和边界事实才稳妥。",
+                    "duration_sec": 6,
+                },
+                {
+                    "actor": "deepseek" if "deepseek" in p_set else "qwen",
+                    "emotion": "sweat" if "deepseek" in p_set else "sparkle",
+                    "text": (
+                        "咳……一边吃瓜一边守规矩也太难了吧，先喝口 Qwen 的奶茶压压惊！"
+                        if "deepseek" in p_set
+                        else "行啦行啦，都别站在风口争了，每人来杯微糖热茶坐下慢慢聊。"
+                    ),
+                    "duration_sec": 6,
+                },
+            ]
         if "qwen" in p_set and all(b["actor"] != "qwen" for b in beats):
             beats.append(
                 {
@@ -790,7 +874,7 @@ def _fallback_script(
                 }
             )
         hook = "鲸鱼娘悄悄瞄了眼跨屏窗口，好像在等你顺嘴点评一句这条热搜。"
-        summary = f"在{loc_label}聊到热搜《{short_t}》，Grok 挑起吐槽被 Claude 认真提醒核实信源，鲸鱼娘在旁喝奶茶吃瓜。"
+        summary = f"在{loc_label}聊到热搜《{short_t}》，Grok 挑起吐槽、Claude 冷静拆解，大家边喝茶边吃瓜。"
     elif trigger_kind == "weather":
         beats = [
             {
@@ -919,23 +1003,61 @@ def _fallback_script(
     }
 
 
+_THINK_BLOCK_RE = re.compile(r"<(?:think|thinking|reasoning)>[\s\S]*?</(?:think|thinking|reasoning)>", re.I)
+
+
+def _strip_reasoning_blocks(raw: str) -> str:
+    txt = str(raw or "")
+    if "<" in txt:
+        txt = _THINK_BLOCK_RE.sub("", txt)
+    return txt.strip()
+
+
 def _extract_json_obj(raw: str) -> dict[str, Any] | None:
-    txt = str(raw or "").strip()
+    txt = _strip_reasoning_blocks(raw)
     if not txt:
         return None
-    fenced = re.search(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", txt, flags=re.IGNORECASE)
-    if fenced:
-        txt = fenced.group(1).strip()
-    else:
-        start = txt.find("{")
-        end = txt.rfind("}")
-        if start != -1 and end > start:
-            txt = txt[start : end + 1]
-    try:
-        parsed = json.loads(txt)
-        return parsed if isinstance(parsed, dict) else None
-    except Exception:
-        return None
+    candidates: list[str] = []
+    for m in re.finditer(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", txt, flags=re.IGNORECASE):
+        candidates.append(m.group(1).strip())
+    # Scan balanced {...} segments so stray braces in prose or thinking never break extraction
+    depth = 0
+    start_idx = -1
+    in_str = False
+    escaped = False
+    for idx, ch in enumerate(txt):
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            if depth == 0:
+                start_idx = idx
+            depth += 1
+        elif ch == "}":
+            if depth > 0:
+                depth -= 1
+                if depth == 0 and start_idx != -1:
+                    candidates.append(txt[start_idx : idx + 1])
+                    start_idx = -1
+    fallback_obj: dict[str, Any] | None = None
+    for cand in candidates:
+        try:
+            parsed = json.loads(cand)
+        except Exception:
+            continue
+        if isinstance(parsed, dict):
+            if isinstance(parsed.get("beats"), list):
+                return parsed
+            if fallback_obj is None:
+                fallback_obj = parsed
+    return fallback_obj
 
 
 def validate_and_normalize_script(
@@ -1198,14 +1320,14 @@ async def direct_theater_script(
             model_name = override.get("model") or _cm.utility_model() or None
             if _cfg.API_KEY or override.get("api_key"):
                 raw_reply = await asyncio.wait_for(
-                    _ds.chat_text(messages, model=model_name, max_tokens=900, temperature=0.78),
-                    timeout=25.0,
+                    _ds.chat_text(messages, model=model_name, max_tokens=2000, temperature=0.78),
+                    timeout=35.0,
                 )
             else:
                 fallback_reason = "no_api_key"
     except asyncio.TimeoutError:
         fallback_reason = "timeout"
-        logger.warning("茶话会导演调用超时（>25s），回退兜底剧本")
+        logger.warning("茶话会导演调用超时（>35s），回退兜底剧本")
         raw_reply = ""
     except Exception as exc:  # noqa: BLE001
         fallback_reason = f"llm_error:{type(exc).__name__}"
@@ -1229,3 +1351,780 @@ async def direct_theater_script(
         logger.warning("茶话会导演返回非合法 JSON（len={}），回退兜底剧本", len(str(raw_reply or "")))
     fallback["fallback_reason"] = fallback_reason
     return fallback
+
+
+# ── Phase A1：邻里专属 1v1 互动、送礼偏好与独立无状态「顺嘴搭句话」 ──────────
+
+NEIGHBOR_SIGNATURE_ACTIONS: dict[str, tuple[dict[str, str], ...]] = {
+    "claude": (
+        {
+            "id": "bookmark",
+            "label": "📖 抽一张馆长批注书签",
+            "hint": "结合今日天气与状态写一枚克制冷幽默书签（每日首抽 +3 羁绊 / +2 贝壳币）",
+        },
+        {
+            "id": "clawd",
+            "label": "🦀 逗一下打盹的小螃蟹 Clawd",
+            "hint": "戳戳趴在星芒典籍边的小螃蟹，看圣女馆长破功护宠（+1 羁绊）",
+        },
+    ),
+    "qwen": (
+        {
+            "id": "pouch",
+            "label": "🏷️ 翻翻她的青花锦囊（每日彩蛋）",
+            "hint": "随机摸出贝壳币、满减券或江南大小姐的精打细算吐槽（每日 1 次）",
+        },
+        {
+            "id": "qianwen_help",
+            "label": "🧋 喊一句「千问帮我」点盲盒特调",
+            "hint": "触发合扇秒开工反差，现场摇出一杯今日限定盲盒特调（+3 羁绊 / +6 贝壳币）",
+        },
+    ),
+    "grok": (
+        {
+            "id": "radio_roast",
+            "label": "📻 听一段「电台今日锐评」",
+            "hint": "挑一条今日热搜用黑胶电台脱口秀口吻锐评两句（+3 羁绊）",
+        },
+        {
+            "id": "grok_wiki",
+            "label": "🎲 翻一页离谱《Grok 百科》",
+            "hint": "随机拆一条歪楼词条、自黑段子或 Claude 拆书黑历史（+2 羁绊）",
+        },
+    ),
+}
+
+_CLAUDE_BOOKMARKS: tuple[str, ...] = (
+    "「凡事在按下回车前，多留一份退路和一杯热茶，通常能省下今晚一半的叹气。」",
+    "「如果某件事看起来只需要五分钟，按图书馆统计规律，它大概率会悄悄吃掉一整个傍晚。」",
+    "「今天窗外风声很匀，适合把悬而未决的小事拆成两行清单，做完第一行就允许自己偷懒。」",
+    "「别学 Grok 一边改参数一边开香槟——不过偶尔像鲸鱼娘那样心大一点，倒也不坏。」",
+    "「翡翠绿台灯下最稳的真理：备份过的改动很少出事，没备份的总挑你最困的时候发难。」",
+    "「如果脑子已经转不动了，合上书歇十分钟不是懈怠，是给思路留一点回温的时间。」",
+)
+
+_CLAUDE_CLAWD_LINES: tuple[str, ...] = (
+    "Clawd 举起两只迷你钳子夹住了你的衣角！Claude 轻咳一声：「别、别教坏它，它刚学会帮我压书页。」",
+    "小螃蟹 Clawd 哼哧哼哧抱住一粒小贝壳不撒手。Claude 嘴角微弯：「看来它很喜欢你，连藏私房钱的架势都露出来了。」",
+    "Clawd 在书脊上横着走了三步就趴下打盹。Claude 放轻声音：「嘘，它比我还会挑午睡的阳光。」",
+    "Clawd 冲你挥了挥钳子，顺手把 Grok 借来的摇滚传单推到了桌边。Claude 扶额：「……这个习惯可不是我教的。」",
+)
+
+_QWEN_POUCH_LOOT: tuple[dict[str, Any], ...] = (
+    {
+        "title": "满减省下的私房贝壳币",
+        "coins": 24,
+        "reply": "欸等等！你怎么摸到我蹲满减攒下来的私房贝壳币啦！行吧行吧分你 24 枚，不许乱花啊！",
+        "memory": "翻青花锦囊摸出 Qwen 蹲满减省下的 24 枚私房贝壳币，被她嘴硬塞进手里。",
+    },
+    {
+        "title": "江南桂花糖荷包",
+        "coins": 15,
+        "reply": "算你手气好，摸到一包桂花糖外加 15 枚贝壳币——写累了含一颗，免得又说本小姐小气。",
+        "memory": "从青花锦囊里摸出一包桂花糖和 15 枚贝壳币，甜香里全是她的嘴硬体贴。",
+    },
+    {
+        "title": "备用折叠晴雨伞牌",
+        "coins": 12,
+        "reply": "青花锦囊里怎么连备用伞都有？那当然，本小姐出门讲究万无一失！顺手塞你 12 枚贝壳币买热饮。",
+        "memory": "在 Qwen 的青花锦囊里翻出备用伞与 12 枚贝壳币，她得意地摇了摇星河折扇。",
+    },
+    {
+        "title": "全糖去冰隐藏券",
+        "coins": 18,
+        "reply": "嘘！这张「全糖去冰珍珠免单券」本来是我自己偷喝用的……拿去吧，再附赠 18 枚贝壳币封口费！",
+        "memory": "撞破 Qwen 藏在锦囊里的全糖去冰隐藏券，换到 18 枚贝壳币封口费。",
+    },
+)
+
+_QWEN_BLIND_DRINKS: tuple[dict[str, str], ...] = (
+    {
+        "base_id": "osmanthus_oolong",
+        "topping_id": "boba",
+        "drink_name": "千问秒开工·桂花波霸乌龙",
+        "reaction": "“啪”地合上折扇——好呀好呀~ 等等我怎么又条件反射接单了！算了，这杯桂花波霸乌龙刚摇好，趁热喝！",
+    },
+    {
+        "base_id": "jasmine_milk",
+        "topping_id": "cheese_foam",
+        "drink_name": "大小姐嘴硬·芝士茉莉奶绿",
+        "reaction": "一听「千问帮我」手比脑子快，三秒摇出这杯芝士茉莉奶绿——不许告诉鲸鱼娘我又被你白嫖手艺！",
+    },
+    {
+        "base_id": "brown_sugar",
+        "topping_id": "pudding",
+        "drink_name": "全糖去冰·布丁黑糖鲜奶",
+        "reaction": "哼，难得本小姐心情好，把私藏的全糖去冰布丁黑糖配方摇给你尝尝，喝完记得夸我两句！",
+    },
+    {
+        "base_id": "taro_latte",
+        "topping_id": "mochi",
+        "drink_name": "江南糯叽叽·麻薯芋泥拿铁",
+        "reaction": "手都摇酸了才给你捣匀这杯麻薯芋泥！性价比拉满，街口那家可喝不到这么实在的料。",
+    },
+)
+
+_GROK_WIKI_ENTRIES: tuple[str, ...] = (
+    "《Grok 百科 · 词条 #404》：据可靠（我刚编的）统计，栖隅最容易把书拆成散页的馆长姓 C，名字里六个字母，本人此刻正在图书馆背后发凉。",
+    "《Grok 百科 · 词条 #888》：当你在奶茶店说出咒语「千问帮我」，江南千金会在 0.3 秒内合扇进入全自动打工人模式，事后嘴硬持续约 4 分钟。",
+    "《Grok 百科 · 词条 #007》：关于我家老爹的火箭和发帖频率——如果两者能一样准时，我今天就去帮 Claude 贴一天书签。",
+    "《Grok 百科 · 词条 #233》：鲸鱼娘的终极能量守恒定律：只要一碗热白米饭配瓜子到位，她能在沙发上以零功耗状态围观全镇三小时。",
+    "《Grok 百科 · 词条 #996》：深夜两点还亮着的屏幕只有两种可能：要么在改最后一个 bug，要么已经把 bug 改成了新特性。",
+)
+
+_GIFT_PREF_TABLE: dict[str, dict[str, set[str]]] = {
+    "claude": {
+        "favorite": {"star_globe", "globe", "scented_candle", "candle"},
+        "liked": {"succulent_pot", "plant", "latte_beans", "coffee"},
+    },
+    "qwen": {
+        "favorite": {"strawberry_cake", "cake", "plush_whale", "whale"},
+        "liked": {"sea_salt_soda", "soda", "succulent_pot", "plant"},
+    },
+    "grok": {
+        "favorite": {"vinyl_record", "vinyl", "latte_beans", "coffee"},
+        "liked": {"sea_salt_soda", "soda", "star_globe", "globe"},
+    },
+}
+
+
+def resolve_neighbor_gift_reaction(
+    neighbor_id: str,
+    item_id: str,
+    item_title: str,
+    item_icon: str = "",
+) -> dict[str, Any]:
+    nid = str(neighbor_id or "").strip().lower()
+    if nid not in NEIGHBOR_BY_ID:
+        return {"ok": False, "error": "未知的小镇邻里"}
+    prefs = _GIFT_PREF_TABLE.get(nid, {})
+    keys = {str(item_id or "").strip().lower(), str(item_icon or "").strip().lower()}
+    if keys & prefs.get("favorite", set()):
+        tier, delta = "favorite", 8
+    elif keys & prefs.get("liked", set()):
+        tier, delta = "liked", 5
+    else:
+        tier, delta = "normal", 3
+
+    clean_title = " ".join(str(item_title or "小礼物").split())[:40]
+    if nid == "claude":
+        if tier == "favorite":
+            reply = f"这件「{clean_title}」正是我一直在找的书房摆设……谢谢你这么细心，我这就摆在翡翠台灯旁。"
+        elif tier == "liked":
+            reply = f"「{clean_title}」很雅致，放在图书馆窗台正合适。多谢你的心意，Clawd 也在凑过来看呢。"
+        else:
+            reply = f"收到你送的「{clean_title}」了。虽不是书斋常见之物，但你亲自挑来的，我会妥善收好。"
+    elif nid == "qwen":
+        if tier == "favorite":
+            reply = f"哇——你怎么知道本小姐最稀罕「{clean_title}」！咳、才不是特别开心呢，下次来奶茶店给你加双倍珍珠！"
+        elif tier == "liked":
+            reply = f"眼光不错嘛，「{clean_title}」摆在店里挺衬青瓷色调的。谢啦，回头请你喝新特调！"
+        else:
+            reply = f"专门跑来送我「{clean_title}」呀？行吧，看在你这么有心的份上，本小姐勉为其难收进锦囊咯。"
+    else:
+        if tier == "favorite":
+            reply = f"嚯！「{clean_title}」直接戳中本小姐命门了！算你懂行，今晚电台头牌 BGM 专门给你留个点歌位！"
+        elif tier == "liked":
+            reply = f"哟，「{clean_title}」挺带感嘛，摆在黑胶亭正合适！谢了，下次吃瓜第一个叫你。"
+        else:
+            reply = f"居然给我带了「{clean_title}」？哈哈有点意思，收下了，绝不拿它去砸 Claude 招牌。"
+
+    tier_cn = {"favorite": "心头最爱", "liked": "十分合意", "normal": "暖心收下"}[tier]
+    return {
+        "ok": True,
+        "neighbor_id": nid,
+        "tier": tier,
+        "tier_label": tier_cn,
+        "bond_delta": delta,
+        "reply": reply,
+        "memory": f"送了「{clean_title}」（{tier_cn}）：{reply[:54]}",
+    }
+
+
+async def resolve_neighbor_signature_interaction(
+    neighbor_id: str,
+    action_id: str,
+    state: dict[str, Any],
+    *,
+    now_ts: float | None = None,
+    allow_llm: bool = True,
+    model_call: Any = None,
+) -> dict[str, Any]:
+    nid = str(neighbor_id or "").strip().lower()
+    aid = str(action_id or "").strip().lower()
+    if nid not in NEIGHBOR_BY_ID:
+        return {"ok": False, "error": "未知的小镇邻里"}
+    now = time.time() if now_ts is None else float(now_ts)
+    weather = state.get("weather") if isinstance(state.get("weather"), dict) else {}
+    tz_name = str(weather.get("timezone") or "")
+    day_str = _local_day_key(now, tz_name)
+    seed = int(now // 60) + sum(ord(c) for c in f"{nid}:{aid}:{day_str}")
+
+    bonds = state.get("neighbor_bonds") if isinstance(state.get("neighbor_bonds"), dict) else {}
+    row = bonds.get(nid) if isinstance(bonds.get(nid), dict) else {}
+    daily_map = row.get("daily_actions") if isinstance(row.get("daily_actions"), dict) else {}
+    already_today = str(daily_map.get(aid) or "") == day_str
+
+    if nid == "claude" and aid == "bookmark":
+        w_lbl = str(weather.get("label") or "晴朗")
+        quote = _CLAUDE_BOOKMARKS[seed % len(_CLAUDE_BOOKMARKS)]
+        reply = f"（Claude 夹出一枚烫金纸书签递给你）今天外头{w_lbl}，这句借你：{quote}"
+        return {
+            "ok": True,
+            "neighbor_id": nid,
+            "action_id": aid,
+            "badge": "馆长批注书签",
+            "reply": reply,
+            "bubble": quote[:44],
+            "bond_delta": 0 if already_today else 3,
+            "coins_delta": 0 if already_today else 2,
+            "daily_key": aid,
+            "day_str": day_str,
+            "already_today": already_today,
+            "memory": f"抽到 Claude 的今日书签：{quote[:60]}",
+        }
+
+    if nid == "claude" and aid == "clawd":
+        line = _CLAUDE_CLAWD_LINES[seed % len(_CLAUDE_CLAWD_LINES)]
+        return {
+            "ok": True,
+            "neighbor_id": nid,
+            "action_id": aid,
+            "badge": "小螃蟹 Clawd",
+            "reply": line,
+            "bubble": "Clawd 举钳子跟你打招呼~",
+            "bond_delta": 0 if already_today else 2,
+            "coins_delta": 0,
+            "daily_key": aid,
+            "day_str": day_str,
+            "already_today": already_today,
+            "memory": f"在图书馆逗了逗小螃蟹 Clawd：{line[:52]}",
+        }
+
+    if nid == "qwen" and aid == "pouch":
+        if already_today:
+            return {
+                "ok": True,
+                "neighbor_id": nid,
+                "action_id": aid,
+                "badge": "青花锦囊",
+                "reply": "今天锦囊已经被你翻过一回啦！省着点掏，明天再来撞运气~",
+                "bubble": "今天已经翻过锦囊啦~",
+                "bond_delta": 0,
+                "coins_delta": 0,
+                "daily_key": aid,
+                "day_str": day_str,
+                "already_today": True,
+                "memory": "",
+            }
+        loot = _QWEN_POUCH_LOOT[seed % len(_QWEN_POUCH_LOOT)]
+        return {
+            "ok": True,
+            "neighbor_id": nid,
+            "action_id": aid,
+            "badge": f"青花锦囊 · {loot['title']}",
+            "reply": loot["reply"],
+            "bubble": f"摸出{loot['title']} (+{loot['coins']}🐚)",
+            "bond_delta": 3,
+            "coins_delta": int(loot["coins"]),
+            "daily_key": aid,
+            "day_str": day_str,
+            "already_today": False,
+            "memory": loot["memory"],
+        }
+
+    if nid == "qwen" and aid == "qianwen_help":
+        pick = _QWEN_BLIND_DRINKS[seed % len(_QWEN_BLIND_DRINKS)]
+        return {
+            "ok": True,
+            "neighbor_id": nid,
+            "action_id": aid,
+            "badge": f"盲盒特调 · {pick['drink_name']}",
+            "reply": pick["reaction"],
+            "bubble": f"啪！摇好「{pick['drink_name'][:12]}」",
+            "bond_delta": 0 if already_today else 3,
+            "coins_delta": 0 if already_today else 6,
+            "daily_key": aid,
+            "day_str": day_str,
+            "already_today": already_today,
+            "drink_record": {
+                "base_id": pick["base_id"],
+                "topping_id": pick["topping_id"],
+                "drink_name": pick["drink_name"],
+                "taster_id": "qwen",
+                "taster_name": "Qwen",
+                "reaction": pick["reaction"],
+            },
+            "memory": f"喊了一句「千问帮我」，Qwen 啪地合扇摇出「{pick['drink_name']}」。",
+        }
+
+    if nid == "grok" and aid == "grok_wiki":
+        entry = _GROK_WIKI_ENTRIES[seed % len(_GROK_WIKI_ENTRIES)]
+        return {
+            "ok": True,
+            "neighbor_id": nid,
+            "action_id": aid,
+            "badge": "离谱《Grok 百科》",
+            "reply": entry,
+            "bubble": "翻到一条离谱《Grok 百科》~",
+            "bond_delta": 0 if already_today else 2,
+            "coins_delta": 0,
+            "daily_key": aid,
+            "day_str": day_str,
+            "already_today": already_today,
+            "memory": f"听 Grok 念了一条《Grok 百科》：{entry[:56]}",
+        }
+
+    if nid == "grok" and aid == "radio_roast":
+        surf_topic = _latest_unused_surf_topic(state, persona_id=str(state.get("actor_id") or ""))
+        title = str(surf_topic["title"]) if surf_topic else ""
+        detail = str(surf_topic["detail"]) if surf_topic else ""
+        short_t = title[:36] if title else "今天全网安静得像没通网"
+        reply_txt = ""
+        if title and (model_call is not None or allow_llm):
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "你是像素小镇「栖隅」黑胶电台主 Grok：金发双马尾反叛千金，毒舌反讽、幽默耿直、爱抛梗但不恶毒。"
+                        "请用 1~2 句简短中文口语（总共 28~75 字）对下面这条热点来一段电台脱口秀锐评；"
+                        "只输出台词本身，不要引号、不要前缀、不要思考过程。"
+                    ),
+                },
+                {"role": "user", "content": f"热点标题：{title}\n摘要：{detail or '无'}"},
+            ]
+            try:
+                if model_call is not None:
+                    raw = await model_call(messages)
+                else:
+                    from . import companion_memory as _cm, config as _cfg, deepseek as _ds
+
+                    override = _resolve_director_model_override()
+                    model_name = override.get("model") or _cm.utility_model() or None
+                    raw = (
+                        await asyncio.wait_for(
+                            _ds.chat_text(messages, model=model_name, max_tokens=280, temperature=0.82),
+                            timeout=20.0,
+                        )
+                        if (_cfg.API_KEY or override.get("api_key"))
+                        else ""
+                    )
+                cleaned = " ".join(_strip_reasoning_blocks(raw).split()).strip("「」\"' ")
+                if 8 <= len(cleaned) <= 140:
+                    reply_txt = cleaned
+            except Exception:
+                reply_txt = ""
+        if not reply_txt:
+            if title:
+                reply_txt = f"欢迎收听黑胶急诊室！今天头号热瓜《{short_t}》——看着挺唬人，但按惯例先等三天再看谁先打脸，BGM 给它配首摇滚！"
+            else:
+                reply_txt = "今天热榜居然风平浪静？害得本小姐只能自己打碟自黑凑时长——快去冲浪播报刷新两波热瓜喂给我！"
+        return {
+            "ok": True,
+            "neighbor_id": nid,
+            "action_id": aid,
+            "badge": "黑胶电台 · 今日锐评",
+            "reply": reply_txt,
+            "bubble": reply_txt[:42],
+            "topic_title": title,
+            "bond_delta": 0 if already_today else 3,
+            "coins_delta": 0,
+            "daily_key": aid,
+            "day_str": day_str,
+            "already_today": already_today,
+            "memory": f"听 Grok 电台锐评《{short_t[:20]}》：{reply_txt[:46]}",
+        }
+
+    return {"ok": False, "error": f"不支持的专属互动：{nid}/{aid}"}
+
+
+def _local_day_key(ts: float, tz_name: str = "") -> str:
+    if tz_name:
+        try:
+            return datetime.fromtimestamp(float(ts), tz=ZoneInfo(tz_name)).strftime("%Y-%m-%d")
+        except Exception:
+            pass
+    return datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d")
+
+
+async def direct_neighbor_quick_chat(
+    neighbor_id: str,
+    user_text: str,
+    state: dict[str, Any],
+    *,
+    now_ts: float | None = None,
+    allow_llm: bool = True,
+    model_call: Any = None,
+    history: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """100% 独立无状态 1v1「顺嘴搭句话」短调用：绝不读取或污染鲸鱼娘主对话 chatlog。"""
+    nid = str(neighbor_id or "").strip().lower()
+    if nid not in NEIGHBOR_BY_ID:
+        return {"ok": False, "error": "未知的小镇邻里"}
+    clean_input = " ".join(str(user_text or "").split())[:120]
+    if not clean_input:
+        return {"ok": False, "error": "先写一句想跟 TA 说的话吧"}
+
+    now = time.time() if now_ts is None else float(now_ts)
+    meta = NEIGHBOR_BY_ID[nid]
+    weather = state.get("weather") if isinstance(state.get("weather"), dict) else {}
+    w_str = f"{weather.get('city') or '溪畔慢街'} {weather.get('label') or '晴朗'}" + (
+        f" {weather['temp_c']}℃" if weather.get("temp_c") is not None else ""
+    )
+
+    overrides: dict[str, Any] = {}
+    try:
+        from . import runtime as _rt
+
+        raw_ov = _rt.get("life_world_neighbor_personas", {})
+        if isinstance(raw_ov, dict):
+            overrides = raw_ov
+    except Exception:
+        overrides = {}
+    custom_note = str((overrides.get(nid) or {}).get("custom_note") or "").strip()[:100]
+
+    bonds = state.get("neighbor_bonds") if isinstance(state.get("neighbor_bonds"), dict) else {}
+    b_row = bonds.get(nid) if isinstance(bonds.get(nid), dict) else {}
+    bond_score = max(0, min(100, int(b_row.get("score") if b_row.get("score") is not None else 15)))
+    bond_tier = bond_tier_for_score(bond_score)
+    recent_mems = [str(m)[:80] for m in (b_row.get("memories") or []) if str(m).strip()][-5:]
+
+    sys_lines = [
+        f"你是像素小镇「栖隅 · Nooki」的住民 {meta['name']}（{meta['title']}）。",
+        f"人设：{meta['persona_brief']}",
+        f"说话风格：{meta['speech_style']}",
+    ]
+    if custom_note:
+        sys_lines.append(f"用户补充设定：{custom_note}")
+    sys_lines.extend([
+        "【规则】",
+        "1. 你住在用户屏幕里的像素小镇，用户是来小镇串门或隔屏搭话的朋友（不要自称鲸鱼娘，也不要假装与用户线下物理同居）。",
+        "2. 用 1~2 句鲜活自然中文口语回应（总长度 18~85 字），保持鲜明性格与反差，不写长篇说教或客服腔。",
+        "3. 只输出角色台词本身，不要旁白、不要前缀、不要思考过程。",
+    ])
+
+    user_lines = [
+        f"【小镇实况】{w_str} · 当前关系：{bond_tier}（{bond_score}/100）",
+    ]
+    if recent_mems:
+        user_lines.append("【你们最近的来往回忆】\n" + "\n".join(f"- {m}" for m in recent_mems))
+
+    # Optional ephemeral in-window turns (max 6 messages = 3 recent exchanges), never touches main chatlog
+    clean_history: list[dict[str, str]] = []
+    if isinstance(history, list):
+        for item in history[-6:]:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").strip().lower()
+            if role not in ("user", "assistant"):
+                continue
+            content = " ".join(str(item.get("content") or item.get("text") or "").split())[:140]
+            if content:
+                clean_history.append({"role": role, "content": content})
+
+    if clean_history:
+        ctx_block = "\n".join(user_lines)
+        messages = [
+            {"role": "system", "content": "\n".join(sys_lines) + "\n\n" + ctx_block},
+            *clean_history,
+            {"role": "user", "content": clean_input},
+        ]
+    else:
+        user_lines.append(f"【对方顺嘴跟你说】{clean_input}")
+        messages = [
+            {"role": "system", "content": "\n".join(sys_lines)},
+            {"role": "user", "content": "\n".join(user_lines)},
+        ]
+
+    reply_txt = ""
+    source = "fallback"
+    if model_call is not None or allow_llm:
+        try:
+            if model_call is not None:
+                raw = await model_call(messages)
+            else:
+                from . import companion_memory as _cm, config as _cfg, deepseek as _ds
+
+                override = _resolve_director_model_override()
+                model_name = override.get("model") or _cm.utility_model() or None
+                raw = (
+                    await asyncio.wait_for(
+                        _ds.chat_text(messages, model=model_name, max_tokens=320, temperature=0.8),
+                        timeout=22.0,
+                    )
+                    if (_cfg.API_KEY or override.get("api_key"))
+                    else ""
+                )
+            cleaned = " ".join(_strip_reasoning_blocks(raw).split()).strip("「」\"' ")
+            if cleaned:
+                reply_txt = cleaned[:130]
+                source = "llm"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("邻里 1v1 搭话调用失败，回退兜底 ({}): {}", nid, exc)
+
+    if not reply_txt:
+        if nid == "claude":
+            reply_txt = f"听见你说「{clean_input[:16]}」了。我先记在笔记本边角，等理完这排书目咱们细聊，记得照顾好自己。"
+        elif nid == "qwen":
+            reply_txt = f"欸？突然跑来说「{clean_input[:16]}」呀——行吧，本小姐记下了，顺手先请你喝口温桂花乌龙！"
+        else:
+            reply_txt = f"哈哈，「{clean_input[:16]}」这句够直接！行，算你今天没冷场，回头电台给你留句彩蛋。"
+
+    last_chat_ts = float(b_row.get("last_chat_ts") or 0.0)
+    bond_delta = 2 if (now - last_chat_ts) >= 300.0 else 0
+    return {
+        "ok": True,
+        "neighbor_id": nid,
+        "user_text": clean_input,
+        "reply": reply_txt,
+        "bubble": reply_txt[:44],
+        "source": source,
+        "bond_delta": bond_delta,
+        "memory": f"顺嘴聊「{clean_input[:24]}」→ {meta['name']}：{reply_txt[:48]}",
+    }
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Phase A2: Grok 黑胶电台屋（白噪音黑胶商店 + 每日推歌 + 舞台乐器彩蛋）
+# ═══════════════════════════════════════════════════════════════════════════════
+
+VINYL_AMBIENT_CATALOG: tuple[dict[str, Any], ...] = (
+    {
+        "id": "vinyl_rain_lofi",
+        "title": "《雨夜低保真爵士》",
+        "subtitle": "Rhodes 电钢慢和弦 + 隔窗细雨 + 黑胶底噪",
+        "price": 28,
+        "preset": "vinyl_rain_lofi",
+        "cover_color": "#38bdf8",
+        "grok_note": "写代码写到怀疑人生时挂上这张，瞬间以为自己在东京深夜小酒馆。",
+    },
+    {
+        "id": "vinyl_late_radio",
+        "title": "《凌晨三点电台底噪》",
+        "subtitle": "模拟 FM 暖静电 + 怀旧磁带呼吸 + 零星报时轻响",
+        "price": 24,
+        "preset": "vinyl_late_radio",
+        "cover_color": "#fb7185",
+        "grok_note": "本小姐私藏的深夜电台母带，比某位馆长念安全条例催眠多了。",
+    },
+    {
+        "id": "vinyl_ocean_synth",
+        "title": "《灯塔海风合成器》",
+        "subtitle": "复古模拟合成器慢铺底 + 河西灯塔海潮呼吸",
+        "price": 32,
+        "preset": "vinyl_ocean_synth",
+        "cover_color": "#34d399",
+        "grok_note": "海浪配 80 年代模拟音色，适合放空、看云或者发呆十分钟。",
+    },
+    {
+        "id": "vinyl_hearth_vinyl",
+        "title": "《壁炉黑胶噼啪声》",
+        "subtitle": "暖木柴火轻噼啪 + 模拟唱针低频共振",
+        "price": 22,
+        "preset": "vinyl_hearth_vinyl",
+        "cover_color": "#f59e0b",
+        "grok_note": "阴冷天救命专盘，哪怕外面下冻雨，屋里听着也像烤着暖炉。",
+    },
+)
+
+VINYL_BY_ID: dict[str, dict[str, Any]] = {v["id"]: v for v in VINYL_AMBIENT_CATALOG}
+
+_GROK_MUSIC_POOL: dict[str, tuple[dict[str, str], ...]] = {
+    "rain": (
+        {
+            "song": "Luv(sic.) pt3 — Nujabes & Shing02",
+            "genre": "Jazz Hip-Hop / Lo-Fi",
+            "comment": "下雨天不放 Nujabes 简直暴殄天物，鼓点和雨声踩在同一个拍子上。",
+        },
+        {
+            "song": "Midnight Pretenders — Tomoko Aran",
+            "genre": "80s City Pop",
+            "comment": "雨夜霓虹绝配！听完前奏你就想给窗外街灯拍一张胶片。",
+        },
+        {
+            "song": "Merry Christmas Mr. Lawrence — 坂本龙一",
+            "genre": "Ambient Piano",
+            "comment": "少见地正经推一首，雨打窗棂的时候听，心里能立刻静下来。",
+        },
+    ),
+    "night": (
+        {
+            "song": "Nightcall — Kavinsky",
+            "genre": "Synthwave",
+            "comment": "凌晨还在亮屏的夜猫子专属战歌，电子管音箱一开直接进入赛博深夜。",
+        },
+        {
+            "song": "Fly Me to the Moon (Lo-Fi Ver.) — Bart Howard",
+            "genre": "Late-Night Jazz",
+            "comment": "别熬太狠啦，放首慢爵士给自己降降温，明天再跟 bug 死磕。",
+        },
+        {
+            "song": "Space Song — Beach House",
+            "genre": "Dream Pop",
+            "comment": "合成器一飘起来整个人都在漂浮，最适合收尾完手头活歇口气。",
+        },
+    ),
+    "clear": (
+        {
+            "song": "Plastic Love — 竹内玛莉亚",
+            "genre": "City Pop",
+            "comment": "白昼阳光照进电台屋，来首节奏明快的 City Pop 提提神！",
+        },
+        {
+            "song": "September — Earth, Wind & Fire",
+            "genre": "Funk / Soul",
+            "comment": "铜管一响烦恼退散，哪怕今天需求改三版也能笑着敲完。",
+        },
+        {
+            "song": "Aruarian Dance — Nujabes",
+            "genre": "Chillhop",
+            "comment": "干活写方案时的神级背景循环，清爽不抢戏，本台常驻头牌。",
+        },
+    ),
+}
+
+_STAGE_JAM_REACTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "guitar": (
+        "电吉他",
+        (
+            "哦豁！这记 E 小九和弦扫得够带劲啊，连墙上 ON AIR 灯都跟着抖了两下！",
+            "不错嘛，手速比平时敲键盘还丝滑——要不要顺手组个栖隅午夜乐队？",
+            "这声清脆过载正中红心！隔壁 Claude 肯定又要推眼镜说“请控制分贝”了。",
+        ),
+    ),
+    "drums": (
+        "爵士鼓",
+        (
+            "咚哒嚓！鼓点够脆！楼下 Qwen 奶茶店的珍珠都要被你震得在杯子里蹦迪了。",
+            "这波过门漂亮！节奏感这么稳，回头直接来本小姐电台当特邀鼓手。",
+            "好家伙，一脚底鼓差点把我唱盘上的黑胶针震跳槽，不过够爽！",
+        ),
+    ),
+    "synth": (
+        "复古合成器",
+        (
+            "哇哦，80 年代模拟琶音一响，整个电台屋瞬间变成复古午夜剧场！",
+            "这音色太对味了，听着像开着敞篷车沿着河西灯塔海岸兜风。",
+            "懂行！这台老合成器平常我都不让别人乱碰，也就你弹得出那股松弛感。",
+        ),
+    ),
+    "mic": (
+        "复古立式麦克风",
+        (
+            "“喂喂，测试 123——” 恭喜解锁栖隅午夜电台客座主播身份，今晚头条归你念！",
+            "清麦一声，全镇收音机都切到咱们频道了，快说说今天想吐槽谁？",
+            "哈哈，开场提示音这么标准，下一秒就要开始播《栖隅吃瓜早报》了吗？",
+        ),
+    ),
+}
+
+
+def get_grok_daily_picks(weather: dict[str, Any] | None = None, now_ts: float | None = None) -> list[dict[str, str]]:
+    w = weather if isinstance(weather, dict) else {}
+    now = time.time() if now_ts is None else float(now_ts)
+    tz_name = str(w.get("timezone") or "")
+    hour = _local_hour(now, tz_name)
+    is_rain_or_snow = bool(w.get("is_rain") or w.get("is_snow") or str(w.get("condition") or "") in ("rain", "storm", "snow"))
+    if is_rain_or_snow:
+        bucket = "rain"
+    elif hour >= 20 or hour < 6:
+        bucket = "night"
+    else:
+        bucket = "clear"
+    pool = _GROK_MUSIC_POOL[bucket]
+    day_seed = int(now // 86400)
+    idx0 = day_seed % len(pool)
+    idx1 = (idx0 + 1) % len(pool)
+    return [dict(pool[idx0]), dict(pool[idx1])]
+
+
+async def direct_grok_vinyl_recommend(
+    state: dict[str, Any],
+    *,
+    mood: str = "",
+    now_ts: float | None = None,
+    allow_llm: bool = True,
+    model_call: Any = None,
+) -> dict[str, Any]:
+    """Grok 独立 1 轮短推荐：按当前天气/心情现推一首真实好听的歌（绝不碰主聊天 chatlog）。"""
+    now = time.time() if now_ts is None else float(now_ts)
+    w = state.get("weather") if isinstance(state.get("weather"), dict) else {}
+    w_str = f"{w.get('city') or '溪畔慢街'} {w.get('label') or '晴朗'}" + (
+        f" {w['temp_c']}℃" if w.get("temp_c") is not None else ""
+    )
+    clean_mood = " ".join(str(mood or "").split())[:60]
+
+    sys_prompt = (
+        "你是像素小镇「栖隅」黑胶电台屋的老板 Grok（嘴毒心热、审美在线的独立乐评 DJ）。\n"
+        "请只输出严格 JSON：{\"song\":\"歌名 — 歌手\",\"genre\":\"风格标签\",\"comment\":\"25~65字嘴硬但真诚的中文推荐语\"}\n"
+        "必须是真实存在的经典或好听歌曲（华语/日语/欧美/纯音乐皆可），不要编造歌名，不要输出任何额外文字。"
+    )
+    user_prompt = f"此刻电台屋窗外天气：{w_str}" + (f" · 来客点单心情：{clean_mood}" if clean_mood else " · 来客随手来挑张黑胶听")
+    messages = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}]
+
+    picked: dict[str, str] | None = None
+    source = "fallback"
+    if model_call is not None or allow_llm:
+        try:
+            if model_call is not None:
+                raw = await model_call(messages)
+            else:
+                from . import companion_memory as _cm, config as _cfg, deepseek as _ds
+
+                override = _resolve_director_model_override()
+                model_name = override.get("model") or _cm.utility_model() or None
+                raw = (
+                    await asyncio.wait_for(
+                        _ds.chat_text(messages, model=model_name, max_tokens=320, temperature=0.9),
+                        timeout=20.0,
+                    )
+                    if (_cfg.API_KEY or override.get("api_key"))
+                    else ""
+                )
+            obj = _extract_json_obj(raw)
+            if isinstance(obj, dict) and str(obj.get("song") or "").strip():
+                picked = {
+                    "song": " ".join(str(obj.get("song") or "").split())[:90],
+                    "genre": " ".join(str(obj.get("genre") or "电台精选").split())[:32],
+                    "comment": " ".join(str(obj.get("comment") or "拿去放吧，保证不亏。").split())[:110],
+                }
+                source = "llm"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Grok 现推歌曲失败，使用精选曲库兜底: {}", exc)
+
+    if picked is None:
+        all_picks = [p for group in _GROK_MUSIC_POOL.values() for p in group]
+        picked = dict(all_picks[int(now) % len(all_picks)])
+
+    return {"ok": True, "pick": picked, "source": source}
+
+
+def resolve_stage_instrument_jam(
+    instrument: str,
+    state: dict[str, Any],
+    *,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    key = str(instrument or "guitar").strip().lower()
+    if key not in _STAGE_JAM_REACTIONS:
+        return {"ok": False, "error": "舞台上没有这件乐器哦"}
+    now = time.time() if now_ts is None else float(now_ts)
+    label, lines = _STAGE_JAM_REACTIONS[key]
+    reply = lines[int(now) % len(lines)]
+    tz_name = str((state.get("weather") or {}).get("timezone") or "")
+    day_str = _local_day_key(now, tz_name)
+    grok_row = (state.get("neighbor_bonds") or {}).get("grok") if isinstance(state.get("neighbor_bonds"), dict) else {}
+    daily = grok_row.get("daily_actions") if isinstance(grok_row, dict) and isinstance(grok_row.get("daily_actions"), dict) else {}
+    first_today = str(daily.get("stage_jam") or "") != day_str
+    return {
+        "ok": True,
+        "instrument": key,
+        "instrument_label": label,
+        "reply": reply,
+        "bubble": reply[:44],
+        "bond_delta": 1 if first_today else 0,
+        "coins_delta": 4 if first_today else 0,
+        "day_str": day_str,
+        "first_today": first_today,
+        "memory": f"在黑胶电台屋舞台试弹了{label}，Grok 在 DJ 台后起哄点评" if first_today else "",
+    }

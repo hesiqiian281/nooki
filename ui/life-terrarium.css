@@ -1873,6 +1873,66 @@ body.life-town-mode .life-terrarium-card[data-town-skin] {
   font-weight: 700;
 }
 
+.life-town-stage[data-town-skin] .life-town-popover.is-neighbor-card {
+  min-width: 264px;
+  max-width: 304px;
+  padding: 10px 11px;
+  gap: 6px;
+}
+
+.life-town-stage[data-town-skin] .life-town-popover .life-nb-pop-close {
+  min-height: 22px;
+  padding: 0 6px !important;
+  color: var(--town-ink-2);
+}
+
+.life-town-stage[data-town-skin] .life-nb-pop-pill {
+  background: rgba(184, 129, 50, 0.16);
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-nb-pop-bond-label {
+  color: var(--town-ink-2);
+}
+
+.life-town-stage[data-town-skin] .life-nb-pop-bond-track {
+  background: rgba(120, 86, 48, 0.14);
+  border-color: var(--town-paper-line);
+}
+
+.life-town-stage[data-town-skin] .life-nb-pop-bond-fill {
+  background: linear-gradient(90deg, var(--town-brass), #5a9e52);
+}
+
+.life-town-stage[data-town-skin] .life-nb-pop-reply {
+  background: var(--town-paper-2);
+  border-color: var(--town-wood-light);
+}
+
+.life-town-stage[data-town-skin] .life-nb-pop-reply-badge {
+  color: #8a5614;
+}
+
+.life-town-stage[data-town-skin] .life-nb-pop-reply-text {
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-nb-pop-input,
+.life-town-stage[data-town-skin] .life-nb-pop-select {
+  background: #fbf4e4;
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-town-popover .life-nb-pop-link-btn {
+  min-height: 26px;
+  text-align: left;
+  background: transparent;
+  border: 1px dashed var(--town-paper-line);
+  color: var(--town-ink-2);
+}
+
 .life-town-stage[data-town-skin] .life-town-popover button.is-primary:hover {
   filter: brightness(1.05);
 }
@@ -2472,11 +2532,37 @@ body.life-town-mode .life-terrarium-card[data-town-skin] {
 }
 
 .life-resident-memory-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
   font-size: 11px;
   line-height: 1.4;
   color: var(--muted);
   padding-left: 8px;
   border-left: 2px solid rgba(148, 163, 184, 0.32);
+}
+
+.life-resident-memory-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.life-resident-memory-del {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.life-resident-memory-del:hover {
+  color: var(--danger);
+  background: var(--bg-soft);
 }
 
 .life-resident-details {
@@ -5118,6 +5204,638 @@ body.life-world-drawer-open .page-stage {
   background: rgba(212, 162, 78, 0.34);
   border-color: #b88132;
   transform: translateY(-1px);
+}
+
+.life-lib-delete-btn {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(185, 28, 28, 0.35);
+  background: rgba(185, 28, 28, 0.08);
+  color: var(--danger, #b91c1c);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.life-lib-delete-btn:hover {
+  background: rgba(185, 28, 28, 0.16);
+  border-color: var(--danger, #b91c1c);
+}
+
+/* ── Phase A1 邻里 1v1 互动卡片 Popover ── */
+.life-town-popover.is-neighbor-card {
+  min-width: 256px;
+  max-width: 296px;
+  padding: 9px 10px;
+  gap: 6px;
+}
+
+.life-nb-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-nb-pop-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.life-nb-pop-close {
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--text-3);
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 5px !important;
+  cursor: pointer;
+}
+
+.life-nb-pop-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.life-nb-pop-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.life-nb-pop-bond-label {
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.life-nb-pop-bond-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.life-nb-pop-bond-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--ok, #22c55e));
+  transition: width 0.25s ease;
+}
+
+.life-nb-pop-reply {
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.life-nb-pop-reply[hidden] {
+  display: none;
+}
+
+.life-nb-pop-reply-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.life-nb-pop-reply-text {
+  font-size: var(--fs-caption);
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.life-nb-pop-reply-text.is-loading {
+  color: var(--text-3);
+}
+
+.life-nb-pop-reply-text.is-error {
+  color: var(--danger);
+}
+
+.life-nb-pop-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.life-nb-pop-chat-row,
+.life-nb-pop-gift-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.life-nb-pop-input,
+.life-nb-pop-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-micro);
+}
+
+.life-nb-pop-link-btn {
+  width: 100%;
+  text-align: left;
+  font-size: 11px;
+  color: var(--text-3);
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.life-nb-pop-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+}
+
+.life-nb-pop-gift-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* ── 独立「邻里顺嘴短聊」RPG 对话弹窗 ── */
+.life-nb-chat-modal {
+  width: min(460px, calc(100% - 28px));
+  max-height: min(560px, calc(100% - 36px));
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.life-nb-chat-modal[hidden] {
+  display: none;
+}
+
+.life-nb-chat-head {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px 10px;
+}
+
+.life-nb-chat-head-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.life-nb-chat-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.life-nb-chat-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.life-nb-chat-privacy-tag {
+  font-size: 10px;
+  color: var(--text-3);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+.life-nb-chat-messages {
+  flex: 1 1 auto;
+  min-height: 210px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  background: var(--bg-soft);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.life-nb-msg {
+  display: flex;
+  width: 100%;
+}
+
+.life-nb-msg.is-user {
+  justify-content: flex-end;
+}
+
+.life-nb-msg.is-neighbor {
+  justify-content: flex-start;
+}
+
+.life-nb-bubble {
+  max-width: 84%;
+  padding: 8px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.life-nb-msg.is-user .life-nb-bubble {
+  background: var(--accent-soft, rgba(59, 130, 246, 0.14));
+  border-color: var(--accent);
+  border-bottom-right-radius: 4px;
+}
+
+.life-nb-msg.is-neighbor .life-nb-bubble {
+  border-bottom-left-radius: 4px;
+}
+
+.life-nb-bubble.is-loading {
+  opacity: 0.78;
+}
+
+.life-nb-bubble.is-error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.life-nb-bubble-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.life-nb-bubble-sender {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.life-nb-bubble-badge {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ok, #16a34a);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+
+.life-nb-bubble-text {
+  font-size: var(--fs-body, 13px);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.life-nb-chat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px 4px;
+}
+
+.life-nb-chat-chip {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-soft);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.life-nb-chat-chip:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.life-nb-chat-composer {
+  padding: 8px 14px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.life-nb-chat-input-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.life-nb-chat-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-caption);
+}
+
+.life-nb-chat-foot-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-nb-chat-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.life-nb-chat-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.life-town-stage[data-town-skin] .life-nb-chat-messages {
+  background: rgba(120, 86, 48, 0.08);
+  border-color: var(--town-paper-line);
+}
+
+.life-town-stage[data-town-skin] .life-nb-bubble {
+  background: #fbf4e4;
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-nb-msg.is-user .life-nb-bubble {
+  background: rgba(212, 162, 78, 0.24);
+  border-color: #b88132;
+}
+
+.life-town-stage[data-town-skin] .life-nb-bubble-sender {
+  color: #8a5614;
+}
+
+.life-town-stage[data-town-skin] .life-nb-chat-privacy-tag,
+.life-town-stage[data-town-skin] .life-nb-chat-chip {
+  background: var(--town-paper-2);
+  border-color: var(--town-paper-line);
+  color: var(--town-ink-2);
+}
+
+.life-town-stage[data-town-skin] .life-nb-chat-input {
+  background: #fbf4e4;
+  border-color: var(--town-paper-line);
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-nb-chat-link {
+  color: var(--town-ink-2);
+}
+
+/* ── Phase A2：Grok 黑胶电台屋（DJ 音频中控台 + 黑胶唱片柜） ── */
+@keyframes lifeVinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.life-vinyl-modal {
+  width: min(540px, calc(100% - 28px));
+  max-height: min(600px, calc(100% - 34px));
+}
+
+.life-dj-now-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-soft);
+}
+
+.life-dj-disc {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, #f59e0b 0 18%, #1e1b18 19% 36%, #2c2520 38% 58%, #181412 60% 100%);
+  border: 2px solid rgba(245, 158, 11, 0.55);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.life-dj-disc.is-spinning {
+  animation: lifeVinylSpin 4.2s linear infinite;
+}
+
+.life-dj-disc-center {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fef3c7;
+  border: 2px solid #92400e;
+}
+
+.life-dj-track-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.life-dj-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.life-dj-status-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-3);
+}
+
+.life-dj-status-pill.is-playing {
+  color: var(--ok, #16a34a);
+  border-color: rgba(22, 163, 74, 0.45);
+  background: rgba(22, 163, 74, 0.12);
+}
+
+.life-dj-title {
+  font-size: 14px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.life-dj-artist {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.life-dj-controls {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1fr 0.85fr;
+  gap: 7px;
+  margin: 10px 0 12px;
+}
+
+.life-dj-vinyl-deck,
+.life-town-audio-vinyls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.life-town-audio-vinyls {
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+
+.life-town-audio-vinyls[hidden] {
+  display: none;
+}
+
+.life-vinyl-catalog,
+.life-vinyl-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.life-vinyl-card,
+.life-vinyl-pick-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-soft);
+}
+
+.life-vinyl-card.is-playing {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.life-vinyl-cover-dot {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: rgba(15, 23, 42, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+
+.life-vinyl-card-info,
+.life-vinyl-pick-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.life-vinyl-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.life-vinyl-price-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+.life-vinyl-card-sub {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.life-vinyl-card-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.life-vinyl-rec-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.life-town-stage[data-town-skin] .life-dj-now-card,
+.life-town-stage[data-town-skin] .life-vinyl-card,
+.life-town-stage[data-town-skin] .life-vinyl-pick-card {
+  background: var(--town-paper-2);
+  border-color: var(--town-paper-line);
+}
+
+.life-town-stage[data-town-skin] .life-dj-title {
+  color: var(--town-ink);
+}
+
+.life-town-stage[data-town-skin] .life-vinyl-card-sub,
+.life-town-stage[data-town-skin] .life-vinyl-card-note {
+  color: var(--town-ink-2);
 }
 
 .life-terrarium-watch-badge {

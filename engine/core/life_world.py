@@ -53,7 +53,7 @@ _DELIVERY_CUES = _lw_social._DELIVERY_CUES
 _SPATIAL_CUES = _lw_social._SPATIAL_CUES
 
 DRIVES = ("fatigue", "curiosity", "social", "env_stimulus", "arc_pull")
-VALID_SCENES = ("home", "town", "sandbox", "west_peninsula", "teashop", "library")
+VALID_SCENES = ("home", "town", "sandbox", "west_peninsula", "teashop", "library", "vinyl_room")
 
 SANDBOX_COLS = _lw_sandbox.SANDBOX_COLS
 SANDBOX_ROWS = _lw_sandbox.SANDBOX_ROWS
@@ -179,6 +179,7 @@ def default_state(actor_id: str = "default") -> dict[str, Any]:
         "last_celebration": None,
         "last_late_night_day": "",
         "teashop_drinks": [],
+        "owned_vinyls": [],
         "neighbor_bonds": {
             "claude": {"score": 15, "last_ts": 0.0, "memories": []},
             "qwen": {"score": 15, "last_ts": 0.0, "memories": []},
@@ -193,6 +194,9 @@ def _record_neighbor_bond(
     delta: int,
     memory_text: str,
     ts: float,
+    *,
+    kind: str = "bond",
+    memory_id: str = "",
 ) -> None:
     nid = str(neighbor_id or "").strip().lower()
     if nid not in ("claude", "qwen", "grok"):
@@ -200,21 +204,36 @@ def _record_neighbor_bond(
     bonds = st.setdefault(
         "neighbor_bonds",
         {
-            "claude": {"score": 15, "last_ts": 0.0, "memories": []},
-            "qwen": {"score": 15, "last_ts": 0.0, "memories": []},
-            "grok": {"score": 15, "last_ts": 0.0, "memories": []},
+            "claude": {"score": 15, "last_ts": 0.0, "memories": [], "memory_entries": [], "daily_actions": {}, "last_chat_ts": 0.0},
+            "qwen": {"score": 15, "last_ts": 0.0, "memories": [], "memory_entries": [], "daily_actions": {}, "last_chat_ts": 0.0},
+            "grok": {"score": 15, "last_ts": 0.0, "memories": [], "memory_entries": [], "daily_actions": {}, "last_chat_ts": 0.0},
         },
     )
-    row = bonds.setdefault(nid, {"score": 15, "last_ts": 0.0, "memories": []})
+    row = bonds.setdefault(
+        nid,
+        {"score": 15, "last_ts": 0.0, "memories": [], "memory_entries": [], "daily_actions": {}, "last_chat_ts": 0.0},
+    )
     cur = int(row.get("score") if row.get("score") is not None else 15)
     row["score"] = max(0, min(100, cur + int(delta or 0)))
     row["last_ts"] = max(float(row.get("last_ts") or 0.0), float(ts or 0.0))
-    clean_mem = " ".join(str(memory_text or "").split())[:100]
+    clean_mem = " ".join(str(memory_text or "").split())[:110]
     if clean_mem:
         mems = [str(m) for m in (row.get("memories") or []) if str(m).strip()]
         if not mems or mems[-1] != clean_mem:
             mems.append(clean_mem)
-        row["memories"] = mems[-6:]
+        row["memories"] = mems[-16:]
+        entries = [e for e in (row.get("memory_entries") or []) if isinstance(e, dict) and str(e.get("text") or "").strip()]
+        if not entries or entries[-1].get("text") != clean_mem:
+            mid = str(memory_id or f"nbm_{nid}_{int(float(ts or 0) * 1000)}_{len(entries)}")[:64]
+            entries.append(
+                {
+                    "id": mid,
+                    "ts": float(ts or 0.0),
+                    "kind": str(kind or "bond")[:24],
+                    "text": clean_mem,
+                }
+            )
+        row["memory_entries"] = entries[-24:]
 
 
 def priority_mode(state: dict[str, Any], now_ts: float) -> str:
@@ -1156,9 +1175,177 @@ def _apply_one_event(st: dict[str, Any], ev: dict[str, Any]) -> None:
             }
         )
         st["activity_log"] = logs[-MAX_ACTIVITY_LOG:]
-        _record_neighbor_bond(st, "qwen", 3, f"在奶茶店一起摇了杯「{drink_name}」给 {taster_name} 试喝。", ts)
+        _record_neighbor_bond(st, "qwen", 3, f"在奶茶店一起摇了杯「{drink_name}」给 {taster_name} 试喝。", ts, kind="drink", memory_id=f"dr_{ev_id}_qwen")
         if taster_id in ("claude", "grok"):
-            _record_neighbor_bond(st, taster_id, 4, f"试喝了「{drink_name}」：{reaction[:44]}", ts)
+            _record_neighbor_bond(st, taster_id, 4, f"试喝了「{drink_name}」：{reaction[:44]}", ts, kind="drink", memory_id=f"dr_{ev_id}_{taster_id}")
+
+    elif etype == "neighbor_1v1_interacted":
+        nid = str(payload.get("neighbor_id") or "").strip().lower()
+        if nid in ("claude", "qwen", "grok"):
+            ikind = str(payload.get("kind") or "signature")[:24]
+            delta = int(payload.get("bond_delta") or 0)
+            coins_delta = int(payload.get("coins_delta") or 0)
+            mem_txt = str(payload.get("memory") or "").strip()
+            if coins_delta:
+                st["coins"] = max(0, min(99999, int(st.get("coins") if st.get("coins") is not None else 120) + coins_delta))
+            inv_id = str(payload.get("inv_id") or "").strip()
+            if ikind == "gift" and inv_id:
+                inv = st.setdefault("inventory", [])
+                st["inventory"] = [row for row in inv if row.get("inv_id") != inv_id]
+            _record_neighbor_bond(
+                st,
+                nid,
+                delta,
+                mem_txt,
+                ts,
+                kind=ikind,
+                memory_id=f"nb_{ev_id}_{nid}",
+            )
+            bonds = st.setdefault("neighbor_bonds", {})
+            b_row = bonds.setdefault(nid, {"score": 15, "last_ts": 0.0, "memories": [], "memory_entries": [], "daily_actions": {}, "last_chat_ts": 0.0})
+            daily_key = str(payload.get("daily_key") or "").strip()[:32]
+            day_str = str(payload.get("day_str") or "").strip()[:16]
+            if daily_key and day_str:
+                da = b_row.setdefault("daily_actions", {})
+                if isinstance(da, dict):
+                    da[daily_key] = day_str
+            if ikind == "chat":
+                b_row["last_chat_ts"] = max(float(b_row.get("last_chat_ts") or 0.0), ts)
+            drink_rec = payload.get("drink_record")
+            if isinstance(drink_rec, dict) and drink_rec.get("drink_name"):
+                drinks = st.setdefault("teashop_drinks", [])
+                drinks.append(
+                    {
+                        "event_id": ev_id,
+                        "ts": ts,
+                        "base_id": str(drink_rec.get("base_id") or "")[:32],
+                        "topping_id": str(drink_rec.get("topping_id") or "")[:32],
+                        "drink_name": str(drink_rec.get("drink_name") or "盲盒特调")[:48],
+                        "taster_id": str(drink_rec.get("taster_id") or "qwen")[:24],
+                        "taster_name": str(drink_rec.get("taster_name") or "Qwen")[:24],
+                        "reaction": str(drink_rec.get("reaction") or "")[:140],
+                    }
+                )
+                st["teashop_drinks"] = drinks[-24:]
+            summary = str(payload.get("summary") or mem_txt or "").strip()[:150]
+            if summary:
+                logs = st.setdefault("activity_log", [])
+                logs.append(
+                    {
+                        "event_id": ev_id,
+                        "ts": ts,
+                        "kind": "neighbor_1v1",
+                        "actor": "player",
+                        "object_id": f"neighbor:{nid}",
+                        "action_id": str(payload.get("action_id") or ikind)[:32],
+                        "location": str(payload.get("location") or "town:board")[:48],
+                        "summary": summary,
+                        "artifact_ref": "",
+                    }
+                )
+                st["activity_log"] = logs[-MAX_ACTIVITY_LOG:]
+
+    elif etype == "neighbor_bond_memory_deleted":
+        nid = str(payload.get("neighbor_id") or "").strip().lower()
+        target_id = str(payload.get("memory_id") or "").strip()
+        target_text = " ".join(str(payload.get("text") or "").split())
+        bonds = st.get("neighbor_bonds") if isinstance(st.get("neighbor_bonds"), dict) else {}
+        row = bonds.get(nid) if isinstance(bonds.get(nid), dict) else None
+        if isinstance(row, dict):
+            removed_texts: set[str] = set()
+            if target_text:
+                removed_texts.add(target_text)
+            if isinstance(row.get("memory_entries"), list):
+                kept_entries = []
+                for entry in row["memory_entries"]:
+                    if not isinstance(entry, dict):
+                        continue
+                    eid = str(entry.get("id") or "")
+                    etxt = " ".join(str(entry.get("text") or "").split())
+                    if (target_id and eid == target_id) or (target_text and etxt == target_text):
+                        if etxt:
+                            removed_texts.add(etxt)
+                        continue
+                    kept_entries.append(entry)
+                row["memory_entries"] = kept_entries
+            if isinstance(row.get("memories"), list) and removed_texts:
+                row["memories"] = [
+                    m for m in row["memories"]
+                    if " ".join(str(m or "").split()) not in removed_texts
+                ]
+
+    elif etype == "vinyl_record_purchased":
+        vid = str(payload.get("vinyl_id") or "").strip()
+        price = max(0, int(payload.get("price") or 0))
+        title = str(payload.get("title") or vid)[:60]
+        if vid:
+            owned = st.setdefault("owned_vinyls", [])
+            if vid not in owned:
+                owned.append(vid)
+                st["coins"] = max(0, int(st.get("coins") or 0) - price)
+                _record_neighbor_bond(
+                    st,
+                    "grok",
+                    3,
+                    f"在黑胶电台屋买下白噪音黑胶 {title}",
+                    ts=ts,
+                    kind="gift",
+                    memory_id=f"ev_{ev_id}_grok",
+                )
+                logs = st.setdefault("activity_log", [])
+                logs.append(
+                    {
+                        "event_id": ev_id,
+                        "ts": ts,
+                        "kind": "vinyl_buy",
+                        "actor": "player",
+                        "object_id": "vinyl:rack",
+                        "action_id": "buy_vinyl",
+                        "location": "vinyl:rack",
+                        "summary": f"在 Grok 黑胶电台屋买下了 {title}（-{price} 贝壳币）",
+                        "artifact_ref": vid,
+                    }
+                )
+                st["activity_log"] = logs[-MAX_ACTIVITY_LOG:]
+
+    elif etype == "vinyl_stage_jammed":
+        inst_label = str(payload.get("instrument_label") or "乐器")[:24]
+        bond_delta = max(0, min(5, int(payload.get("bond_delta") or 0)))
+        coins_delta = max(0, min(20, int(payload.get("coins_delta") or 0)))
+        day_str = str(payload.get("day_str") or "")[:16]
+        mem_txt = str(payload.get("memory") or "").strip()[:140]
+        if coins_delta:
+            st["coins"] = max(0, int(st.get("coins") or 0) + coins_delta)
+        bonds = st.setdefault("neighbor_bonds", {})
+        grok_row = bonds.setdefault("grok", {"score": 15, "memories": [], "memory_entries": [], "last_ts": 0.0, "daily_actions": {}})
+        if day_str:
+            daily = grok_row.setdefault("daily_actions", {})
+            daily["stage_jam"] = day_str
+        if bond_delta or mem_txt:
+            _record_neighbor_bond(
+                st,
+                "grok",
+                bond_delta,
+                mem_txt,
+                ts=ts,
+                kind="signature",
+                memory_id=f"ev_{ev_id}_grok",
+            )
+            logs = st.setdefault("activity_log", [])
+            logs.append(
+                {
+                    "event_id": ev_id,
+                    "ts": ts,
+                    "kind": "vinyl_jam",
+                    "actor": "player",
+                    "object_id": "vinyl:stage",
+                    "action_id": str(payload.get("instrument") or "guitar")[:20],
+                    "location": "vinyl:stage",
+                    "summary": mem_txt or f"在黑胶电台屋摇滚舞台试弹了{inst_label}",
+                    "artifact_ref": "",
+                }
+            )
+            st["activity_log"] = logs[-MAX_ACTIVITY_LOG:]
 
 
 def reduce_state(snapshot: dict[str, Any] | None, delta_events: list[dict[str, Any]], *, actor_id: str = "default") -> dict[str, Any]:
@@ -2424,3 +2611,325 @@ def maybe_trigger_late_night_care(
     if locked:
         return {"ok": True, "triggered": False, "reason": "screen_locked"}
     return trigger_celebration(actor_id, "late_night_care", now_ts=now_ts, force=False)
+
+
+async def interact_with_neighbor(
+    actor_id: str = "",
+    *,
+    neighbor_id: str = "",
+    kind: str = "signature",
+    action_id: str = "",
+    text: str = "",
+    inv_id: str = "",
+    location: str = "",
+    history: list[dict[str, Any]] | None = None,
+    now_ts: float | None = None,
+    allow_llm: bool = True,
+    model_call: Any = None,
+) -> dict[str, Any]:
+    """Phase A1：邻里专属 1v1 互动（signature 特色彩蛋 / gift 背包送礼 / chat 独立无状态搭话）。"""
+    from . import life_world_theater
+
+    aid = _resolve_active_actor_id(actor_id)
+    nid = str(neighbor_id or "").strip().lower()
+    if nid not in ("claude", "qwen", "grok"):
+        return {"ok": False, "error": "未知的小镇邻里"}
+
+    now = time.time() if now_ts is None else float(now_ts)
+    st = service.get_state(aid, now_ts=now)
+    ikind = str(kind or "signature").strip().lower()
+
+    if ikind == "gift":
+        target_inv = str(inv_id or "").strip()
+        inv_rows = st.get("inventory") if isinstance(st.get("inventory"), list) else []
+        found = next((r for r in inv_rows if isinstance(r, dict) and str(r.get("inv_id") or "") == target_inv), None)
+        if found is None:
+            return {"ok": False, "error": "背包里找不到这件礼物，请先去杂货礼品铺挑一件吧。"}
+        rx = life_world_theater.resolve_neighbor_gift_reaction(
+            nid,
+            str(found.get("item_id") or ""),
+            str(found.get("title") or "小礼物"),
+            str(found.get("icon") or ""),
+        )
+        if not rx.get("ok"):
+            return rx
+        payload = {
+            "neighbor_id": nid,
+            "kind": "gift",
+            "action_id": f"gift:{found.get('item_id') or 'item'}",
+            "inv_id": target_inv,
+            "item_title": str(found.get("title") or "小礼物")[:60],
+            "bond_delta": int(rx["bond_delta"]),
+            "coins_delta": 0,
+            "memory": rx["memory"],
+            "location": str(location or "town:board")[:48],
+            "summary": f"送给 {life_world_theater.NEIGHBOR_BY_ID[nid]['name']}「{found.get('title', '小礼物')}」（{rx['tier_label']}，+{rx['bond_delta']} 羁绊）",
+        }
+        ev = service.append_event(aid, "neighbor_1v1_interacted", payload, ts=now, broadcast=True)
+        return {
+            "ok": True,
+            "kind": "gift",
+            "neighbor_id": nid,
+            "badge": f"送礼 · {rx['tier_label']} (+{rx['bond_delta']} 羁绊)",
+            "reply": rx["reply"],
+            "bubble": rx["reply"][:44],
+            "bond_delta": rx["bond_delta"],
+            "coins_delta": 0,
+            "state": ev["state"],
+        }
+
+    if ikind == "chat":
+        rx = await life_world_theater.direct_neighbor_quick_chat(
+            nid,
+            text,
+            st,
+            now_ts=now,
+            allow_llm=allow_llm,
+            model_call=model_call,
+            history=history,
+        )
+        if not rx.get("ok"):
+            return rx
+        payload = {
+            "neighbor_id": nid,
+            "kind": "chat",
+            "action_id": "quick_chat",
+            "bond_delta": int(rx["bond_delta"]),
+            "coins_delta": 0,
+            "memory": rx["memory"],
+            "location": str(location or "town:board")[:48],
+            "summary": f"顺嘴和 {life_world_theater.NEIGHBOR_BY_ID[nid]['name']} 聊了两句：「{rx['user_text'][:22]}」",
+        }
+        ev = service.append_event(aid, "neighbor_1v1_interacted", payload, ts=now, broadcast=True)
+        return {
+            "ok": True,
+            "kind": "chat",
+            "neighbor_id": nid,
+            "badge": f"{life_world_theater.NEIGHBOR_BY_ID[nid]['name']} · 顺嘴回话" + (f" (+{rx['bond_delta']} 羁绊)" if rx["bond_delta"] else ""),
+            "reply": rx["reply"],
+            "bubble": rx["bubble"],
+            "source": rx.get("source", "llm"),
+            "bond_delta": rx["bond_delta"],
+            "coins_delta": 0,
+            "state": ev["state"],
+        }
+
+    # Default: signature action
+    rx = await life_world_theater.resolve_neighbor_signature_interaction(
+        nid,
+        action_id,
+        st,
+        now_ts=now,
+        allow_llm=allow_llm,
+        model_call=model_call,
+    )
+    if not rx.get("ok"):
+        return rx
+    payload = {
+        "neighbor_id": nid,
+        "kind": "signature",
+        "action_id": str(rx.get("action_id") or action_id)[:32],
+        "bond_delta": int(rx.get("bond_delta") or 0),
+        "coins_delta": int(rx.get("coins_delta") or 0),
+        "daily_key": str(rx.get("daily_key") or ""),
+        "day_str": str(rx.get("day_str") or ""),
+        "memory": str(rx.get("memory") or ""),
+        "location": str(location or "town:board")[:48],
+        "summary": str(rx.get("memory") or rx.get("badge") or ""),
+    }
+    if isinstance(rx.get("drink_record"), dict):
+        payload["drink_record"] = rx["drink_record"]
+    ev = service.append_event(aid, "neighbor_1v1_interacted", payload, ts=now, broadcast=True)
+    return {
+        "ok": True,
+        "kind": "signature",
+        "neighbor_id": nid,
+        "action_id": payload["action_id"],
+        "badge": rx.get("badge", ""),
+        "reply": rx.get("reply", ""),
+        "bubble": rx.get("bubble", ""),
+        "bond_delta": payload["bond_delta"],
+        "coins_delta": payload["coins_delta"],
+        "already_today": bool(rx.get("already_today")),
+        "state": ev["state"],
+    }
+
+
+def delete_neighbor_bond_memory(
+    actor_id: str = "",
+    *,
+    neighbor_id: str = "",
+    memory_id: str = "",
+    text: str = "",
+    ts: float | None = None,
+) -> dict[str, Any]:
+    """Append-Only 软删除单条邻里羁绊回忆（不修改 events 表历史）。"""
+    aid = _resolve_active_actor_id(actor_id)
+    nid = str(neighbor_id or "").strip().lower()
+    if nid not in ("claude", "qwen", "grok"):
+        return {"ok": False, "error": "未知的小镇邻里"}
+    mid = str(memory_id or "").strip()[:64]
+    txt = " ".join(str(text or "").split())[:140]
+    if not mid and not txt:
+        return {"ok": False, "error": "缺少要删除的回忆标识"}
+    now = time.time() if ts is None else float(ts)
+    ev = service.append_event(
+        aid,
+        "neighbor_bond_memory_deleted",
+        {"neighbor_id": nid, "memory_id": mid, "text": txt},
+        ts=now,
+        broadcast=True,
+    )
+    return {"ok": True, "neighbor_id": nid, "state": ev["state"]}
+
+
+def list_neighbor_bonds_view(actor_id: str = "") -> list[dict[str, Any]]:
+    """供总控制台、图书馆《邻里羁绊与来往录》与看板档案读取的统一邻里羁绊视图。"""
+    from . import life_world_theater
+
+    aid = _resolve_active_actor_id(actor_id)
+    st = service.get_state(aid)
+    bonds = st.get("neighbor_bonds") if isinstance(st.get("neighbor_bonds"), dict) else {}
+    out: list[dict[str, Any]] = []
+    for meta in life_world_theater.STARTER_NEIGHBORS:
+        nid = meta["id"]
+        row = bonds.get(nid) if isinstance(bonds.get(nid), dict) else {}
+        score = max(0, min(100, int(row.get("score") if row.get("score") is not None else 15)))
+        raw_entries = row.get("memory_entries") if isinstance(row.get("memory_entries"), list) else []
+        entries: list[dict[str, Any]] = []
+        seen_texts: set[str] = set()
+        for e in raw_entries:
+            if isinstance(e, dict) and str(e.get("text") or "").strip():
+                t = str(e["text"]).strip()
+                seen_texts.add(t)
+                entries.append(
+                    {
+                        "id": str(e.get("id") or ""),
+                        "ts": float(e.get("ts") or 0.0),
+                        "kind": str(e.get("kind") or "bond"),
+                        "text": t,
+                    }
+                )
+        for idx, m in enumerate(row.get("memories") or []):
+            t = str(m or "").strip()
+            if t and t not in seen_texts:
+                seen_texts.add(t)
+                entries.insert(0, {"id": f"legacy_{nid}_{idx}", "ts": float(row.get("last_ts") or 0.0), "kind": "bond", "text": t})
+        out.append(
+            {
+                "id": nid,
+                "name": meta["name"],
+                "title": meta["title"],
+                "accent": meta["accent"],
+                "score": score,
+                "tier": life_world_theater.bond_tier_for_score(score),
+                "last_ts": float(row.get("last_ts") or 0.0),
+                "entries": entries,
+            }
+        )
+    return out
+
+
+def get_vinyl_shop_view(actor_id: str = "", *, now_ts: float | None = None) -> dict[str, Any]:
+    """返回 Grok 黑胶唱片柜目录、已拥有黑胶 ID、贝壳币余额与今日天气推歌。"""
+    from . import life_world_theater
+
+    aid = _resolve_active_actor_id(actor_id)
+    now = time.time() if now_ts is None else float(now_ts)
+    st = service.get_state(aid, now_ts=now)
+    owned = [str(v) for v in (st.get("owned_vinyls") or []) if str(v)]
+    owned_set = set(owned)
+    catalog = [
+        {**item, "owned": item["id"] in owned_set}
+        for item in life_world_theater.VINYL_AMBIENT_CATALOG
+    ]
+    return {
+        "ok": True,
+        "coins": int(st.get("coins") or 0),
+        "owned_vinyls": owned,
+        "catalog": catalog,
+        "daily_picks": life_world_theater.get_grok_daily_picks(st.get("weather"), now_ts=now),
+    }
+
+
+def buy_vinyl_record(actor_id: str = "", vinyl_id: str = "", *, ts: float | None = None) -> dict[str, Any]:
+    """用贝壳币解锁一张白噪音黑胶（严格 Append-Only）。"""
+    from . import life_world_theater
+
+    aid = _resolve_active_actor_id(actor_id)
+    vid = str(vinyl_id or "").strip()
+    item = life_world_theater.VINYL_BY_ID.get(vid)
+    if item is None:
+        return {"ok": False, "error": "唱片架上找不到这张黑胶"}
+    now = time.time() if ts is None else float(ts)
+    st = service.get_state(aid, now_ts=now)
+    owned = set(str(v) for v in (st.get("owned_vinyls") or []))
+    if vid in owned:
+        return {"ok": False, "error": f"你已经拥有 {item['title']} 了，可以直接播放！"}
+    price = int(item["price"])
+    coins = int(st.get("coins") or 0)
+    if coins < price:
+        return {"ok": False, "error": f"贝壳币不够啦（需要 {price} 🐚，当前 {coins} 🐚）"}
+    ev = service.append_event(
+        aid,
+        "vinyl_record_purchased",
+        {"vinyl_id": vid, "title": item["title"], "price": price},
+        ts=now,
+        broadcast=True,
+    )
+    return {
+        "ok": True,
+        "vinyl": {**item, "owned": True},
+        "reply": f"Grok 把 {item['title']} 放进你的专属唱袋：「{item['grok_note']}」（+3 羁绊）",
+        "state": ev["state"],
+    }
+
+
+async def recommend_vinyl_track(
+    actor_id: str = "",
+    *,
+    mood: str = "",
+    now_ts: float | None = None,
+    allow_llm: bool = True,
+    model_call: Any = None,
+) -> dict[str, Any]:
+    from . import life_world_theater
+
+    aid = _resolve_active_actor_id(actor_id)
+    now = time.time() if now_ts is None else float(now_ts)
+    st = service.get_state(aid, now_ts=now)
+    return await life_world_theater.direct_grok_vinyl_recommend(
+        st,
+        mood=mood,
+        now_ts=now,
+        allow_llm=allow_llm,
+        model_call=model_call,
+    )
+
+
+def jam_vinyl_stage(actor_id: str = "", instrument: str = "guitar", *, ts: float | None = None) -> dict[str, Any]:
+    from . import life_world_theater
+
+    aid = _resolve_active_actor_id(actor_id)
+    now = time.time() if ts is None else float(ts)
+    st = service.get_state(aid, now_ts=now)
+    rx = life_world_theater.resolve_stage_instrument_jam(instrument, st, now_ts=now)
+    if not rx.get("ok"):
+        return rx
+    if rx.get("first_today"):
+        ev = service.append_event(
+            aid,
+            "vinyl_stage_jammed",
+            {
+                "instrument": rx["instrument"],
+                "instrument_label": rx["instrument_label"],
+                "bond_delta": rx["bond_delta"],
+                "coins_delta": rx["coins_delta"],
+                "day_str": rx["day_str"],
+                "memory": rx["memory"],
+            },
+            ts=now,
+            broadcast=True,
+        )
+        return {**rx, "state": ev["state"]}
+    return {**rx, "state": st}

@@ -742,6 +742,125 @@ async def _life_world_neighbors_persona_save(request: Request):
     return JSONResponse({"ok": True, "profile": profile, "neighbors": life_world_theater.get_neighbor_profiles()})
 
 
+async def _life_world_neighbor_interact(request: Request):
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    body, err = await h._read_json_body(request, 12 * 1024)
+    if err is not None:
+        return err
+    data = body if isinstance(body, dict) else {}
+    persona_id = str(data.get("persona_id") or "").strip()
+    scope = h._persona_scope(persona_id)
+    if scope is None:
+        return h._error("所选人设不存在，请刷新角色列表", 404)
+    pid = h.companion_context.resolve_persona_id(scope, persona_id=persona_id)
+    raw_hist = data.get("history")
+    safe_hist = raw_hist[-6:] if isinstance(raw_hist, list) else None
+    res = await h.life_world.interact_with_neighbor(
+        pid,
+        neighbor_id=str(data.get("neighbor_id") or "").strip(),
+        kind=str(data.get("kind") or "signature").strip(),
+        action_id=str(data.get("action_id") or "").strip(),
+        text=str(data.get("text") or ""),
+        inv_id=str(data.get("inv_id") or "").strip(),
+        location=str(data.get("location") or "").strip(),
+        history=safe_hist,
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def _life_world_neighbor_memory_delete(request: Request):
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    body, err = await h._read_json_body(request, 8 * 1024)
+    if err is not None:
+        return err
+    data = body if isinstance(body, dict) else {}
+    persona_id = str(data.get("persona_id") or "").strip()
+    scope = h._persona_scope(persona_id)
+    if scope is None:
+        return h._error("所选人设不存在，请刷新角色列表", 404)
+    pid = h.companion_context.resolve_persona_id(scope, persona_id=persona_id)
+    res = h.life_world.delete_neighbor_bond_memory(
+        pid,
+        neighbor_id=str(data.get("neighbor_id") or "").strip(),
+        memory_id=str(data.get("memory_id") or "").strip(),
+        text=str(data.get("text") or ""),
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def _life_world_neighbor_bonds(request: Request):
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    persona_id = str(request.query_params.get("persona_id") or "").strip()
+    scope = h._persona_scope(persona_id)
+    pid = h.companion_context.resolve_persona_id(scope, persona_id=persona_id) if scope is not None else ""
+    return JSONResponse({"ok": True, "bonds": h.life_world.list_neighbor_bonds_view(pid)})
+
+
+async def _life_world_vinyl_catalog(request: Request):
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    persona_id = str(request.query_params.get("persona_id") or "").strip()
+    scope = h._persona_scope(persona_id)
+    pid = h.companion_context.resolve_persona_id(scope, persona_id=persona_id) if scope is not None else ""
+    return JSONResponse(h.life_world.get_vinyl_shop_view(pid))
+
+
+async def _life_world_vinyl_buy(request: Request):
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    body, err = await h._read_json_body(request, 8 * 1024)
+    if err is not None:
+        return err
+    data = body if isinstance(body, dict) else {}
+    persona_id = str(data.get("persona_id") or "").strip()
+    scope = h._persona_scope(persona_id)
+    if scope is None:
+        return h._error("所选人设不存在，请刷新角色列表", 404)
+    pid = h.companion_context.resolve_persona_id(scope, persona_id=persona_id)
+    res = h.life_world.buy_vinyl_record(pid, str(data.get("vinyl_id") or "").strip())
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def _life_world_vinyl_recommend(request: Request):
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    body, err = await h._read_json_body(request, 8 * 1024)
+    if err is not None:
+        return err
+    data = body if isinstance(body, dict) else {}
+    persona_id = str(data.get("persona_id") or "").strip()
+    scope = h._persona_scope(persona_id)
+    pid = h.companion_context.resolve_persona_id(scope, persona_id=persona_id) if scope is not None else ""
+    res = await h.life_world.recommend_vinyl_track(pid, mood=str(data.get("mood") or ""))
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def _life_world_vinyl_jam(request: Request):
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    body, err = await h._read_json_body(request, 8 * 1024)
+    if err is not None:
+        return err
+    data = body if isinstance(body, dict) else {}
+    persona_id = str(data.get("persona_id") or "").strip()
+    scope = h._persona_scope(persona_id)
+    if scope is None:
+        return h._error("所选人设不存在，请刷新角色列表", 404)
+    pid = h.companion_context.resolve_persona_id(scope, persona_id=persona_id)
+    res = h.life_world.jam_vinyl_stage(pid, str(data.get("instrument") or "guitar").strip())
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
 async def _life_world_desk_prop_consume(request: Request):
     h = _h()
     if not h._authorized(request):
@@ -1246,6 +1365,13 @@ def register_routes(app, host) -> None:
     app.add_api_route("/app/api/life-world/plugins/delete", _life_world_plugins_delete, methods=["POST"])
     app.add_api_route("/app/api/life-world/neighbors", _life_world_neighbors_list, methods=["GET"])
     app.add_api_route("/app/api/life-world/neighbors/persona", _life_world_neighbors_persona_save, methods=["POST"])
+    app.add_api_route("/app/api/life-world/neighbor-interact", _life_world_neighbor_interact, methods=["POST"])
+    app.add_api_route("/app/api/life-world/neighbor-memory/delete", _life_world_neighbor_memory_delete, methods=["POST"])
+    app.add_api_route("/app/api/life-world/neighbor-bonds", _life_world_neighbor_bonds, methods=["GET"])
+    app.add_api_route("/app/api/life-world/vinyl/catalog", _life_world_vinyl_catalog, methods=["GET"])
+    app.add_api_route("/app/api/life-world/vinyl/buy", _life_world_vinyl_buy, methods=["POST"])
+    app.add_api_route("/app/api/life-world/vinyl/recommend", _life_world_vinyl_recommend, methods=["POST"])
+    app.add_api_route("/app/api/life-world/vinyl/jam", _life_world_vinyl_jam, methods=["POST"])
     app.add_api_route("/app/api/life-world/desk-prop/consume", _life_world_desk_prop_consume, methods=["POST"])
     app.add_api_route("/app/api/life-world/focus/start", _life_world_focus_start, methods=["POST"])
     app.add_api_route("/app/api/life-world/focus/complete", _life_world_focus_complete, methods=["POST"])

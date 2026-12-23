@@ -1111,6 +1111,29 @@ async def api_life(req: Request):
     return JSONResponse({"ok": True, **life.view(pid)})
 
 
+async def api_life_neighbor_bonds(req: Request):
+    """控制台读取/单条删除小镇邻里羁绊记录（Claude / Qwen / Grok，与主聊天长期记忆分账）。"""
+    from core import life_world
+
+    if req.method == "GET":
+        pid = _life_persona(req)
+        return JSONResponse({"ok": True, "persona": pid, "bonds": life_world.list_neighbor_bonds_view(pid)})
+    body = await _json_body(req, limit=32 * 1024)
+    pid = _life_persona(req, body)
+    action = str(body.get("action") or "").strip().lower()
+    if action != "delete":
+        return JSONResponse({"ok": False, "error": "不支持的操作类型"}, status_code=400)
+    res = life_world.delete_neighbor_bond_memory(
+        pid,
+        neighbor_id=str(body.get("neighbor_id") or "").strip(),
+        memory_id=str(body.get("memory_id") or "").strip(),
+        text=str(body.get("text") or ""),
+    )
+    if not res.get("ok"):
+        return JSONResponse({"ok": False, "error": res.get("error") or "删除失败"}, status_code=400)
+    return JSONResponse({"ok": True, "persona": pid, "bonds": life_world.list_neighbor_bonds_view(pid)})
+
+
 async def api_models(req: Request):
     """拉当前厂商 key 可用的模型列表（给「基础」页模型输入框做提示）。
 
@@ -2623,6 +2646,7 @@ def _mount() -> None:
     app.add_api_route("/console/api/weather/defaults", api_weather_defaults, methods=["GET", "POST"])
     app.add_api_route("/console/api/feed/items", api_feed_items, methods=["GET", "POST"])
     app.add_api_route("/console/api/life", api_life, methods=["GET", "POST"])
+    app.add_api_route("/console/api/life/neighbor-bonds", api_life_neighbor_bonds, methods=["GET", "POST"])
     app.add_api_route("/console/api/models", api_models, methods=["GET", "POST"])
     app.add_api_route("/console/api/models/test", api_models_test, methods=["POST"])
     # 管理员与登录（见上面的「管理员与登录」一节）

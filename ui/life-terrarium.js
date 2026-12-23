@@ -9,7 +9,7 @@
   const THEME_STORAGE_KEY = 'whale_life_town_theme_id';
   const BUBBLE_TTL_MS = 5500;
 
-  const VALID_SCENES = new Set(['home', 'town', 'sandbox', 'west_peninsula', 'teashop', 'library']);
+  const VALID_SCENES = new Set(['home', 'town', 'sandbox', 'west_peninsula', 'teashop', 'library', 'vinyl_room']);
   const SCENE_TITLES = {
     home: '温馨公寓',
     town: '溪畔慢街',
@@ -17,6 +17,7 @@
     west_peninsula: '河西灯塔半岛',
     teashop: 'Qwen 大小姐奶茶店',
     library: 'Claude 溪畔图书馆',
+    vinyl_room: 'Grok 黑胶电台屋',
   };
   function normScene(s, fallback = 'home') {
     const raw = String(s || '').trim();
@@ -46,6 +47,12 @@
     'library:cat_nook': 'Claude 图书馆 · 橘猫暖椅角',
     'town:post_office': '溪畔慢街 · 时空邮局',
     'town:vinyl_kiosk': '溪畔慢街 · 黑胶唱片亭',
+    'vinyl:dj_booth': 'Grok 黑胶电台屋 · DJ 直播台',
+    'vinyl:dj_console': 'Grok 黑胶电台屋 · DJ 音频中控台',
+    'vinyl:stage': 'Grok 黑胶电台屋 · 迷你摇滚舞台',
+    'vinyl:rack': 'Grok 黑胶电台屋 · 黑胶唱片墙',
+    'vinyl:lounge': 'Grok 黑胶电台屋 · 真空管试听角',
+    'vinyl:window': 'Grok 黑胶电台屋 · 观景木窗',
     'town:bulletin': '溪畔慢街 · 水鸟广场布告栏',
     'town:board': '溪畔慢街 · 水鸟石雕喷泉',
     'town:shop': '溪畔慢街 · 杂货礼品铺',
@@ -121,6 +128,25 @@
     }
   }
 
+  function getEffectiveNpcScene(st = worldState) {
+    if (renderer?.resolveEffectiveCompanionScene) {
+      return renderer.resolveEffectiveCompanionScene(st, 'home');
+    }
+    const rawScene = normScene(st?.scene, 'home');
+    const loc = String(st?.location || '');
+    const th = st?.active_theater;
+    const outdoorTownTheater = Boolean(
+      th && th.active && th.scene === 'town'
+      && (!Array.isArray(th.participants) || th.participants.includes('deepseek')),
+    );
+    if (!outdoorTownTheater) {
+      if (rawScene === 'teashop' || loc === 'town:cafe' || loc.startsWith('teashop:')) return 'teashop';
+      if (rawScene === 'library' || loc === 'town:bookstore' || loc.startsWith('library:')) return 'library';
+      if (rawScene === 'vinyl_room' || loc === 'town:vinyl_kiosk' || loc.startsWith('vinyl:')) return 'vinyl_room';
+    }
+    return rawScene;
+  }
+
   function pruneTownMemory(opts = {}) {
     if (!renderer || typeof renderer.releaseUnusedAssets !== 'function') return;
     const forceDeep = Boolean(opts.forceDeep);
@@ -145,7 +171,7 @@
       renderer.releaseUnusedAssets([], { keepSnow: false });
       return;
     }
-    const npcScene = normScene(worldState?.scene, 'home');
+    const npcScene = getEffectiveNpcScene(worldState);
     const miniScene = (worldState?.active_theater?.active && worldState.active_theater.scene)
       ? normScene(worldState.active_theater.scene, 'town')
       : npcScene;
@@ -726,6 +752,9 @@
       || !byId('life-bottles-panel')?.hidden
       || !byId('life-polaroid-panel')?.hidden
       || !byId('life-teashop-panel')?.hidden
+      || !byId('life-neighbor-chat-panel')?.hidden
+      || !byId('life-vinyl-dj-panel')?.hidden
+      || !byId('life-vinyl-shop-panel')?.hidden
       || !byId('life-library-panel')?.hidden,
     );
   }
@@ -738,6 +767,7 @@
   }
 
   function closeAllModals() {
+    stopDjPollTimer();
     for (const id of [
       'life-shop-panel',
       'life-mod-panel',
@@ -747,6 +777,9 @@
       'life-bottles-panel',
       'life-polaroid-panel',
       'life-teashop-panel',
+      'life-neighbor-chat-panel',
+      'life-vinyl-dj-panel',
+      'life-vinyl-shop-panel',
       'life-library-panel',
     ]) {
       const el = byId(id);
@@ -757,7 +790,10 @@
 
   function closePopovers() {
     const pop = byId('life-town-popover');
-    if (pop) pop.hidden = true;
+    if (pop) {
+      pop.hidden = true;
+      pop.classList.remove('is-neighbor-card');
+    }
     const toolboxPop = byId('life-town-toolbox-popover');
     if (toolboxPop) toolboxPop.hidden = true;
     byId('life-town-toolbox-btn')?.setAttribute('aria-expanded', 'false');
@@ -896,8 +932,8 @@
     };
 
     if (isTownMode()) {
-      const enteringShop = next === 'teashop' || next === 'library';
-      const leavingShop = (viewScene === 'teashop' || viewScene === 'library') && next === 'town';
+      const enteringShop = next === 'teashop' || next === 'library' || next === 'vinyl_room';
+      const leavingShop = (viewScene === 'teashop' || viewScene === 'library' || viewScene === 'vinyl_room') && next === 'town';
       if (enteringShop || leavingShop) playDoorChime(enteringShop);
       const defaultTitles = {
         home: `推门回到${currentPersonaName}的温馨公寓`,
@@ -906,6 +942,7 @@
         west_peninsula: '跨过拱形木桥 · 步入河西灯塔半岛',
         teashop: '叮铃~ 推门进入 Qwen 大小姐奶茶甜品店',
         library: '叮铃~ 推门进入 Claude 溪畔图书馆',
+        vinyl_room: '叮铃~ 推门进入 Grok 黑胶电台屋（ON AIR）',
       };
       const title = bannerTitle || defaultTitles[next] || SCENE_TITLES[next];
       renderer.startTransition(title, buildTransitionSub(), doSwap);
@@ -917,12 +954,12 @@
   const LIVING_PATROL_ANCHORS = {
     teashop: {
       qwen: [
-        { tile: [5, 5], facing: 'down', holdProp: true, lines: ['手摇桂花乌龙，甜度刚好~', '刚熬好的黑糖波霸热腾腾的', '哼，今天这杯奶盖拉花堪称完美'] },
-        { tile: [15, 9], facing: 'right', holdProp: true, lines: ['顺手整理一下丝绒卡座的茶点~', '这块草莓千层切得真齐整'] },
+        { tile: [4, 5], facing: 'down', holdProp: true, lines: ['手摇桂花乌龙，甜度刚好~', '刚熬好的黑糖波霸热腾腾的', '哼，今天这杯奶盖拉花堪称完美'] },
+        { tile: [14, 9], facing: 'right', holdProp: true, lines: ['顺手整理一下丝绒卡座的茶点~', '这块草莓千层切得真齐整'] },
         { tile: [12, 6], facing: 'up', holdProp: false, lines: ['看看窗外天气，待会儿会不会有人避雨呢', '街角人来人往的，真热闹'] },
       ],
       guest: [
-        { tile: [15, 9], facing: 'right', holdProp: true },
+        { tile: [14, 9], facing: 'right', holdProp: true },
         { tile: [12, 6], facing: 'up', holdProp: false },
         { tile: [6, 10], facing: 'up', holdProp: true },
         { tile: [14, 11], facing: 'right', holdProp: false },
@@ -943,15 +980,28 @@
         { tile: [8, 8], facing: 'left', holdProp: true },
       ],
     },
+    vinyl_room: {
+      grok: [
+        { tile: [4, 10], facing: 'down', holdProp: true, lines: ['ON AIR！今晚电台歌单我亲自把关~', '双唱盘转速刚好，想切电脑里的歌直接点台子！', '哼，这盘黑胶底噪比外面的热搜顺耳多了'] },
+        { tile: [5, 9], facing: 'up', holdProp: false, lines: ['刚调完舞台电吉他音色，来扫两下试试？'] },
+        { tile: [18, 9], facing: 'up', holdProp: true, lines: ['唱片柜新进了好几张白噪音黑胶，随便挑！'] },
+      ],
+      guest: [
+        { tile: [14, 8], facing: 'right', holdProp: false },
+        { tile: [18, 11], facing: 'down', holdProp: false },
+        { tile: [12, 6], facing: 'up', holdProp: false },
+        { tile: [5, 9], facing: 'up', holdProp: false },
+      ],
+    },
     home: {
       visitor: [
-        { tile: [12, 20], facing: 'up', holdProp: true },
+        { tile: [16, 20], facing: 'down', holdProp: true },
         { tile: [20, 8], facing: 'up', holdProp: false },
         { tile: [24, 10], facing: 'up', holdProp: false },
         { tile: [24, 21], facing: 'up', holdProp: true },
       ],
       npc: [
-        { tile: [12, 20], facing: 'down' },
+        { tile: [16, 20], facing: 'down' },
         { tile: [20, 8], facing: 'up' },
         { tile: [24, 10], facing: 'up' },
         { tile: [38, 12], facing: 'up' },
@@ -1044,6 +1094,9 @@
     if (sceneId === 'library') {
       return nid === 'claude' ? LIVING_PATROL_ANCHORS.library.claude : LIVING_PATROL_ANCHORS.library.guest;
     }
+    if (sceneId === 'vinyl_room') {
+      return nid === 'grok' ? LIVING_PATROL_ANCHORS.vinyl_room.grok : LIVING_PATROL_ANCHORS.vinyl_room.guest;
+    }
     if (sceneId === 'home') {
       return LIVING_PATROL_ANCHORS.home.visitor;
     }
@@ -1052,11 +1105,11 @@
 
   function syncNpcPositionForScene(snapImmediate) {
     if (!renderer) return;
-    const npcScene = normScene(worldState?.scene, 'home');
-    const npcLoc = String(worldState?.location || '');
-    const inTeashop = viewScene === 'teashop' && (npcScene === 'teashop' || npcLoc === 'town:cafe');
-    const inLibrary = viewScene === 'library' && (npcScene === 'library' || npcLoc === 'town:bookstore');
-    npc.visible = npcScene === viewScene || inTeashop || inLibrary;
+    const effScene = getEffectiveNpcScene(worldState);
+    const inTeashop = viewScene === 'teashop' && effScene === 'teashop';
+    const inLibrary = viewScene === 'library' && effScene === 'library';
+    const inVinylRoom = viewScene === 'vinyl_room' && effScene === 'vinyl_room';
+    npc.visible = effScene === viewScene;
     if (!npc.visible) {
       npc.path = [];
       npc.moving = false;
@@ -1064,7 +1117,9 @@
     }
     const rawSpot = inTeashop
       ? [13, 9]
-      : (inLibrary ? [10, 10] : renderer.resolveSpotForLocation(viewScene, worldState?.location, objectsCatalog, worldState));
+      : (inLibrary
+        ? [10, 10]
+        : (inVinylRoom ? [14, 8] : renderer.resolveSpotForLocation(viewScene, worldState?.location, objectsCatalog, worldState)));
     const spot = pickFreeTileNear(viewScene, rawSpot, npc);
     if (snapImmediate) {
       const pos = renderer.tileCenterPx(spot);
@@ -1106,6 +1161,7 @@
 
       const naturallyInTeashop = row.interior_scene === 'teashop' || effectiveLoc === 'town:cafe' || nbScene === 'teashop';
       const naturallyInLibrary = row.interior_scene === 'library' || effectiveLoc === 'town:bookstore' || nbScene === 'library';
+      const naturallyInVinyl = row.interior_scene === 'vinyl_room' || effectiveLoc === 'town:vinyl_kiosk' || nbScene === 'vinyl_room';
       const isLocalHomeGuest = viewScene === 'home' && homeLocalDropIn.visitorId === nid && !row.in_theater;
 
       if (viewScene === 'teashop' && (nid === 'qwen' || naturallyInTeashop)) {
@@ -1126,10 +1182,25 @@
           walkInDoorTile = renderer.SCENES.library.doorTile;
           walkInLine = '抱歉久等，刚去外面透了口气，请随便看书~';
         }
+      } else if (viewScene === 'vinyl_room' && (nid === 'grok' || naturallyInVinyl)) {
+        nbScene = 'vinyl_room';
+        effectiveLoc = nid === 'grok' ? 'vinyl:dj_booth' : 'vinyl:lounge';
+        inCurrentInterior = true;
+        if (nid === 'grok' && !naturallyInVinyl && !row.in_theater) {
+          shouldWalkInFromDoor = true;
+          walkInDoorTile = renderer.SCENES.vinyl_room.doorTile;
+          walkInLine = '哟，终于推门进来了？DJ 台已经热好管，随便挑黑胶！';
+        }
       } else if (isLocalHomeGuest) {
         nbScene = 'home';
         effectiveLoc = nid === 'claude' ? 'home:window' : 'home:sofa';
         inCurrentInterior = true;
+      } else if (!row.in_theater && naturallyInTeashop) {
+        nbScene = 'teashop';
+      } else if (!row.in_theater && naturallyInLibrary) {
+        nbScene = 'library';
+      } else if (!row.in_theater && naturallyInVinyl) {
+        nbScene = 'vinyl_room';
       }
 
       const baseSpot = renderer.resolveSpotForLocation(nbScene, effectiveLoc, objectsCatalog, worldState);
@@ -1269,10 +1340,16 @@
     return Array.from(neighborActors.values());
   }
 
+  function getCurrentSceneActorScale() {
+    const sc = Number(renderer?.SCENES?.[viewScene]?.actorScale);
+    return sc > 0 ? sc : 1.0;
+  }
+
   function hitTestNeighbor(wx, wy) {
+    const sc = getCurrentSceneActorScale();
     for (const actor of neighborActors.values()) {
       if (!actor.visible) continue;
-      if (Math.abs(wx - actor.x) <= 12 && wy >= actor.y - 28 && wy <= actor.y + 4) {
+      if (Math.abs(wx - actor.x) <= 12 * sc && wy >= actor.y - 28 * sc && wy <= actor.y + 4 * sc) {
         return actor;
       }
     }
@@ -1514,29 +1591,469 @@
     }
   }
 
-  function openNeighborPopover(nb) {
+  const NEIGHBOR_FALLBACK_ACTIONS = Object.freeze({
+    claude: [
+      { id: 'bookmark', icon: '🔖', label: '求一枚馆长批注书签' },
+      { id: 'clawd', icon: '🦀', label: '逗一逗小螃蟹 Clawd' },
+    ],
+    qwen: [
+      { id: 'pouch', icon: '🎋', label: '翻青花锦囊（每日彩蛋）' },
+      { id: 'qianwen_help', icon: '🧋', label: '喊「千问帮我」盲盒特调' },
+    ],
+    grok: [
+      { id: 'radio_roast', icon: '📻', label: '听电台今日锐评' },
+      { id: 'grok_wiki', icon: '📖', label: '翻离谱《Grok 百科》' },
+    ],
+  });
+
+  async function deleteNeighborBondMemory(neighborId, memoryId, text) {
+    const nid = String(neighborId || '').trim().toLowerCase();
+    if (!nid) return false;
+    const res = await window.whaleApp.lifeWorldNeighborMemoryDelete?.({
+      personaId: currentPersonaId,
+      neighborId: nid,
+      memoryId: String(memoryId || ''),
+      text: String(text || ''),
+    });
+    if (res?.ok) {
+      if (res.state) applyWorldState(res.state);
+      renderBoardResidents();
+      showSelfFeedback('已删除这条邻里羁绊回忆（仅影响邻里互动记忆，不影响主聊天）。', 2800);
+      return true;
+    }
+    showSelfFeedback(res?.error || '删除邻里回忆失败。', 3000);
+    return false;
+  }
+
+  const NEIGHBOR_QUICK_CHIPS = Object.freeze({
+    claude: ['在忙哪卷藏书？', 'Clawd 今天乖吗？', '给我条今天的小建议'],
+    qwen: ['今天哪杯特调最火？', '街上刚有什么新鲜事？', '这天气适合喝啥？'],
+    grok: ['今晚电台放什么歌？', '锐评一下最近科技圈', '讲个离谱 Grok 百科'],
+  });
+  const neighborChatSessions = new Map();
+  let activeNeighborChatId = '';
+  let neighborChatBusy = false;
+
+  function getNeighborLiveRow(nid) {
+    return (Array.isArray(worldState?.neighbors) ? worldState.neighbors : []).find((r) => r?.id === nid) || {};
+  }
+
+  function renderNeighborChatModal() {
+    const panel = byId('life-neighbor-chat-panel');
+    if (!panel || !activeNeighborChatId) return;
+    const nid = activeNeighborChatId;
+    const nb = neighborActors.get(nid) || { id: nid, name: actorDisplayName(nid), title: '小镇邻里', propIcon: '' };
+    const live = getNeighborLiveRow(nid);
+    const name = String(live.name || nb.name || actorDisplayName(nid));
+    const titleText = String(live.title || nb.title || '小镇邻里');
+    const moodLabel = String(live.mood_label || '悠闲');
+    const bondScore = Math.max(0, Math.min(100, Number(live.bond_score ?? 15)));
+    const bondTier = String(live.bond_tier || '初识邻里');
+
+    const iconEl = byId('life-nb-chat-icon');
+    if (iconEl) {
+      if (nb.propIcon) {
+        iconEl.src = nb.propIcon;
+        iconEl.hidden = false;
+      } else {
+        iconEl.hidden = true;
+      }
+    }
+    const titleEl = byId('life-nb-chat-title');
+    if (titleEl) titleEl.textContent = `${name} · ${titleText}`;
+    const moodEl = byId('life-nb-chat-mood');
+    if (moodEl) moodEl.textContent = `此刻 · ${moodLabel}`;
+    const bondLbl = byId('life-nb-chat-bond-label');
+    if (bondLbl) bondLbl.textContent = `${bondTier} · ${bondScore}/100`;
+    const bondFill = byId('life-nb-chat-bond-fill');
+    if (bondFill) bondFill.style.width = `${bondScore}%`;
+
+    const msgBox = byId('life-nb-chat-messages');
+    if (msgBox) {
+      msgBox.textContent = '';
+      const list = neighborChatSessions.get(nid) || [];
+      for (const m of list) {
+        const row = document.createElement('div');
+        row.className = m.role === 'user' ? 'life-nb-msg is-user' : 'life-nb-msg is-neighbor';
+
+        const bubble = document.createElement('div');
+        bubble.className = m.loading ? 'life-nb-bubble is-loading' : (m.error ? 'life-nb-bubble is-error' : 'life-nb-bubble');
+
+        if (m.role !== 'user') {
+          const senderRow = document.createElement('div');
+          senderRow.className = 'life-nb-bubble-head';
+          const sender = document.createElement('span');
+          sender.className = 'life-nb-bubble-sender';
+          sender.textContent = name;
+          senderRow.append(sender);
+          if (m.badge) {
+            const b = document.createElement('span');
+            b.className = 'life-nb-bubble-badge';
+            b.textContent = m.badge;
+            senderRow.append(b);
+          }
+          bubble.append(senderRow);
+        }
+
+        const body = document.createElement('div');
+        body.className = 'life-nb-bubble-text';
+        body.textContent = String(m.text || '');
+        bubble.append(body);
+        row.append(bubble);
+        msgBox.append(row);
+      }
+      msgBox.scrollTop = msgBox.scrollHeight;
+    }
+
+    const chipsBox = byId('life-nb-chat-chips');
+    if (chipsBox) {
+      chipsBox.textContent = '';
+      const chips = NEIGHBOR_QUICK_CHIPS[nid] || [];
+      for (const promptText of chips) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'life-nb-chat-chip';
+        chip.disabled = neighborChatBusy;
+        chip.textContent = promptText;
+        chip.addEventListener('click', () => void sendNeighborChatMessage(promptText));
+        chipsBox.append(chip);
+      }
+    }
+
+    const inputEl = byId('life-nb-chat-input');
+    const sendBtn = byId('life-nb-chat-send');
+    if (inputEl) {
+      inputEl.disabled = neighborChatBusy;
+      inputEl.placeholder = `顺嘴跟 ${name} 聊两句…（Enter 发送）`;
+    }
+    if (sendBtn) {
+      sendBtn.disabled = neighborChatBusy;
+      sendBtn.textContent = neighborChatBusy ? '回话中…' : '发送';
+    }
+  }
+
+  function openNeighborChatModal(nb) {
+    if (!nb?.id) return;
+    closePopovers();
+    closeAllModals();
+    const nid = nb.id;
+    activeNeighborChatId = nid;
+    const live = getNeighborLiveRow(nid);
+    if (!neighborChatSessions.has(nid) || !neighborChatSessions.get(nid).length) {
+      const opener = String(live.live_thought || live.status_text || nb.statusText || '嘿，路过顺嘴打个招呼呀~');
+      neighborChatSessions.set(nid, [
+        { role: 'assistant', text: opener, badge: '此刻动态', opener: true },
+      ]);
+    }
+    const panel = byId('life-neighbor-chat-panel');
+    if (panel) panel.hidden = false;
+    renderNeighborChatModal();
+    requestAnimationFrame(() => byId('life-nb-chat-input')?.focus());
+  }
+
+  async function sendNeighborChatMessage(rawText = '') {
+    if (!activeNeighborChatId || neighborChatBusy) return;
+    const inputEl = byId('life-nb-chat-input');
+    const text = String(rawText || inputEl?.value || '').trim();
+    if (!text) return;
+    if (inputEl) inputEl.value = '';
+
+    const nid = activeNeighborChatId;
+    const nb = neighborActors.get(nid) || { id: nid, location: 'town:board' };
+    const live = getNeighborLiveRow(nid);
+    const list = neighborChatSessions.get(nid) || [];
+    const history = list
+      .filter((m) => !m.opener && !m.loading && !m.error && (m.role === 'user' || m.role === 'assistant'))
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.text }));
+
+    list.push({ role: 'user', text });
+    const loadingEntry = { role: 'assistant', text: `${String(live.name || actorDisplayName(nid))} 抬眼听你说话…`, loading: true };
+    list.push(loadingEntry);
+    neighborChatSessions.set(nid, list.slice(-18));
+    neighborChatBusy = true;
+    renderNeighborChatModal();
+
+    try {
+      const res = await window.whaleApp.lifeWorldNeighborInteract?.({
+        personaId: currentPersonaId,
+        neighborId: nid,
+        kind: 'chat',
+        text,
+        location: nb.location || live.location || 'town:board',
+        history,
+      });
+      const curList = neighborChatSessions.get(nid) || [];
+      const idx = curList.indexOf(loadingEntry);
+      if (res?.ok) {
+        if (res.state) applyWorldState(res.state);
+        const freshNb = neighborActors.get(nid) || nb;
+        showBubble(freshNb, res.bubble || res.reply || '嗯~', 6500);
+        const bondNote = Number(res.bond_delta || 0) > 0 ? `+${res.bond_delta} 羁绊` : '';
+        const replyItem = { role: 'assistant', text: String(res.reply || ''), badge: bondNote };
+        if (idx >= 0) curList.splice(idx, 1, replyItem);
+        else curList.push(replyItem);
+        neighborChatSessions.set(nid, curList.slice(-18));
+      } else {
+        const errItem = { role: 'assistant', text: String(res?.error || '刚刚没搭上话，稍后再试试。'), error: true };
+        if (idx >= 0) curList.splice(idx, 1, errItem);
+        else curList.push(errItem);
+      }
+    } catch {
+      const curList = neighborChatSessions.get(nid) || [];
+      const idx = curList.indexOf(loadingEntry);
+      const errItem = { role: 'assistant', text: '网络抖了一下，再发一次试试吧。', error: true };
+      if (idx >= 0) curList.splice(idx, 1, errItem);
+      else curList.push(errItem);
+    } finally {
+      neighborChatBusy = false;
+      renderNeighborChatModal();
+      requestAnimationFrame(() => byId('life-nb-chat-input')?.focus());
+    }
+  }
+
+  function openNeighborPopover(nb, lastResult = null, opts = {}) {
     if (!nb) return;
+    const pop = byId('life-town-popover');
+    if (!pop) return;
+    const live = getNeighborLiveRow(nb.id);
+    const name = String(live.name || nb.name || nb.id);
+    const titleText = String(live.title || nb.title || '小镇邻里');
+    const moodLabel = String(live.mood_label || '悠闲');
+    const liveThought = String(live.live_thought || live.status_text || nb.statusText || '正在溪畔慢街悠闲漫步');
+    const bondScore = Math.max(0, Math.min(100, Number(live.bond_score ?? 15)));
+    const bondTier = String(live.bond_tier || '初识邻里');
+    const sigActions = Array.isArray(live.signature_actions) && live.signature_actions.length
+      ? live.signature_actions
+      : (NEIGHBOR_FALLBACK_ACTIONS[nb.id] || []);
     const pairPartner = nb.id === 'grok' ? 'claude' : (nb.id === 'claude' ? 'grok' : 'claude');
-    openGenericObjectPopover(
-      `${nb.name} · ${nb.title}`,
-      [
-        {
-          label: `🍵 撮合 ${nb.name} 开一场街角茶话会`,
-          primary: true,
-          onClick: () => void triggerGroupTheater({
-            triggerKind: 'auto',
-            location: nb.location === 'town:neighbor_1' || nb.location === 'town:neighbor_2' ? 'town:cafe' : nb.location,
-            participants: [nb.id, pairPartner, 'deepseek'],
-          }),
-        },
-        {
-          label: `📱 跟${currentPersonaName}聊聊 ${nb.name}`,
-          onClick: () => openCompanionChat(),
-        },
-      ],
-      `此刻动态：${nb.statusText || '正在溪畔慢街悠闲漫步'}`,
-      nb.propIcon || '',
-    );
+    const invItems = Array.isArray(worldState?.inventory) ? worldState.inventory : [];
+    let giftExpanded = Boolean(opts.giftExpanded);
+
+    pop.textContent = '';
+    pop.classList.add('is-neighbor-card');
+
+    // Header
+    const head = document.createElement('div');
+    head.className = 'life-town-popover-title life-nb-pop-head';
+    const headLeft = document.createElement('span');
+    headLeft.className = 'life-nb-pop-head-left';
+    if (nb.propIcon) {
+      const img = document.createElement('img');
+      img.className = 'life-neighbor-prop-preview';
+      img.src = nb.propIcon;
+      img.alt = '';
+      headLeft.append(img);
+    }
+    headLeft.append(document.createTextNode(`${name} · ${titleText}`));
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'life-nb-pop-close';
+    closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', () => closePopovers());
+    head.append(headLeft, closeBtn);
+    pop.append(head);
+
+    // Mood + Bond Bar
+    const metaRow = document.createElement('div');
+    metaRow.className = 'life-nb-pop-meta';
+    const moodBadge = document.createElement('span');
+    moodBadge.className = 'life-nb-pop-pill';
+    moodBadge.textContent = `此刻 · ${moodLabel}`;
+    const bondBadge = document.createElement('span');
+    bondBadge.className = 'life-nb-pop-bond-label';
+    bondBadge.textContent = `${bondTier} · ${bondScore}/100`;
+    metaRow.append(moodBadge, bondBadge);
+    pop.append(metaRow);
+
+    const barTrack = document.createElement('div');
+    barTrack.className = 'life-nb-pop-bond-track';
+    const barFill = document.createElement('div');
+    barFill.className = 'life-nb-pop-bond-fill';
+    barFill.style.width = `${bondScore}%`;
+    barTrack.append(barFill);
+    pop.append(barTrack);
+
+    const sub = document.createElement('div');
+    sub.className = 'life-town-popover-sub';
+    sub.textContent = liveThought;
+    pop.append(sub);
+
+    // Compact reply box ONLY when user just triggered a signature action or gift
+    const replyBox = document.createElement('div');
+    replyBox.className = 'life-nb-pop-reply';
+    if (lastResult && lastResult.reply) {
+      replyBox.hidden = false;
+      const rBadge = document.createElement('div');
+      rBadge.className = 'life-nb-pop-reply-badge';
+      const coinPart = Number(lastResult.coins_delta || 0) > 0 ? ` · +${lastResult.coins_delta} 🐚` : '';
+      rBadge.textContent = `${String(lastResult.badge || name)}${coinPart}`;
+      const rBody = document.createElement('div');
+      rBody.className = 'life-nb-pop-reply-text';
+      rBody.textContent = String(lastResult.reply || '');
+      replyBox.append(rBadge, rBody);
+    } else {
+      replyBox.hidden = true;
+    }
+    pop.append(replyBox);
+
+    let busy = false;
+    const interactiveControls = [];
+    const setBusy = (nextBusy, hintText = '') => {
+      busy = nextBusy;
+      for (const ctrl of interactiveControls) ctrl.disabled = nextBusy;
+      if (nextBusy && hintText) {
+        replyBox.hidden = false;
+        replyBox.textContent = '';
+        const p = document.createElement('div');
+        p.className = 'life-nb-pop-reply-text is-loading';
+        p.textContent = hintText;
+        replyBox.append(p);
+      }
+    };
+
+    const runInteract = async (payload, loadingText) => {
+      if (busy) return;
+      setBusy(true, loadingText);
+      try {
+        const res = await window.whaleApp.lifeWorldNeighborInteract?.({
+          personaId: currentPersonaId,
+          neighborId: nb.id,
+          location: nb.location || live.location || 'town:board',
+          ...payload,
+        });
+        if (res?.ok) {
+          if (res.state) applyWorldState(res.state);
+          const freshNb = neighborActors.get(nb.id) || nb;
+          showBubble(freshNb, res.bubble || res.reply || '嗯~', 6500);
+          openNeighborPopover(freshNb, res, { giftExpanded: false });
+          return;
+        }
+        setBusy(false);
+        replyBox.hidden = false;
+        replyBox.textContent = '';
+        const errEl = document.createElement('div');
+        errEl.className = 'life-nb-pop-reply-text is-error';
+        errEl.textContent = String(res?.error || '刚刚没搭上话，稍后再试试。');
+        replyBox.append(errEl);
+      } catch {
+        setBusy(false);
+      }
+    };
+
+    // Primary CTA: Open Dedicated Mini-Chat Window!
+    const chatOpenBtn = document.createElement('button');
+    chatOpenBtn.type = 'button';
+    chatOpenBtn.className = 'surf-mini-btn is-primary';
+    chatOpenBtn.textContent = `💬 跟 ${name} 顺嘴聊两句`;
+    chatOpenBtn.addEventListener('click', () => openNeighborChatModal(nb));
+    interactiveControls.push(chatOpenBtn);
+    pop.append(chatOpenBtn);
+
+    // Per-neighbor Signature Actions (clean & uncrowded)
+    if (sigActions.length) {
+      const sigGroup = document.createElement('div');
+      sigGroup.className = 'life-nb-pop-actions';
+      for (const act of sigActions) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'surf-mini-btn';
+        btn.textContent = `${act.icon ? `${act.icon} ` : ''}${act.label || act.id}`;
+        btn.addEventListener('click', () => {
+          void runInteract({ kind: 'signature', actionId: act.id }, `${name} 正在回应…`);
+        });
+        interactiveControls.push(btn);
+        sigGroup.append(btn);
+      }
+      pop.append(sigGroup);
+    }
+
+    // Collapsible Gift Picker (keeps card airy until clicked)
+    const giftWrap = document.createElement('div');
+    giftWrap.className = 'life-nb-pop-gift-wrap';
+    if (invItems.length) {
+      if (!giftExpanded) {
+        const toggleGiftBtn = document.createElement('button');
+        toggleGiftBtn.type = 'button';
+        toggleGiftBtn.className = 'surf-mini-btn';
+        toggleGiftBtn.textContent = `🎁 送一件背包小礼物（共 ${invItems.length} 件）`;
+        toggleGiftBtn.addEventListener('click', () => {
+          giftExpanded = true;
+          openNeighborPopover(nb, lastResult, { giftExpanded: true });
+        });
+        interactiveControls.push(toggleGiftBtn);
+        giftWrap.append(toggleGiftBtn);
+      } else {
+        const giftRow = document.createElement('div');
+        giftRow.className = 'life-nb-pop-gift-row';
+        const giftSel = document.createElement('select');
+        giftSel.className = 'life-nb-pop-select';
+        giftSel.setAttribute('aria-label', '选择要送的背包礼物');
+        for (const item of invItems) {
+          const opt = document.createElement('option');
+          opt.value = String(item.inv_id || '');
+          opt.textContent = `🎁 ${item.title || '小礼物'}`;
+          giftSel.append(opt);
+        }
+        const giftBtn = document.createElement('button');
+        giftBtn.type = 'button';
+        giftBtn.className = 'surf-mini-btn is-primary';
+        giftBtn.textContent = '送出';
+        giftBtn.addEventListener('click', () => {
+          const picked = giftSel.value;
+          if (!picked) return;
+          void runInteract({ kind: 'gift', invId: picked }, `把小礼物递给 ${name}…`);
+        });
+        interactiveControls.push(giftSel, giftBtn);
+        giftRow.append(giftSel, giftBtn);
+        giftWrap.append(giftRow);
+      }
+    } else {
+      const shopHintBtn = document.createElement('button');
+      shopHintBtn.type = 'button';
+      shopHintBtn.className = 'life-nb-pop-link-btn';
+      shopHintBtn.textContent = '🎁 背包空着 · 去杂货礼品铺挑礼物 ->';
+      shopHintBtn.addEventListener('click', () => {
+        closePopovers();
+        openShopPanel(false);
+      });
+      interactiveControls.push(shopHintBtn);
+      giftWrap.append(shopHintBtn);
+    }
+    pop.append(giftWrap);
+
+    // Secondary Footer Actions
+    const footRow = document.createElement('div');
+    footRow.className = 'life-nb-pop-foot';
+    const teaBtn = document.createElement('button');
+    teaBtn.type = 'button';
+    teaBtn.className = 'surf-mini-btn';
+    teaBtn.textContent = '🍵 撮合茶话会';
+    teaBtn.addEventListener('click', () => {
+      closePopovers();
+      void triggerGroupTheater({
+        triggerKind: 'auto',
+        location: nb.location === 'town:neighbor_1' || nb.location === 'town:neighbor_2' ? 'town:cafe' : nb.location,
+        participants: [nb.id, pairPartner, 'deepseek'],
+      });
+    });
+    const chatCompBtn = document.createElement('button');
+    chatCompBtn.type = 'button';
+    chatCompBtn.className = 'surf-mini-btn';
+    chatCompBtn.textContent = `📱 跟${currentPersonaName}聊 TA`;
+    chatCompBtn.addEventListener('click', () => {
+      closePopovers();
+      openCompanionChat();
+    });
+    interactiveControls.push(teaBtn, chatCompBtn);
+    footRow.append(teaBtn, chatCompBtn);
+    pop.append(footRow);
+
+    pop.hidden = false;
+    pop.style.left = '50%';
+    pop.style.top = '50%';
+    pop.style.transform = 'translate(-50%, -50%)';
   }
 
   async function runPlayerArrival(act) {
@@ -1673,11 +2190,37 @@
       return;
     }
     if (act.panel === 'vinyl_kiosk') {
-      openGenericObjectPopover('街角黑胶电台亭（Grok 据点）', [
-        { label: '🍵 听 Grok 开一场毒舌热搜茶话会', primary: true, onClick: () => void triggerGroupTheater({ triggerKind: 'surf', location: 'town:vinyl_kiosk', participants: ['grok', 'claude', 'deepseek'] }) },
-        { label: '在亭外听一会儿复古黑胶氛围', onClick: () => showSelfFeedback('唱片机正缓缓转动着温暖的雨夜爵士 💿', 4200) },
-        { label: `叫上${currentPersonaName}来唱片亭听歌 ✨`, onClick: () => void inviteCompanionTo('town', 'town:vinyl_kiosk', '黑胶唱片亭') },
-      ], 'Grok 扛着 X 战斧主持的室外街角电台亭 · 24h 全网吃瓜第一线');
+      openGenericObjectPopover('Grok 黑胶电台屋（ON AIR）', [
+        { label: '🚪 推门进入黑胶电台屋', primary: true, onClick: () => switchScene('vinyl_room', '推门而入 · Grok 黑胶电台屋', [12, 11]) },
+        { label: '🎛️ 直接打开本机音频中控台', onClick: () => void openVinylDjPanel() },
+        { label: '💿 逛黑胶唱片柜 & 今日推歌', onClick: () => void openVinylShopPanel() },
+        { label: `叫上${currentPersonaName}来电台屋听黑胶 ✨`, onClick: () => void inviteCompanionTo('vinyl_room', 'vinyl:lounge', 'Grok 黑胶电台屋') },
+      ], '内置迷你摇滚舞台 + 本机系统音频控制台 + 可解锁白噪音黑胶商店');
+      return;
+    }
+    if (act.panel === 'vinyl_dj') {
+      void openVinylDjPanel();
+      return;
+    }
+    if (act.panel === 'vinyl_shop') {
+      void openVinylShopPanel();
+      return;
+    }
+    if (act.panel === 'vinyl_stage') {
+      openGenericObjectPopover('迷你摇滚舞台 · 乐器试音台', [
+        { label: '🎸 拨一段独立电吉他和弦', primary: true, onClick: () => void playVinylStageInstrument('guitar') },
+        { label: '🥁 敲一组复古爵士鼓过门', onClick: () => void playVinylStageInstrument('drums') },
+        { label: '🎹 弹一段 80s 模拟合成器琶音', onClick: () => void playVinylStageInstrument('synth') },
+        { label: '🎤 清麦试音广播开场叮咚', onClick: () => void playVinylStageInstrument('mic') },
+      ], '点击任意乐器即刻在舞台试音演奏，顺便听 DJ 台后的 Grok 毒舌点评（每日首次演奏 +4🐚 & 羁绊）');
+      return;
+    }
+    if (act.panel === 'vinyl_lounge') {
+      openGenericObjectPopover('真空管音箱 · 丝绒试听角', [
+        { label: '🎛️ 打开本机音频控制台切首歌', primary: true, onClick: () => void openVinylDjPanel() },
+        { label: '🍵 叫大家围坐试听角开场茶话会', onClick: () => void triggerGroupTheater({ triggerKind: 'surf', location: 'vinyl:lounge', participants: ['grok', 'claude', 'qwen', 'deepseek'] }) },
+        { label: `叫上${currentPersonaName}窝进丝绒沙发听歌 ✨`, onClick: () => void inviteCompanionTo('vinyl_room', 'vinyl:lounge', '真空管沙发试听角') },
+      ], '暖金电子管微微发热，最适合捧杯热咖啡听黑胶放松片刻');
       return;
     }
     if (act.panel === 'neighbor') {
@@ -1985,13 +2528,18 @@
 
   function stepMiniSmoothCamera(dt) {
     if (!renderer) return;
-    const npcScene = normScene(worldState?.scene, 'home');
+    const npcScene = getEffectiveNpcScene(worldState);
+    const effLoc = (npcScene === 'teashop' && String(worldState?.location || '') === 'town:cafe')
+      ? 'teashop:booths'
+      : ((npcScene === 'library' && String(worldState?.location || '') === 'town:bookstore')
+        ? 'library:reading_desk'
+        : worldState?.location);
     const npcSnapshot = {
       ...npc,
       scene: npcScene,
       ...(npcScene === viewScene
         ? {}
-        : renderer.tileCenterPx(renderer.resolveSpotForLocation(npcScene, worldState?.location, objectsCatalog, worldState))),
+        : renderer.tileCenterPx(renderer.resolveSpotForLocation(npcScene, effLoc, objectsCatalog, worldState))),
     };
     const tracker = renderer.resolveSmartTrackerTarget
       ? renderer.resolveSmartTrackerTarget(npcScene, npcSnapshot, worldState, objectsCatalog)
@@ -2277,7 +2825,7 @@
       const minimapCanvas = byId('life-town-minimap');
       const minimapTitle = byId('life-town-minimap-title');
       if (minimapWrap) {
-        const showMap = viewScene !== 'home' && viewScene !== 'teashop' && viewScene !== 'library';
+        const showMap = viewScene !== 'home' && viewScene !== 'teashop' && viewScene !== 'library' && viewScene !== 'vinyl_room';
         minimapWrap.hidden = !showMap;
         minimapWrap.classList.toggle('is-collapsed', minimapCollapsed);
         if (minimapTitle) minimapTitle.textContent = `${SCENE_TITLES[viewScene] || '溪畔慢街'}全图`;
@@ -2298,8 +2846,13 @@
     // Only draw sidebar mini terrarium when in Pure Chat AND user hasn't collapsed it!
     const miniCanvas = byId('life-terrarium-canvas');
     if (miniCanvas && !isTownMode() && !miniTerrariumHidden) {
-      const npcScene = normScene(worldState?.scene, 'home');
-      const npcSpot = renderer.tileCenterPx(renderer.resolveSpotForLocation(npcScene, worldState?.location, objectsCatalog, worldState));
+      const npcScene = getEffectiveNpcScene(worldState);
+      const effLoc = (npcScene === 'teashop' && String(worldState?.location || '') === 'town:cafe')
+        ? 'teashop:booths'
+        : ((npcScene === 'library' && String(worldState?.location || '') === 'town:bookstore')
+          ? 'library:reading_desk'
+          : worldState?.location);
+      const npcSpot = renderer.tileCenterPx(renderer.resolveSpotForLocation(npcScene, effLoc, objectsCatalog, worldState));
       const trackerNpc = npcScene === viewScene
         ? { ...npc, scene: npcScene }
         : { ...npc, scene: npcScene, x: npcSpot.x, y: npcSpot.y };
@@ -2324,8 +2877,355 @@
     byId('life-town-scene-town')?.classList.toggle('active', viewScene === 'town');
     byId('life-town-scene-teashop')?.classList.toggle('active', viewScene === 'teashop');
     byId('life-town-scene-library')?.classList.toggle('active', viewScene === 'library');
+    byId('life-town-scene-vinyl_room')?.classList.toggle('active', viewScene === 'vinyl_room');
     byId('life-town-scene-sandbox')?.classList.toggle('active', viewScene === 'sandbox');
     byId('life-town-scene-west')?.classList.toggle('active', viewScene === 'west_peninsula');
+  }
+
+  // ── Phase A2：Grok 黑胶电台屋（DJ 音频中控台 + 黑胶商店推歌 + 舞台乐器） ──
+  let djPollTimer = null;
+  let djBusy = false;
+  let vinylShopData = null;
+
+  function stopDjPollTimer() {
+    if (djPollTimer) {
+      clearInterval(djPollTimer);
+      djPollTimer = null;
+    }
+  }
+
+  function getOwnedVinylIds() {
+    const fromState = Array.isArray(worldState?.owned_vinyls) ? worldState.owned_vinyls : [];
+    const fromShop = Array.isArray(vinylShopData?.owned_vinyls) ? vinylShopData.owned_vinyls : [];
+    return [...new Set([...fromState, ...fromShop].map(String).filter(Boolean))];
+  }
+
+  function renderOwnedVinylButtons(container) {
+    if (!container) return;
+    container.textContent = '';
+    const owned = getOwnedVinylIds();
+    const presets = window.whaleTownAmbientAudio?.VINYL_AMBIENT_PRESETS || {};
+    const curPreset = ambientAudioCtrl?.getState?.()?.vinylPreset || '';
+
+    const autoBtn = document.createElement('button');
+    autoBtn.type = 'button';
+    autoBtn.className = !curPreset ? 'life-choice-chip is-selected' : 'life-choice-chip';
+    autoBtn.textContent = '🌿 自动随场景切换';
+    autoBtn.addEventListener('click', () => {
+      ambientAudioCtrl?.setVinylPreset?.('');
+      renderOwnedVinylButtons(container);
+    });
+    container.append(autoBtn);
+
+    if (!owned.length) {
+      const hint = document.createElement('span');
+      hint.className = 'muted';
+      hint.textContent = '暂未解锁黑胶专盘，去唱片柜挑一张就能在这里随时播~';
+      container.append(hint);
+      return;
+    }
+
+    for (const vid of owned) {
+      const meta = presets[vid];
+      if (!meta) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = curPreset === vid ? 'life-choice-chip is-selected' : 'life-choice-chip';
+      btn.textContent = `💿 ${meta.title}`;
+      btn.addEventListener('click', () => {
+        ambientAudioCtrl?.setVinylPreset?.(curPreset === vid ? '' : vid);
+        renderOwnedVinylButtons(container);
+      });
+      container.append(btn);
+    }
+  }
+
+  function renderDjStatusUi(res) {
+    const disc = byId('life-dj-disc');
+    const appEl = byId('life-dj-app');
+    const pillEl = byId('life-dj-status-pill');
+    const titleEl = byId('life-dj-title');
+    const artistEl = byId('life-dj-artist');
+    const toggleBtn = byId('life-dj-toggle');
+    const statusEl = byId('life-vinyl-dj-status');
+
+    const playing = Boolean(res?.hasSession && res.status === 'playing');
+    if (disc) disc.classList.toggle('is-spinning', playing);
+
+    if (!res || res.supported === false) {
+      if (appEl) appEl.textContent = '系统不支持';
+      if (pillEl) pillEl.textContent = '不可用';
+      if (titleEl) titleEl.textContent = '当前系统不支持 Windows 媒体中控';
+      if (artistEl) artistEl.textContent = res?.error || '仅支持 Windows 10/11 原生 SMTC 接口。';
+      return;
+    }
+
+    if (!res.hasSession) {
+      if (appEl) appEl.textContent = '未检测到播放器';
+      if (pillEl) {
+        pillEl.textContent = '待机';
+        pillEl.classList.remove('is-playing');
+      }
+      if (titleEl) titleEl.textContent = '电脑当前没有正在播放的音频';
+      if (artistEl) artistEl.textContent = '打开网易云、QQ 音乐、Spotify 或浏览器放首歌后点击「同步」即可接管。';
+      if (toggleBtn) toggleBtn.textContent = '⏯ 播放 / 暂停';
+    } else {
+      if (appEl) appEl.textContent = res.appName || '系统音频';
+      if (pillEl) {
+        pillEl.textContent = playing ? '▶ 播放中' : (res.status === 'paused' ? '⏸ 已暂停' : '⏹ 已停止');
+        pillEl.classList.toggle('is-playing', playing);
+      }
+      if (titleEl) titleEl.textContent = res.title || '正在播放音频（无曲目标题）';
+      const metaParts = [res.artist, res.album].filter(Boolean);
+      if (artistEl) artistEl.textContent = metaParts.length ? metaParts.join(' · ') : `来源：${res.appName || '系统音频'}`;
+      if (toggleBtn) toggleBtn.textContent = playing ? '⏸ 暂停' : '▶ 继续播放';
+    }
+    if (statusEl) {
+      const nowStr = new Date().toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      statusEl.textContent = `最近同步 ${nowStr} · Windows SMTC 原生连接`;
+    }
+    renderOwnedVinylButtons(byId('life-dj-vinyl-deck'));
+  }
+
+  async function refreshDjMediaStatus() {
+    if (djBusy) return;
+    try {
+      const res = await window.whaleApp.mediaStatus?.();
+      renderDjStatusUi(res);
+    } catch { /* ignore */ }
+  }
+
+  async function sendDjMediaAction(action) {
+    if (djBusy) return;
+    djBusy = true;
+    const statusEl = byId('life-vinyl-dj-status');
+    if (statusEl) statusEl.textContent = '正在向本机播放器发送指令…';
+    try {
+      const res = await window.whaleApp.mediaControl?.(action);
+      if (res?.ok) {
+        renderDjStatusUi(res);
+        const grokNb = neighborActors.get('grok');
+        if (grokNb && viewScene === 'vinyl_room') {
+          const line = action === 'next'
+            ? '切下一首！换换耳朵~'
+            : (action === 'previous' ? '倒带重听这首？眼光不错嘛。' : '唱针咔哒一声，安排妥当！');
+          showBubble(grokNb, line, 4200);
+        }
+      } else if (statusEl) {
+        statusEl.textContent = res?.error || '指令未能送达，请确认本机播放器已开启。';
+      }
+    } finally {
+      djBusy = false;
+    }
+  }
+
+  async function openVinylDjPanel() {
+    closePopovers();
+    closeAllModals();
+    const panel = byId('life-vinyl-dj-panel');
+    if (!panel) return;
+    panel.hidden = false;
+    renderOwnedVinylButtons(byId('life-dj-vinyl-deck'));
+    await refreshDjMediaStatus();
+    stopDjPollTimer();
+    djPollTimer = setInterval(() => {
+      const p = byId('life-vinyl-dj-panel');
+      if (!p || p.hidden || document.hidden) {
+        stopDjPollTimer();
+        return;
+      }
+      void refreshDjMediaStatus();
+    }, 4500);
+  }
+
+  function renderVinylShopPanel(extraPick = null) {
+    const coinsEl = byId('life-vinyl-shop-coins');
+    const coins = Number(worldState?.coins ?? vinylShopData?.coins ?? 120);
+    if (coinsEl) coinsEl.textContent = `🐚 ${coins}`;
+
+    const catEl = byId('life-vinyl-catalog-list');
+    if (catEl) {
+      catEl.textContent = '';
+      const ownedSet = new Set(getOwnedVinylIds());
+      const items = Array.isArray(vinylShopData?.catalog) ? vinylShopData.catalog : [];
+      const curPreset = ambientAudioCtrl?.getState?.()?.vinylPreset || '';
+      for (const item of items) {
+        const isOwned = Boolean(item.owned || ownedSet.has(item.id));
+        const isPlaying = isOwned && curPreset === item.id;
+        const card = document.createElement('article');
+        card.className = isPlaying ? 'life-vinyl-card is-playing' : 'life-vinyl-card';
+
+        const disc = document.createElement('div');
+        disc.className = 'life-vinyl-cover-dot';
+        disc.style.borderColor = String(item.cover_color || '#f59e0b');
+        disc.textContent = '💿';
+
+        const info = document.createElement('div');
+        info.className = 'life-vinyl-card-info';
+        const head = document.createElement('div');
+        head.className = 'life-vinyl-card-head';
+        const strong = document.createElement('strong');
+        strong.textContent = String(item.title || item.id);
+        const tag = document.createElement('span');
+        tag.className = isOwned ? 'life-nb-pop-pill' : 'life-vinyl-price-pill';
+        tag.textContent = isOwned ? (isPlaying ? '播放中' : '已拥有') : `🐚 ${item.price}`;
+        head.append(strong, tag);
+
+        const sub = document.createElement('div');
+        sub.className = 'life-vinyl-card-sub';
+        sub.textContent = String(item.subtitle || '');
+        const note = document.createElement('div');
+        note.className = 'life-vinyl-card-note';
+        note.textContent = `Grok 评：${String(item.grok_note || '')}`;
+        info.append(head, sub, note);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = isOwned ? (isPlaying ? 'surf-mini-btn' : 'surf-mini-btn is-primary') : 'surf-mini-btn is-primary';
+        btn.textContent = isOwned ? (isPlaying ? '⏹ 切回场景音' : '▶ 放上唱盘') : `购买 (${item.price}🐚)`;
+        btn.addEventListener('click', async () => {
+          if (isOwned) {
+            ambientAudioCtrl?.setVinylPreset?.(isPlaying ? '' : item.id);
+            renderVinylShopPanel();
+            showSelfFeedback(isPlaying ? '已切回场景自适应白噪音' : `💿 正在播放 ${item.title}`, 3200);
+            return;
+          }
+          btn.disabled = true;
+          const statusEl = byId('life-vinyl-shop-status');
+          try {
+            const res = await window.whaleApp.lifeWorldVinylBuy?.({
+              personaId: currentPersonaId,
+              vinylId: item.id,
+            });
+            if (res?.ok) {
+              if (res.state) applyWorldState(res.state);
+              if (vinylShopData && Array.isArray(vinylShopData.catalog)) {
+                vinylShopData.catalog = vinylShopData.catalog.map((c) => (c.id === item.id ? { ...c, owned: true } : c));
+                vinylShopData.owned_vinyls = getOwnedVinylIds();
+              }
+              ambientAudioCtrl?.setVinylPreset?.(item.id);
+              renderVinylShopPanel();
+              if (statusEl) statusEl.textContent = res.reply || `已解锁并开始播放 ${item.title}！`;
+              const grokNb = neighborActors.get('grok');
+              if (grokNb) showBubble(grokNb, res.reply || `${item.title} 归你啦！`, 6000);
+            } else if (statusEl) {
+              statusEl.textContent = res?.error || '购买失败，贝壳币够吗？';
+            }
+          } finally {
+            btn.disabled = false;
+          }
+        });
+
+        card.append(disc, info, btn);
+        catEl.append(card);
+      }
+    }
+
+    const picksEl = byId('life-vinyl-picks-list');
+    if (picksEl) {
+      picksEl.textContent = '';
+      const basePicks = Array.isArray(vinylShopData?.daily_picks) ? vinylShopData.daily_picks : [];
+      const shown = extraPick ? [extraPick, ...basePicks.slice(0, 2)] : basePicks;
+      for (const pk of shown) {
+        const row = document.createElement('div');
+        row.className = 'life-vinyl-pick-card';
+        const left = document.createElement('div');
+        left.className = 'life-vinyl-pick-main';
+        const head = document.createElement('div');
+        head.className = 'life-vinyl-card-head';
+        const s = document.createElement('strong');
+        s.textContent = String(pk.song || '');
+        const g = document.createElement('span');
+        g.className = 'life-nb-pop-pill';
+        g.textContent = String(pk.genre || '电台精选');
+        head.append(s, g);
+        const c = document.createElement('div');
+        c.className = 'life-vinyl-card-note';
+        c.textContent = `Grok：${String(pk.comment || '')}`;
+        left.append(head, c);
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'surf-mini-btn';
+        copyBtn.textContent = '📋 复制歌名';
+        copyBtn.addEventListener('click', () => {
+          try { navigator.clipboard?.writeText?.(String(pk.song || '')); } catch { /* ignore */ }
+          showSelfFeedback(`已复制「${pk.song}」，去播放器搜一下听听吧 🎵`, 3000);
+        });
+        row.append(left, copyBtn);
+        picksEl.append(row);
+      }
+    }
+  }
+
+  async function openVinylShopPanel() {
+    closePopovers();
+    closeAllModals();
+    const panel = byId('life-vinyl-shop-panel');
+    if (!panel) return;
+    panel.hidden = false;
+    const statusEl = byId('life-vinyl-shop-status');
+    if (statusEl) statusEl.textContent = '正在翻看黑胶唱片架…';
+    const res = await window.whaleApp.lifeWorldVinylCatalog?.(currentPersonaId);
+    if (res?.ok) {
+      vinylShopData = res;
+      if (statusEl) statusEl.textContent = '买完黑胶后，在右上角「白噪音」或 DJ 台都能随时切换播放~';
+      renderVinylShopPanel();
+    } else if (statusEl) {
+      statusEl.textContent = res?.error || '读取黑胶唱片柜失败。';
+    }
+  }
+
+  async function requestGrokMusicRecommend() {
+    const btn = byId('life-vinyl-recommend-btn');
+    const input = byId('life-vinyl-mood-input');
+    const statusEl = byId('life-vinyl-shop-status');
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    const oldText = btn.textContent;
+    btn.textContent = '挑碟中…';
+    if (statusEl) statusEl.textContent = 'Grok 正在唱片架里帮你翻压箱底黑胶…';
+    try {
+      const res = await window.whaleApp.lifeWorldVinylRecommend?.({
+        personaId: currentPersonaId,
+        mood: String(input?.value || '').trim(),
+      });
+      if (res?.ok && res.pick) {
+        renderVinylShopPanel(res.pick);
+        if (statusEl) statusEl.textContent = `Grok 甩出一张压箱底：《${res.pick.song}》！`;
+        const grokNb = neighborActors.get('grok');
+        if (grokNb) showBubble(grokNb, `拿去听《${res.pick.song.slice(0, 22)}》！`, 5500);
+      } else if (statusEl) {
+        statusEl.textContent = res?.error || '挑歌没成功，再试一次。';
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldText;
+    }
+  }
+
+  async function playVinylStageInstrument(instrument) {
+    ambientAudioCtrl?.playStageInstrument?.(instrument);
+    renderer?.triggerCelebrationFx?.('fireworks_tea', 5.5 * renderer.TILE, 7.5 * renderer.TILE, 'vinyl_room');
+    const res = await window.whaleApp.lifeWorldVinylJam?.({
+      personaId: currentPersonaId,
+      instrument,
+    });
+    if (res?.ok) {
+      if (res.state) applyWorldState(res.state);
+      const grokNb = neighborActors.get('grok');
+      const grokLine = res.bubble || res.reply || '节奏挺稳的嘛！';
+      if (grokNb) showBubble(grokNb, grokLine, 6200);
+      const actionMap = {
+        guitar: '🎸 扫了一段独立电吉他和弦',
+        drums: '🥁 敲了一段利落的爵士鼓过门',
+        synth: '🎹 弹出一段复古合成器琶音',
+        mic: '🎤 轻轻清了清麦试音',
+      };
+      const actionText = actionMap[instrument] || '🎵 在舞台试了一段音';
+      const bonus = res.first_today ? `（今日首演 +${res.coins_delta || 4}🐚 · Grok 羁绊 +1）` : '';
+      showSelfFeedback(grokNb ? `${actionText}${bonus}` : `🎵 ${grokLine}${bonus}`, 4600);
+    }
   }
 
   function syncTeashopChipSelection() {
@@ -2446,6 +3346,7 @@
     exitTownMode: () => exitTownMode(),
     openModWorkshop: (loc, tab) => openModWorkshop(loc, tab),
     replayTheater: (item) => replayTheaterFromArchive(item),
+    deleteNeighborMemory: (payload) => deleteNeighborBondMemory(payload?.neighborId, payload?.memoryId, payload?.text),
   }) || null;
 
   function readLastLibraryBookmark() { return libraryPanelCtrl?.readLastLibraryBookmark?.() || null; }
@@ -3084,7 +3985,7 @@
     goCompBtn.className = 'life-signpost-btn';
     goCompBtn.textContent = '去找 TA';
     goCompBtn.addEventListener('click', () => {
-      const targetScene = normScene(worldState?.scene, 'home');
+      const targetScene = getEffectiveNpcScene(worldState);
       setDrawerOpen(false);
       if (viewScene !== targetScene) switchScene(targetScene, locLabel(worldState?.location || 'home:sofa'));
       terrariumFollowNpc = true;
@@ -3207,13 +4108,36 @@
       const dBody = document.createElement('div');
       dBody.className = 'life-resident-details-body';
 
-      const mems = Array.isArray(live.memories) && live.memories.length
-        ? live.memories
-        : (Array.isArray(prof.memories) ? prof.memories : []);
-      for (const m of mems.slice(-2).reverse()) {
+      const rawEntries = Array.isArray(live.memory_entries) && live.memory_entries.length
+        ? live.memory_entries
+        : (Array.isArray(prof.memory_entries) && prof.memory_entries.length ? prof.memory_entries : []);
+      const memEntries = rawEntries.length
+        ? rawEntries.slice(-4).reverse()
+        : (Array.isArray(live.memories) && live.memories.length
+          ? live.memories
+          : (Array.isArray(prof.memories) ? prof.memories : [])
+        ).slice(-4).reverse().map((txt) => ({ id: '', text: String(txt) }));
+      for (const entry of memEntries) {
         const item = document.createElement('div');
         item.className = 'life-resident-memory-item';
-        item.textContent = `最近共同回忆：${m}`;
+        const txtSpan = document.createElement('span');
+        txtSpan.className = 'life-resident-memory-text';
+        txtSpan.textContent = `共同回忆：${entry.text}`;
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'life-resident-memory-del';
+        delBtn.title = '删除这条邻里羁绊回忆';
+        delBtn.setAttribute('aria-label', '删除这条邻里羁绊回忆');
+        delBtn.textContent = '×';
+        delBtn.addEventListener('click', async () => {
+          delBtn.disabled = true;
+          try {
+            await deleteNeighborBondMemory(nid, entry.id, entry.text);
+          } finally {
+            delBtn.disabled = false;
+          }
+        });
+        item.append(txtSpan, delBtn);
         dBody.append(item);
       }
       if (prof.persona_brief) {
@@ -4115,6 +5039,12 @@
     const volVal = byId('life-town-audio-vol-val');
     if (volInput && Number(volInput.value) !== volPct) volInput.value = String(volPct);
     if (volVal) volVal.textContent = `${volPct}%`;
+    const vinylBox = byId('life-town-audio-vinyls');
+    if (vinylBox) {
+      const owned = getOwnedVinylIds();
+      vinylBox.hidden = !owned.length;
+      if (owned.length) renderOwnedVinylButtons(vinylBox);
+    }
   }
 
   const ambientAudioCtrl = window.whaleTownAmbientAudio?.createAmbientAudio({
@@ -4125,7 +5055,7 @@
     if (!ambientAudioCtrl) return;
     const w = worldState?.weather || null;
     const timeBucket = renderer?.skyState?.(w)?.bucket || 'day';
-    const activeScene = isTownMode() ? viewScene : normScene(worldState?.scene, 'home');
+    const activeScene = isTownMode() ? viewScene : getEffectiveNpcScene(worldState);
     ambientAudioCtrl.updateContext({
       scene: activeScene,
       weather: w,
@@ -4312,6 +5242,7 @@
     const pop = byId('life-town-popover');
     if (!pop) return;
     pop.textContent = '';
+    pop.classList.remove('is-neighbor-card');
     const title = document.createElement('div');
     title.className = 'life-town-popover-title';
     if (iconSrc) {
@@ -4873,7 +5804,8 @@
 
   function isPointOnNpc(wx, wy) {
     if (!npc.visible) return false;
-    return Math.abs(wx - npc.x) <= 12 && wy >= npc.y - 28 && wy <= npc.y + 4;
+    const sc = getCurrentSceneActorScale();
+    return Math.abs(wx - npc.x) <= 12 * sc && wy >= npc.y - 28 * sc && wy <= npc.y + 4 * sc;
   }
 
   function positionTooltip(text, clientX, clientY) {
@@ -5251,6 +6183,40 @@
 
     // Step 3: Qwen Teashop Mixer & Claude Library Bookshelves bindings
     byId('life-teashop-close')?.addEventListener('click', () => closeAllModals());
+    byId('life-nb-chat-close')?.addEventListener('click', () => closeAllModals());
+    byId('life-nb-chat-send')?.addEventListener('click', () => void sendNeighborChatMessage());
+    byId('life-nb-chat-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        void sendNeighborChatMessage();
+      }
+    });
+    byId('life-nb-chat-clear')?.addEventListener('click', () => {
+      if (!activeNeighborChatId || neighborChatBusy) return;
+      const live = getNeighborLiveRow(activeNeighborChatId);
+      const opener = String(live.live_thought || live.status_text || '重新开个话头聊聊吧~');
+      neighborChatSessions.set(activeNeighborChatId, [{ role: 'assistant', text: opener, badge: '此刻动态', opener: true }]);
+      renderNeighborChatModal();
+    });
+    byId('life-nb-chat-open-bonds')?.addEventListener('click', () => {
+      closeAllModals();
+      void openLibraryPanel('chronicle', { bookId: 'chron:bonds' });
+    });
+    byId('life-vinyl-dj-close')?.addEventListener('click', () => closeAllModals());
+    byId('life-dj-prev')?.addEventListener('click', () => void sendDjMediaAction('previous'));
+    byId('life-dj-toggle')?.addEventListener('click', () => void sendDjMediaAction('toggle'));
+    byId('life-dj-next')?.addEventListener('click', () => void sendDjMediaAction('next'));
+    byId('life-dj-refresh')?.addEventListener('click', () => void refreshDjMediaStatus());
+    byId('life-dj-open-shop')?.addEventListener('click', () => void openVinylShopPanel());
+    byId('life-vinyl-shop-close')?.addEventListener('click', () => closeAllModals());
+    byId('life-shop-open-dj')?.addEventListener('click', () => void openVinylDjPanel());
+    byId('life-vinyl-recommend-btn')?.addEventListener('click', () => void requestGrokMusicRecommend());
+    byId('life-vinyl-mood-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void requestGrokMusicRecommend();
+      }
+    });
     document.querySelectorAll('[data-tea-base]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedTeaBase = btn.getAttribute('data-tea-base') || 'brown_sugar_milk';
@@ -5284,7 +6250,7 @@
     byId('life-theater-interject-btn')?.addEventListener('click', () => void interjectCurrentTheater());
     byId('life-theater-dismiss-btn')?.addEventListener('click', () => void dismissCurrentTheater());
     byId('life-town-follow-btn')?.addEventListener('click', () => {
-      const npcScene = normScene(worldState?.scene, 'home');
+      const npcScene = getEffectiveNpcScene(worldState);
       if (npcScene !== viewScene) {
         switchScene(npcScene, `镜头追踪 · 正在${SCENE_TITLES[npcScene] || '小屋'}的${currentPersonaName}`);
         return;
@@ -5800,6 +6766,17 @@
         libraryPanelCtrl?.handleKeydown?.(e);
         return;
       }
+      const nbChatPanel = byId('life-neighbor-chat-panel');
+      const vinylDjPanel = byId('life-vinyl-dj-panel');
+      const vinylShopPanel = byId('life-vinyl-shop-panel');
+      if ((nbChatPanel && !nbChatPanel.hidden) || (vinylDjPanel && !vinylDjPanel.hidden) || (vinylShopPanel && !vinylShopPanel.hidden)) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeAllModals();
+        }
+        clearHeldKeys();
+        return;
+      }
       if (!isTownMode() || hasOpenModal()) {
         clearHeldKeys();
         return;
@@ -5857,7 +6834,7 @@
       renderAllCanvases();
     });
     byId('life-town-minimap')?.addEventListener('click', (e) => {
-      if (!renderer || viewScene === 'home' || viewScene === 'teashop' || viewScene === 'library' || hasOpenModal()) return;
+      if (!renderer || viewScene === 'home' || viewScene === 'teashop' || viewScene === 'library' || viewScene === 'vinyl_room' || hasOpenModal()) return;
       const rect = e.currentTarget.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));

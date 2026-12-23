@@ -8,12 +8,27 @@ const test = require('node:test');
 const rootDir = path.join(__dirname, '..');
 const townRenderer = require('../ui/life-town-renderer');
 
+function readModularRendererBundle() {
+  const rels = [
+    ['ui', 'town', 'renderer-scenes.js'],
+    ['ui', 'town', 'renderer-fx.js'],
+    ['ui', 'town', 'renderer-atlas.js'],
+    ['ui', 'town', 'renderer-actors.js'],
+    ['ui', 'life-town-renderer.js'],
+  ];
+  return rels.map((parts) => fs.readFileSync(path.join(rootDir, ...parts), 'utf8')).join('\n');
+}
+
 test('Nooki brand, LimeZu assets, weather picker, preload API, and trusted IPC channels are wired properly', () => {
   const html = fs.readFileSync(path.join(rootDir, 'ui', 'index.html'), 'utf8');
   for (const snippet of [
     '<title>栖隅 · Nooki</title>',
     '<strong>栖隅 · Nooki</strong>',
     'href="life-terrarium.css"',
+    'src="town/renderer-scenes.js"',
+    'src="town/renderer-fx.js"',
+    'src="town/renderer-atlas.js"',
+    'src="town/renderer-actors.js"',
     'src="life-town-renderer.js"',
     'src="life-terrarium.js"',
     'id="life-terrarium-card"',
@@ -174,9 +189,16 @@ test('Nooki brand, LimeZu assets, weather picker, preload API, and trusted IPC c
   }
 
   const terrariumJs = fs.readFileSync(path.join(rootDir, 'ui', 'life-terrarium.js'), 'utf8');
-  const rendererJs = fs.readFileSync(path.join(rootDir, 'ui', 'life-town-renderer.js'), 'utf8');
+  const rendererJs = readModularRendererBundle();
   assert.doesNotMatch(terrariumJs, /\.innerHTML\s*=/);
   assert.doesNotMatch(rendererJs, /\.innerHTML\s*=/);
+  const idxScenes = html.indexOf('src="town/renderer-scenes.js"');
+  const idxFx = html.indexOf('src="town/renderer-fx.js"');
+  const idxAtlas = html.indexOf('src="town/renderer-atlas.js"');
+  const idxActors = html.indexOf('src="town/renderer-actors.js"');
+  const idxEntry = html.indexOf('src="life-town-renderer.js"');
+  assert.ok(idxScenes > 0 && idxScenes < idxFx && idxFx < idxAtlas && idxAtlas < idxActors && idxActors < idxEntry,
+    'renderer submodules must load in dependency order before life-town-renderer.js');
   assert.match(rendererJs, /const drawSize = 32;/);
   assert.match(rendererJs, /drawWaterbirdFountainBase/);
   assert.match(rendererJs, /drawArchedWoodenBridge/);
@@ -493,7 +515,7 @@ test('4-world Stage 1 topology: 5-wing loft (48x32), Pure Town (48x36), Buildabl
   const htmlText = fs.readFileSync(path.join(rootDir, 'ui', 'index.html'), 'utf8');
   const preloadText = fs.readFileSync(path.join(rootDir, 'desktop', 'preload.js'), 'utf8');
   const ipcText = fs.readFileSync(path.join(rootDir, 'desktop', 'ipc-chat.js'), 'utf8');
-  const rendererText = fs.readFileSync(path.join(rootDir, 'ui', 'life-town-renderer.js'), 'utf8');
+  const rendererText = readModularRendererBundle();
   assert.match(htmlText, /id="life-town-scene-teashop"/);
   assert.match(htmlText, /id="life-town-scene-library"/);
   assert.match(htmlText, /id="life-teashop-panel"/);
@@ -587,7 +609,7 @@ test('4-world Stage 1 topology: 5-wing loft (48x32), Pure Town (48x36), Buildabl
   assert.equal(townRenderer.WALK_GRIDS.teashop[11][12], 1, 'teashop entry tile [12, 11] must be walkable');
   assert.equal(townRenderer.WALK_GRIDS.teashop[5][5], 1, 'teashop behind-bar tile [5, 5] must be walkable for Qwen');
   assert.equal(townRenderer.WALK_GRIDS.teashop[6][5], 0, 'teashop jar-line tile [5, 6] must stay blocked so head is never buried');
-  assert.equal(townRenderer.WALK_GRIDS.teashop[10][1], 1, 'teashop upper left console vase tile [1, 10] must be walkable for Y-sort');
+  assert.equal(townRenderer.WALK_GRIDS.teashop[10][1], 0, 'teashop left flower vase console [1, 10] must be blocked');
   assert.equal(townRenderer.WALK_GRIDS.teashop[8][18], 1, 'teashop aisle between upper & lower booths must be walkable');
   assert.equal(townRenderer.WALK_GRIDS.library[11][11], 1, 'library entry tile [11, 11] must be walkable');
   // Verify Library layered Y-sort (6/6 final scene!), 8-state lakeside window & Claude librarian seat!
@@ -609,9 +631,9 @@ test('4-world Stage 1 topology: 5-wing loft (48x32), Pure Town (48x36), Buildabl
   assert.ok(libSeatPath.length > 0 && libSeatPath[libSeatPath.length - 1][0] === 4 && libSeatPath[libSeatPath.length - 1][1] === 6, 'library BFS must reach Claude librarian seat [4, 6]');
   // Verify living patrol anchors & apartment drop-in spots are all walkable + post-Y-sort nametag UI pass wired
   for (const [sceneId, tiles] of [
-    ['teashop', [[5, 5], [15, 9], [12, 6], [6, 10], [14, 11]]],
+    ['teashop', [[4, 5], [14, 9], [12, 6], [6, 10], [14, 11]]],
     ['library', [[4, 6], [3, 6], [8, 6], [12, 6], [15, 8], [15, 6], [8, 8]]],
-    ['home', [[12, 20], [20, 8], [24, 10], [24, 21], [38, 12], [39, 25]]],
+    ['home', [[16, 20], [12, 20], [20, 8], [24, 10], [24, 21], [38, 12], [39, 25]]],
   ]) {
     for (const [tx, ty] of tiles) {
       assert.equal(townRenderer.WALK_GRIDS[sceneId][ty][tx], 1, `living patrol anchor [${tx},${ty}] in ${sceneId} must be walkable`);
@@ -711,7 +733,7 @@ test('V6 live water runtime metadata and all-weather/time palettes are wired for
 
   // Verify Plan-2 Pelican Fountain basin spans & Y-sorted draw hook are wired
   assert.ok(Array.isArray(meta.town.fountainBasinSpans) && meta.town.fountainBasinSpans.length >= 50, 'town fountainBasinSpans must be populated');
-  const rendererSrc = fs.readFileSync(path.join(rootDir, 'ui', 'life-town-renderer.js'), 'utf8');
+  const rendererSrc = readModularRendererBundle();
   assert.match(rendererSrc, /drawPelicanFountainWaterV6/);
   assert.match(rendererSrc, /const maxLines = 3;/, 'drawSpeechBubble should wrap up to 3 lines without 22-char hard clipping');
 
@@ -787,5 +809,268 @@ test('V6 live water runtime metadata and all-weather/time palettes are wired for
   assert.match(rendererSrc, /function drawSnowOverlayOnSprite\(/);
   assert.match(rendererSrc, /markKind = 'snow_step'/);
   assert.match(rendererSrc, /markKind = 'puddle_splash'/);
+});
+
+test('modularized renderer executes renderWorld, renderMiniTerrarium, renderMinimap across all 6 scenes cleanly', () => {
+  const makeMockCtx = () => {
+    const noop = () => {};
+    return {
+      save: noop, restore: noop, scale: noop, translate: noop, setTransform: noop,
+      clearRect: noop, fillRect: noop, strokeRect: noop, beginPath: noop, closePath: noop,
+      moveTo: noop, lineTo: noop, arc: noop, ellipse: noop, rect: noop, clip: noop,
+      fill: noop, stroke: noop, setLineDash: noop, drawImage: noop, fillText: noop,
+      measureText: (t) => ({ width: String(t || '').length * 6 }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createLinearGradient: () => ({ addColorStop: noop }),
+      quadraticCurveTo: noop,
+    };
+  };
+  const makeCanvas = () => ({ width: 0, height: 0, getContext: () => makeMockCtx() });
+
+  const r = townRenderer.createRenderer();
+  const weathers = [
+    { condition: 'clear', is_rain: false, is_snow: false },
+    { condition: 'rain', intensity: 'heavy', is_rain: true, is_snow: false },
+    { condition: 'snow', intensity: 'heavy', is_rain: false, is_snow: true },
+  ];
+  for (const sceneId of ['home', 'town', 'sandbox', 'west_peninsula', 'teashop', 'library', 'vinyl_room']) {
+    const worldCanvas = makeCanvas();
+    const miniCanvas = makeCanvas();
+    const mapCanvas = makeCanvas();
+    r.ensureSceneAssets(sceneId, { snow: true });
+    for (const weather of weathers) {
+      const state = {
+        scene: sceneId,
+        location: 'sofa',
+        weather,
+        sandbox: { tiles: { '10,12': 'cobble', '11,12': 'pond' }, structures: [], fences: [] },
+      };
+      const cam = r.renderWorld(worldCanvas, {
+        sceneId,
+        cssW: 640,
+        cssH: 400,
+        focusX: 180,
+        focusY: 160,
+        animTick: 42,
+        state,
+        player: { x: 160, y: 160, facing: 'down', moving: true, visible: true, label: '旅人', trail: [{ x: 155, y: 160, bornAt: Date.now() }] },
+        npc: { x: 190, y: 160, facing: 'left', moving: true, visible: true, scene: sceneId, label: '鲸鱼娘', bubbleText: '测试台词一句' },
+        neighbors: [{ id: 'claude', name: 'Claude', x: 210, y: 165, facing: 'right', moving: false, visible: true, scene: sceneId }],
+        showBubble: true,
+      });
+      assert.ok(cam && cam.worldW > 0 && cam.worldH > 0, `renderWorld failed for ${sceneId}`);
+      r.renderMiniTerrarium(miniCanvas, {
+        sceneId,
+        animTick: 42,
+        state,
+        npc: { x: 190, y: 160, facing: 'down', moving: false, visible: true, scene: sceneId, label: '鲸鱼娘', bubbleText: '嗨' },
+      });
+      if (sceneId !== 'home') {
+        r.renderMinimap(mapCanvas, { sceneId, state, camera: cam });
+      }
+    }
+    r.triggerCelebrationFx('fireworks_tea', 180, 160, sceneId);
+    r.releaseUnusedAssets([sceneId], { keepSnow: false });
+  }
+  r.releaseUnusedAssets([], { keepSnow: false });
+});
+
+test('Phase A1 neighbor 1v1 IPC, preload, Library Shelf 3 bond chronicle, atlas partial-prop guard, and zero innerHTML', () => {
+  const preloadSrc = fs.readFileSync(path.join(rootDir, 'desktop', 'preload.js'), 'utf8');
+  assert.match(preloadSrc, /lifeWorldNeighborInteract:/);
+  assert.match(preloadSrc, /lifeWorldNeighborMemoryDelete:/);
+
+  const ipcSrc = fs.readFileSync(path.join(rootDir, 'desktop', 'ipc-chat.js'), 'utf8');
+  assert.match(ipcSrc, /ipcMain\.handle\('life-world:neighbor-interact',\s*async \(event, payload\) => \{\s*if \(!deps\.isTrustedMainFrame\(event\)\)/);
+  assert.match(ipcSrc, /ipcMain\.handle\('life-world:neighbor-memory-delete',\s*async \(event, payload\) => \{\s*if \(!deps\.isTrustedMainFrame\(event\)\)/);
+
+  const libSrc = fs.readFileSync(path.join(rootDir, 'ui', 'town', 'library-panel.js'), 'utf8');
+  assert.match(libSrc, /id: 'chron:bonds'/);
+  assert.match(libSrc, /邻里羁绊与来往录/);
+  assert.match(libSrc, /life-lib-delete-btn/);
+
+  const atlasSrc = fs.readFileSync(path.join(rootDir, 'ui', 'town', 'renderer-atlas.js'), 'utf8');
+  assert.match(atlasSrc, /if \(!img \|\| !img\.complete \|\| img\.naturalWidth <= 0\) continue;/);
+
+  for (const rel of [
+    ['ui', 'life-terrarium.js'],
+    ['ui', 'town', 'library-panel.js'],
+    ['ui', 'town', 'renderer-atlas.js'],
+  ]) {
+    const src = fs.readFileSync(path.join(rootDir, ...rel), 'utf8');
+    assert.equal(/\binnerHTML\b/.test(src), false, `${rel.join('/')} must not use innerHTML`);
+  }
+
+  // Dedicated Neighbor Mini-Chat Modal + Teashop/Library rooftop-vs-street shadow-clone prevention!
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'ui', 'index.html'), 'utf8');
+  assert.match(htmlSrc, /id="life-neighbor-chat-panel"/);
+  assert.match(htmlSrc, /id="life-nb-chat-messages"/);
+  const terrariumSrc = fs.readFileSync(path.join(rootDir, 'ui', 'life-terrarium.js'), 'utf8');
+  assert.match(terrariumSrc, /function openNeighborChatModal\(/);
+  assert.match(terrariumSrc, /function getEffectiveNpcScene\(/);
+
+  // Verify resolveEffectiveCompanionScene routes town:cafe -> teashop & town:bookstore -> library (unless outdoor theater!)
+  assert.equal(
+    townRenderer.resolveEffectiveCompanionScene({ scene: 'town', location: 'town:cafe' }),
+    'teashop',
+  );
+  assert.equal(
+    townRenderer.resolveEffectiveCompanionScene({ scene: 'town', location: 'town:bookstore' }),
+    'library',
+  );
+  assert.equal(
+    townRenderer.resolveEffectiveCompanionScene({
+      scene: 'town',
+      location: 'town:cafe',
+      active_theater: { active: true, scene: 'town', participants: ['deepseek', 'qwen'] },
+    }),
+    'town',
+  );
+  assert.equal(
+    townRenderer.resolveEffectiveCompanionScene({ scene: 'town', location: 'town:board' }),
+    'town',
+  );
+  assert.equal(
+    townRenderer.resolveEffectiveCompanionScene({ scene: 'town', location: 'town:vinyl_kiosk' }),
+    'vinyl_room',
+  );
+});
+
+test('Phase A2 Grok Vinyl Studio (vinyl_room) assets, wall air-walls, BFS walkability, SMTC module & trusted IPC', () => {
+  // 1. Verify all 10 layered PNG assets exist for vinyl_room
+  const vinylDir = path.join(rootDir, 'ui', 'assets', 'town', 'hd', 'layers', 'vinyl_room');
+  for (const fn of [
+    'ground.png', 'dj_console.png', 'dj_stool.png', 'vinyl_rack_fl.png', 'vinyl_rack_fr.png',
+    'vinyl_crate_l.png', 'lounge_sofa.png', 'lounge_table.png', 'speaker_l.png', 'speaker_r.png',
+  ]) {
+    const full = path.join(vinylDir, fn);
+    assert.ok(fs.existsSync(full) && fs.statSync(full).size > 500, `missing vinyl_room asset ${fn}`);
+  }
+
+  // 2. Verify 24x16 walk grid: walls are strictly 0 (no wall climbing!), Grok DJ booth [4,11] & all standTiles reachable via BFS
+  const def = townRenderer.SCENES.vinyl_room;
+  const grid = townRenderer.WALK_GRIDS.vinyl_room;
+  assert.equal(def.cols, 24);
+  assert.equal(def.rows, 16);
+  for (let x = 0; x < 24; x += 1) {
+    for (let y = 0; y <= 5; y += 1) assert.equal(grid[y][x], 0, `north wall (${x},${y}) must be blocked`);
+    for (let y = 14; y <= 15; y += 1) assert.equal(grid[y][x], 0, `south wall (${x},${y}) must be blocked`);
+  }
+  for (let y = 0; y < 16; y += 1) {
+    assert.equal(grid[y][0], 0, `west wall (0,${y}) must be blocked`);
+    assert.equal(grid[y][1], 0, `west wall (1,${y}) must be blocked`);
+    assert.equal(grid[y][22], 0, `east wall (22,${y}) must be blocked`);
+    assert.equal(grid[y][23], 0, `east wall (23,${y}) must be blocked`);
+  }
+  assert.equal(grid[10][4], 1, 'Grok DJ booth [4,10] must be walkable');
+  // Refined vinyl browsing aisle & half-tile velvet sofa seating (zero clipping!)
+  assert.equal(grid[6][18], 1, 'vinyl browsing aisle (18,6) should be walkable behind front racks');
+  assert.equal(grid[11][18], 1, 'sofa cushion seating tile (18,11) above coffee table should be walkable');
+  assert.equal(grid[13][16], 1, 'left lounge Persian rug (16,13) should be walkable');
+  assert.equal(grid[13][21], 1, 'right lounge Persian rug (21,13) should be walkable');
+  assert.equal(grid[12][18], 0, 'round coffee table upper edge (18,12) must remain blocked');
+  assert.equal(grid[13][18], 0, 'round coffee table lower edge (18,13) must remain blocked');
+  assert.equal(grid[11][16], 0, 'left vacuum-tube speaker base (16,11) must remain blocked');
+  assert.equal(grid[11][21], 0, 'right vacuum-tube speaker base (21,11) must remain blocked');
+  const door = def.doorTile;
+  for (const obj of def.objects) {
+    const p = townRenderer.findGridPath('vinyl_room', door, obj.standTile);
+    assert.ok(p.length > 0, `vinyl_room BFS failed from door to ${obj.id} standTile ${obj.standTile}`);
+  }
+
+  // 3. Verify Windows SMTC helper normalization + IPC trust boundaries + ambient vinyl presets
+  const mediaCtrl = require(path.join(rootDir, 'desktop', 'media-control.js'));
+  assert.equal(mediaCtrl.formatAppName('cloudmusic.exe'), '网易云音乐');
+  assert.equal(mediaCtrl.formatAppName('QQMusic.exe'), 'QQ 音乐');
+  assert.equal(mediaCtrl.formatAppName('Spotify.exe'), 'Spotify');
+  assert.equal(mediaCtrl.normalizeStatus('Playing'), 'playing');
+  assert.equal(mediaCtrl.normalizeStatus('Paused'), 'paused');
+
+  const preloadSrc = fs.readFileSync(path.join(rootDir, 'desktop', 'preload.js'), 'utf8');
+  for (const fn of ['mediaStatus', 'mediaControl', 'lifeWorldVinylCatalog', 'lifeWorldVinylBuy', 'lifeWorldVinylRecommend', 'lifeWorldVinylJam']) {
+    assert.match(preloadSrc, new RegExp(`${fn}:`));
+  }
+  const ipcSrc = fs.readFileSync(path.join(rootDir, 'desktop', 'ipc-chat.js'), 'utf8');
+  for (const ch of ['media:status', 'media:control', 'life-world:vinyl-catalog', 'life-world:vinyl-buy', 'life-world:vinyl-recommend', 'life-world:vinyl-jam']) {
+    assert.match(ipcSrc, new RegExp(`ipcMain\\.handle\\('${ch}',\\s*async \\(event[^)]*\\) => \\{\\s*if \\(!deps\\.isTrustedMainFrame\\(event\\)\\)`));
+  }
+
+  const ambient = require(path.join(rootDir, 'ui', 'town', 'ambient-audio.js'));
+  assert.equal(Object.keys(ambient.VINYL_AMBIENT_PRESETS).length, 4);
+  const mix = ambient.resolveSoundscapeMix({ scene: 'home', vinylPreset: 'vinyl_rain_lofi' });
+  assert.equal(mix.vinylPreset, 'vinyl_rain_lofi');
+  assert.equal(mix.chordMode, 'lofi');
+
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'ui', 'index.html'), 'utf8');
+  assert.match(htmlSrc, /id="life-town-scene-vinyl_room"/);
+  assert.match(htmlSrc, /id="life-vinyl-dj-panel"/);
+  assert.match(htmlSrc, /id="life-vinyl-shop-panel"/);
+});
+
+test('Pixel-level collision boxes (blockedPxRects), 4-room reachability, home actorScale=1.55 & bubble clamping', () => {
+  // 1. Verify all 4 indoor rooms define blockedPxRects and every object standTile & locationSpot is BFS-reachable from doorTile
+  for (const sId of ['vinyl_room', 'teashop', 'library', 'home']) {
+    const def = townRenderer.SCENES[sId];
+    assert.ok(Array.isArray(def.blockedPxRects) && def.blockedPxRects.length >= 10, `${sId} must define blockedPxRects`);
+    for (const obj of def.objects || []) {
+      const p = townRenderer.findGridPath(sId, def.doorTile, obj.standTile);
+      assert.ok(p.length > 0, `${sId} BFS failed to object ${obj.id} standTile ${obj.standTile}`);
+      const c = townRenderer.tileCenterPx(obj.standTile);
+      assert.equal(townRenderer.isWalkablePx(sId, c.x, c.y), true, `${sId} ${obj.id} standTile center (${c.x},${c.y}) must be pixel-walkable`);
+    }
+    for (const [loc, tile] of Object.entries(def.locationSpots || {})) {
+      const p = townRenderer.findGridPath(sId, def.doorTile, tile);
+      assert.ok(p.length > 0, `${sId} BFS failed to locationSpot ${loc} (${tile})`);
+      const c = townRenderer.tileCenterPx(tile);
+      assert.equal(townRenderer.isWalkablePx(sId, c.x, c.y), true, `${sId} spot ${loc} center (${c.x},${c.y}) must be pixel-walkable`);
+    }
+  }
+
+  // 2. Grok vinyl_room: sofa backrest blocked, seat cushion walkable, coffee table blocked, footY lowered
+  assert.equal(townRenderer.isWalkablePx('vinyl_room', 304, 178), false, 'vinyl_room sofa backrest must be blocked');
+  assert.equal(townRenderer.isWalkablePx('vinyl_room', 304, 190), true, 'vinyl_room sofa seat cushion must be open');
+  assert.equal(townRenderer.isWalkablePx('vinyl_room', 304, 207), false, 'vinyl_room coffee table must stop face-burying');
+  assert.equal(townRenderer.SCENE_LAYER_CONFIGS.vinyl_room.props.find((p) => p.id === 'lounge_sofa').footY, 184);
+
+  // 3. Qwen teashop: velvet armchairs, flower vases, window bench, south wall blocked; narrow behind-bar corridor & right entry open
+  assert.equal(townRenderer.isWalkablePx('teashop', 250, 165), false, 'teashop lower velvet armchair must be blocked');
+  assert.equal(townRenderer.isWalkablePx('teashop', 250, 108), false, 'teashop upper velvet armchair must be blocked');
+  assert.equal(townRenderer.isWalkablePx('teashop', 354, 185), false, 'teashop right flower vase must be blocked');
+  assert.equal(townRenderer.isWalkablePx('teashop', 190, 96), false, 'teashop bay window bench must be blocked');
+  assert.equal(townRenderer.isWalkablePx('teashop', 100, 214), false, 'teashop south dark wall must be blocked');
+  assert.equal(townRenderer.isWalkablePx('teashop', 76, 88), true, 'teashop behind-bar narrow corridor must be walkable for Qwen & player');
+  assert.equal(townRenderer.isWalkablePx('teashop', 162, 96), true, 'teashop narrow bar entry beside lucky cat must be walkable');
+  assert.equal(townRenderer.isWalkablePx('teashop', 76, 76), false, 'teashop back bar shelf must remain blocked');
+  assert.equal(townRenderer.isWalkablePx('teashop', 76, 110), false, 'teashop marble cake showcase must remain blocked');
+
+  // 4. Claude library: south wall & window bench strictly blocked
+  assert.equal(townRenderer.isWalkablePx('library', 132, 212), false, 'library south wall must be blocked');
+  assert.equal(townRenderer.isWalkablePx('library', 190, 96), false, 'library window bench must be blocked');
+  assert.equal(townRenderer.isWalkablePx('library', 132, 196), true, 'library south floor before wall must be walkable');
+
+  // 5. Home apartment: actorScale=1.55, sofa sit-in cushion, all 5 doorways open, 5 user-audited walls/pillars aligned
+  assert.equal(townRenderer.SCENES.home.actorScale, 1.55);
+  assert.equal(townRenderer.SCENE_LAYER_CONFIGS.home.props.find((p) => p.id === 'sofa').footY, 330);
+  assert.equal(townRenderer.isWalkablePx('home', 260, 315), false, 'home sofa backrest must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 260, 342), true, 'home sofa seat cushion must be open');
+  assert.equal(townRenderer.isWalkablePx('home', 260, 365), false, 'home coffee table must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 86, 340), false, 'home living room west wall x<92 must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 165, 165), false, 'home bed right edge must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 384, 130), false, 'home sunroom window table must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 536, 98), false, 'home study bookshelf left edge must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 202, 224), true, 'home bedroom south doorway x=158..212 must be open');
+  assert.equal(townRenderer.isWalkablePx('home', 268, 202), false, 'home bedroom/sunroom vertical pillar cap must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 492, 204), false, 'home middle pillar left trim must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 492, 420), false, 'home lower pillar left trim must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 650, 260), false, 'home study-foyer doorway right frame must be blocked');
+  assert.equal(townRenderer.isWalkablePx('home', 620, 260), true, 'home study-foyer doorway x=592..646 must be open');
+
+  // 6. Verify Grok stage jam no longer duplicates Grok's spoken line onto player bubble + viewport bubble clamping wired
+  const terrariumSrc = fs.readFileSync(path.join(rootDir, 'ui', 'life-terrarium.js'), 'utf8');
+  assert.match(terrariumSrc, /敲了一段利落的爵士鼓过门/);
+  assert.equal(/showSelfFeedback\(`🎵 \$\{res\.reply\}/.test(terrariumSrc), false, 'playVinylStageInstrument must not duplicate res.reply onto player');
+  const actorsSrc = fs.readFileSync(path.join(rootDir, 'ui', 'town', 'renderer-actors.js'), 'utf8');
+  assert.match(actorsSrc, /function drawSpeechBubble\(ctx, anchorX, anchorY, text, worldW, bounds = null\)/);
+  assert.match(actorsSrc, /Math\.max\(minX \+ 4, Math\.min\(maxX - boxW - 4/);
 });
 

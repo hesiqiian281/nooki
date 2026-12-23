@@ -5922,6 +5922,91 @@ function buildFacts(){
   c.appendChild(pager);
   renderFactsBody(box, all, pager);
 
+  // —— 小镇邻里羁绊记录（默认折叠，与主聊天长期记忆严格分账） ——
+  const nbSec = el('details',{class:'subcard',style:'margin-top:16px;padding:12px 14px;border:1px solid var(--line,#e2e8f0);border-radius:12px'});
+  const nbSum = el('summary',{style:'cursor:pointer;font-weight:600;user-select:none'});
+  nbSum.textContent = '🏘️ 小镇邻里羁绊记录（Claude / Qwen / Grok · 与主聊天长期记忆分账）';
+  const nbBody = el('div',{style:'margin-top:10px'});
+  const nbHint = el('div',{class:'muted',style:'font-size:12px;margin-bottom:8px'});
+  nbHint.textContent = '这里只记录你在栖隅小镇里跟 Claude / Qwen / Grok 搭话、送礼与茶话会留下的轻羁绊，不会混进鲸鱼娘的主记忆表，也不会发给主聊天模型。';
+  const nbList = el('div');
+  nbBody.appendChild(nbHint);
+  nbBody.appendChild(nbList);
+  nbSec.appendChild(nbSum);
+  nbSec.appendChild(nbBody);
+  let nbLoaded = false;
+  const KIND_LABELS = {chat:'顺嘴搭话',gift:'送礼',signature:'专属互动',theater:'茶话会',teashop:'奶茶试喝',bond:'邻里来往'};
+  function renderNeighborBondsList(rows){
+    nbList.textContent = '';
+    if(!Array.isArray(rows) || !rows.length){
+      const empty = el('div',{class:'muted'});
+      empty.textContent = '暂无邻里羁绊数据。';
+      nbList.appendChild(empty);
+      return;
+    }
+    rows.forEach(nb=>{
+      const card = el('div',{class:'fact',style:'margin-bottom:8px'});
+      const head = el('div',{class:'fhead'});
+      const title = el('span',{class:'fscope'});
+      title.textContent = `${nb.name || nb.id} · ${nb.tier || '初识邻里'} (${nb.score ?? 15}/100)`;
+      const count = el('span',{class:'fkind'});
+      const entries = Array.isArray(nb.entries) ? nb.entries : [];
+      count.textContent = `${entries.length} 条记录`;
+      head.appendChild(title);
+      head.appendChild(count);
+      card.appendChild(head);
+      if(!entries.length){
+        const none = el('div',{class:'muted',style:'font-size:12px;margin-top:4px'});
+        none.textContent = '还没有羁绊来往记录。';
+        card.appendChild(none);
+      } else {
+        entries.slice().reverse().forEach(entry=>{
+          const line = el('div',{style:'display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px dashed var(--line,#e2e8f0)'});
+          const left = el('div',{style:'flex:1;min-width:0;font-size:13px'});
+          const tag = el('span',{class:'fkind',style:'margin-right:6px'});
+          tag.textContent = `[${KIND_LABELS[entry.kind] || '邻里'}]`;
+          const txt = document.createTextNode(String(entry.text || ''));
+          left.appendChild(tag);
+          left.appendChild(txt);
+          const del = el('button',{class:'btn ghost',style:'padding:2px 8px;font-size:12px'});
+          del.textContent = '删除';
+          del.onclick = async e => {
+            del.disabled = true;
+            try{
+              const r = await api('life/neighbor-bonds',{
+                action:'delete',
+                neighbor_id: nb.id,
+                memory_id: entry.id || '',
+                text: entry.text || '',
+              });
+              if(!r.ok){ flash(e.target, r.error || '删除失败', false); return; }
+              flash(e.target, '已删除', true);
+              renderNeighborBondsList(r.bonds || []);
+            }finally{
+              del.disabled = false;
+            }
+          };
+          line.appendChild(left);
+          line.appendChild(del);
+          card.appendChild(line);
+        });
+      }
+      nbList.appendChild(card);
+    });
+  }
+  nbSec.addEventListener('toggle', async () => {
+    if(!nbSec.open || nbLoaded) return;
+    nbList.textContent = '正在读取邻里羁绊记录…';
+    const r = await api('life/neighbor-bonds');
+    if(!r.ok){
+      nbList.textContent = r.error || '读取失败';
+      return;
+    }
+    nbLoaded = true;
+    renderNeighborBondsList(r.bonds || []);
+  });
+  c.appendChild(nbSec);
+
   // 视图按钮要能重画整块（计数会变），buildBody 复用同一个 box
   let boxRef = box;
   function buildBody(){ renderFactsBody(boxRef, all, pager); }

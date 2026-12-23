@@ -107,6 +107,7 @@
               <button class="life-town-scene-btn" id="life-town-scene-west" type="button" data-town-scene="west_peninsula">灯塔半岛</button>
               <button class="life-town-scene-btn" id="life-town-scene-teashop" type="button" data-town-scene="teashop">🧋 奶茶店</button>
               <button class="life-town-scene-btn" id="life-town-scene-library" type="button" data-town-scene="library">📖 图书馆</button>
+              <button class="life-town-scene-btn" id="life-town-scene-vinyl_room" type="button" data-town-scene="vinyl_room">💿 黑胶屋</button>
             </div>
           </div>
           <div class="life-town-hud-actions">
@@ -123,6 +124,7 @@
                   <input id="life-town-audio-volume" type="range" min="0" max="100" step="1" value="42">
                   <strong id="life-town-audio-vol-val">42%</strong>
                 </label>
+                <div class="life-town-audio-vinyls" id="life-town-audio-vinyls" hidden></div>
                 <div class="life-town-audio-foot">按当前场景与三档天气平滑切换；最小化或静音自动挂起零耗电。</div>
               </div>
             </div>
@@ -280,6 +282,102 @@
                 <button class="surf-mini-btn" id="life-tea-theater-btn" type="button">🍵 拿这杯开场品鉴茶话会</button>
                 <button class="surf-mini-btn is-primary" id="life-tea-mix-btn" type="button">🧋 摇一杯递过去 (+6🐚)</button>
               </div>
+            </footer>
+          </section>
+
+          <section class="life-town-modal life-nb-chat-modal" id="life-neighbor-chat-panel" aria-label="小镇邻里顺嘴短聊" hidden>
+            <header class="life-town-modal-head life-nb-chat-head">
+              <div class="life-nb-chat-head-main">
+                <div class="life-nb-chat-title-row">
+                  <img class="life-neighbor-prop-preview" id="life-nb-chat-icon" src="" alt="" hidden />
+                  <strong id="life-nb-chat-title">小镇邻里</strong>
+                  <span class="life-nb-pop-pill" id="life-nb-chat-mood">悠闲</span>
+                </div>
+                <div class="life-nb-chat-meta-row">
+                  <span class="life-nb-pop-bond-label" id="life-nb-chat-bond-label">初识邻里 · 15/100</span>
+                  <span class="life-nb-chat-privacy-tag">独立短聊 · 不占主聊天上下文</span>
+                </div>
+                <div class="life-nb-pop-bond-track">
+                  <div class="life-nb-pop-bond-fill" id="life-nb-chat-bond-fill"></div>
+                </div>
+              </div>
+              <button class="agent-icon-btn" id="life-nb-chat-close" type="button" aria-label="关闭邻里短聊">×</button>
+            </header>
+            <div class="life-nb-chat-messages" id="life-nb-chat-messages" role="log" aria-live="polite"></div>
+            <div class="life-nb-chat-chips" id="life-nb-chat-chips"></div>
+            <footer class="life-nb-chat-composer">
+              <div class="life-nb-chat-input-row">
+                <input class="life-nb-chat-input" id="life-nb-chat-input" type="text" maxlength="120" placeholder="顺嘴聊两句…（Enter 发送）" />
+                <button class="surf-mini-btn is-primary" id="life-nb-chat-send" type="button">发送</button>
+              </div>
+              <div class="life-nb-chat-foot-links">
+                <button class="life-nb-chat-link" id="life-nb-chat-open-bonds" type="button">📚 翻阅《邻里羁绊与来往录》</button>
+                <button class="life-nb-chat-link" id="life-nb-chat-clear" type="button">🧹 清空本轮对话</button>
+              </div>
+            </footer>
+          </section>
+
+          <section class="life-town-modal life-vinyl-modal" id="life-vinyl-dj-panel" aria-label="Grok DJ 双盘黑胶音频中控台" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>🎛️ Grok 电台 · 本机音频中控台</strong>
+                <span class="muted">实时同步电脑正在播放的音乐（网易云 / QQ 音乐 / Spotify / 浏览器），一键切歌暂停</span>
+              </div>
+              <button class="agent-icon-btn" id="life-vinyl-dj-close" type="button" aria-label="关闭音频中控台">×</button>
+            </header>
+            <div class="life-town-modal-body life-vinyl-dj-body">
+              <div class="life-dj-now-card">
+                <div class="life-dj-disc" id="life-dj-disc" aria-hidden="true">
+                  <div class="life-dj-disc-center"></div>
+                </div>
+                <div class="life-dj-track-meta">
+                  <div class="life-dj-badges">
+                    <span class="life-nb-pop-pill" id="life-dj-app">等待检测播放器</span>
+                    <span class="life-dj-status-pill" id="life-dj-status-pill">待机</span>
+                  </div>
+                  <strong class="life-dj-title" id="life-dj-title">当前未检测到播放中的音频</strong>
+                  <span class="life-dj-artist muted" id="life-dj-artist">在电脑任意播放器或网页里放首歌，点「同步」就会亮灯~</span>
+                </div>
+              </div>
+              <div class="life-dj-controls">
+                <button class="surf-mini-btn" id="life-dj-prev" type="button">⏮ 上一首</button>
+                <button class="surf-mini-btn is-primary" id="life-dj-toggle" type="button">⏯ 播放 / 暂停</button>
+                <button class="surf-mini-btn" id="life-dj-next" type="button">⏭ 下一首</button>
+                <button class="surf-mini-btn" id="life-dj-refresh" type="button">🔄 同步</button>
+              </div>
+              <div class="life-world-sec-label">💿 副唱盘 · 已解锁白噪音黑胶（随时在任意场景混放）</div>
+              <div class="life-dj-vinyl-deck" id="life-dj-vinyl-deck"></div>
+            </div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-vinyl-dj-status">Windows 原生 SMTC 媒体中控已就绪</span>
+              <button class="surf-mini-btn" id="life-dj-open-shop" type="button">💿 去唱片柜淘新黑胶 -></button>
+            </footer>
+          </section>
+
+          <section class="life-town-modal life-vinyl-modal" id="life-vinyl-shop-panel" aria-label="Grok 黑胶唱片柜与今日推歌" hidden>
+            <header class="life-town-modal-head">
+              <div>
+                <strong>💿 Grok 黑胶唱片柜 · 白噪音专盘 & 私藏推歌</strong>
+                <span class="muted">用贝壳币解锁全新氛围黑胶（同步右上角白噪音台），顺手听 Grok 毒舌安利好歌</span>
+              </div>
+              <div class="life-actions-row">
+                <span class="life-town-badge life-town-coins" id="life-vinyl-shop-coins">🐚 120</span>
+                <button class="agent-icon-btn" id="life-vinyl-shop-close" type="button" aria-label="关闭黑胶唱片柜">×</button>
+              </div>
+            </header>
+            <div class="life-town-modal-body life-vinyl-shop-body">
+              <div class="life-world-sec-label">白噪音黑胶专盘（解锁后全小镇通用）</div>
+              <div class="life-vinyl-catalog" id="life-vinyl-catalog-list"></div>
+              <div class="life-world-sec-label">📻 Grok 电台今日私藏推歌</div>
+              <div class="life-vinyl-picks" id="life-vinyl-picks-list"></div>
+              <div class="life-vinyl-rec-row">
+                <input class="life-nb-chat-input" id="life-vinyl-mood-input" type="text" maxlength="60" placeholder="想听什么心情/风格？（留空按窗外天气推）" />
+                <button class="surf-mini-btn is-primary" id="life-vinyl-recommend-btn" type="button">🎲 让 Grok 现推一首</button>
+              </div>
+            </div>
+            <footer class="life-town-modal-foot">
+              <span class="muted" id="life-vinyl-shop-status">买完黑胶后，在右上角「白噪音」或 DJ 台都能随时切换播放~</span>
+              <button class="surf-mini-btn" id="life-shop-open-dj" type="button">🎛️ 打开 DJ 音频中控台</button>
             </footer>
           </section>
 
@@ -2160,6 +2258,10 @@
   <script src="daily-dsh.js"></script>
   <script src="agent-drawer.js"></script>
   <script src="surf.js"></script>
+  <script src="town/renderer-scenes.js"></script>
+  <script src="town/renderer-fx.js"></script>
+  <script src="town/renderer-atlas.js"></script>
+  <script src="town/renderer-actors.js"></script>
   <script src="life-town-renderer.js"></script>
   <script src="town/skin-workshop.js"></script>
   <script src="town/library-panel.js"></script>

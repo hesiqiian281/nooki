@@ -469,6 +469,64 @@
       })),
     ];
 
+    const BOND_KIND_LABELS = {
+      chat: '顺嘴搭话',
+      gift: '赠礼留念',
+      signature: '专属互动',
+      theater: '茶话剧场',
+      teashop: '奶茶试喝',
+      bond: '邻里来往',
+    };
+    const neighborList = Array.isArray(deps.getWorldState()?.neighbors) ? deps.getWorldState().neighbors : [];
+    const rawBondsMap = (deps.getWorldState()?.neighbor_bonds && typeof deps.getWorldState().neighbor_bonds === 'object')
+      ? deps.getWorldState().neighbor_bonds
+      : {};
+    const bondEntries = [];
+    for (const nid of ['claude', 'qwen', 'grok']) {
+      const nbRow = neighborList.find((r) => r?.id === nid) || {};
+      const bondRow = rawBondsMap[nid] && typeof rawBondsMap[nid] === 'object' ? rawBondsMap[nid] : {};
+      const nbName = String(nbRow.name || deps.actorDisplayName(nid));
+      const nbScore = Math.max(0, Math.min(100, Number(nbRow.bond_score ?? bondRow.score ?? 15)));
+      const nbTier = String(nbRow.bond_tier || '初识邻里');
+      const seenTexts = new Set();
+      const sourceEntries = Array.isArray(nbRow.memory_entries) && nbRow.memory_entries.length
+        ? nbRow.memory_entries
+        : (Array.isArray(bondRow.memory_entries) ? bondRow.memory_entries : []);
+      for (const e of sourceEntries) {
+        const text = String(e?.text || '').trim();
+        if (!text || seenTexts.has(text)) continue;
+        seenTexts.add(text);
+        const tsNum = Number(e?.ts || 0);
+        const kLabel = BOND_KIND_LABELS[String(e?.kind || 'bond')] || '邻里来往';
+        bondEntries.push({
+          id: `bond:${nid}:${String(e?.id || bondEntries.length)}`,
+          _ts: tsNum,
+          title: `${nbName} · ${nbTier} (${nbScore}/100)`,
+          postmark: `${kLabel}${tsNum ? ` · ${formatShortDate(tsNum)}` : ''}`,
+          body: text,
+          deleteBond: { neighborId: nid, memoryId: String(e?.id || ''), text },
+        });
+      }
+      const legacyMems = Array.isArray(nbRow.memories) && nbRow.memories.length
+        ? nbRow.memories
+        : (Array.isArray(bondRow.memories) ? bondRow.memories : []);
+      for (let i = 0; i < legacyMems.length; i += 1) {
+        const text = String(legacyMems[i] || '').trim();
+        if (!text || seenTexts.has(text)) continue;
+        seenTexts.add(text);
+        const tsNum = Number(bondRow.last_ts || 0);
+        bondEntries.push({
+          id: `bond:${nid}:legacy:${i}`,
+          _ts: tsNum,
+          title: `${nbName} · ${nbTier} (${nbScore}/100)`,
+          postmark: `邻里来往${tsNum ? ` · ${formatShortDate(tsNum)}` : ''}`,
+          body: text,
+          deleteBond: { neighborId: nid, memoryId: '', text },
+        });
+      }
+    }
+    bondEntries.sort((a, b) => Number(b._ts || 0) - Number(a._ts || 0));
+
     const shelfChronicleBooks = [
       {
         id: 'chron:log',
@@ -498,6 +556,21 @@
         marginalia: '去 Qwen 奶茶店摇杯特调，或者点底栏「茶话会」就能录进新剧集。',
         entries: theaterEntries,
         emptyText: '还没有录制过街角茶话会，约上 Qwen、Claude 和 Grok 聊一局吧。',
+      },
+      {
+        id: 'chron:bonds',
+        shelf: 'chronicle',
+        tier: 0,
+        spineTitle: '邻里羁绊',
+        title: '邻里羁绊与来往录（Claude · Qwen · Grok）',
+        tone: 'plum',
+        ribbon: true,
+        perPage: 3,
+        countLabel: `${bondEntries.length}`,
+        guidance: `收录了你与三位小镇邻里的 ${bondEntries.length} 条互动羁绊记录（与主聊天长期记忆分账保存）。`,
+        marginalia: '点击街角任意邻里顺嘴搭句话、送礼或触发彩蛋，都会落笔在这本手账里；不想要的条目也可随时单条划掉。',
+        entries: bondEntries,
+        emptyText: '还没有记下邻里羁绊回忆。去溪畔慢街找 Claude、Qwen 或 Grok 搭句话、送件小礼物吧。',
       },
       {
         id: 'chron:shelf',
@@ -892,6 +965,27 @@
             rpBtn.title = '0-Token 原地重放这场茶话会，期间可随时按拍立得截图收藏';
             rpBtn.addEventListener('click', () => deps.replayTheater(entry.replayTheater));
             eHead.append(rpBtn);
+          }
+
+          if (entry.deleteBond && typeof deps.deleteNeighborMemory === 'function') {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'life-lib-delete-btn';
+            delBtn.textContent = '× 删掉';
+            delBtn.title = '仅从邻里羁绊记录中移除这条，不影响主聊天长期记忆';
+            delBtn.addEventListener('click', async () => {
+              delBtn.disabled = true;
+              try {
+                const ok = await deps.deleteNeighborMemory(entry.deleteBond);
+                if (ok) {
+                  libraryCatalog = buildLibraryCatalog();
+                  renderLibraryCurrentView();
+                }
+              } finally {
+                delBtn.disabled = false;
+              }
+            });
+            eHead.append(delBtn);
           }
 
           if (entry.memoryRow && entry.memoryRow.editable !== false) {

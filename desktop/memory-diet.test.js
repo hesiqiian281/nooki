@@ -116,7 +116,8 @@ test('app-windows clears Chromium cache and invokes tray hibernate after hide', 
 
 test('renderer mini-terrarium uses 1x native buffer, lazy core sprites, zero CSS blurs, and console iframe unload', () => {
   const rendererSrc = fs.readFileSync(path.join(__dirname, '../ui/life-town-renderer.js'), 'utf8');
-  assert.ok(rendererSrc.includes('function ensureCoreSprites()'));
+  const atlasSrc = fs.readFileSync(path.join(__dirname, '../ui/town/renderer-atlas.js'), 'utf8');
+  assert.ok(atlasSrc.includes('function ensureCoreSprites()'));
   assert.ok(rendererSrc.includes('const MINI_HD = 1;'));
 
   const cssSrc = fs.readFileSync(path.join(__dirname, '../ui/life-terrarium.css'), 'utf8');
