@@ -2,6 +2,9 @@
 import json
 import re
 
+PARAGRAPH_SPLIT_MAX_CHARS = 600
+SENTENCE_SPLIT_MAX_CHARS = 280
+
 
 def is_structured(text: str) -> bool:
     value = str(text or "")
@@ -32,7 +35,7 @@ def paragraph_messages(text: str, *, mode: str = "companion") -> list[str]:
     value = str(text or "").strip()
     if not value:
         return []
-    if mode not in {"companion", "hybrid"} or len(value) > 280:
+    if mode not in {"companion", "hybrid"} or len(value) > PARAGRAPH_SPLIT_MAX_CHARS:
         return [value]
     if is_structured(value):
         return [value]
@@ -57,7 +60,7 @@ def desktop_messages(text: str, *, mode: str = "companion") -> list[str]:
     paragraphs = paragraph_messages(value, mode=mode)
     if len(paragraphs) != 1 or mode not in {"companion", "hybrid"}:
         return paragraphs
-    if not 32 <= len(value) <= 280 or "\n" in value or is_structured(value):
+    if not 32 <= len(value) <= SENTENCE_SPLIT_MAX_CHARS or "\n" in value or is_structured(value):
         return paragraphs
     sentences = re.findall(r'.+?[。！？!?]+[”’」』）)]*|.+$', value)
     parts, current = [], ""

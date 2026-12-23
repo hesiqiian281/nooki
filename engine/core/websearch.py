@@ -82,13 +82,13 @@ def _results(body: str, limit: int) -> list[dict]:
             for row in rows[:max(1, min(10, int(limit or 5)))]]
 
 
-async def search(query: str, limit: int = 5) -> list[dict]:
+async def search(query: str, limit: int = 5, *, trust_env: bool = False) -> list[dict]:
     query = " ".join(str(query or "").split())[:120]
     if not query:
         return []
     url = "https://html.duckduckgo.com/html/?" + urlencode({"q": query})
     async with _SEARCH_LOCK:
-        async with httpx.AsyncClient(timeout=12, follow_redirects=False, trust_env=False,
+        async with httpx.AsyncClient(timeout=12, follow_redirects=False, trust_env=bool(trust_env),
                                      headers={"User-Agent": "Mozilla/5.0 qq-deepseek-bot"}) as client:
             current = url
             for _ in range(3):

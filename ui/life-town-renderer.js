@@ -3,6 +3,40 @@
   const MINI_W = 260;
   const MINI_H = 130;
 
+  const SKIN_SLOT_CATALOG = Object.freeze([
+    // Actors (single PNG with auto breath/bounce OR 4x2 128x64 sprite sheet)
+    { key: 'actor:whale', group: 'actor', label: '鲸鱼娘（主角）', scene: 'home', defaultSrc: 'assets/town/limezu/whale_custom_sheet.png', hint: '支持单张透明立绘（自动呼吸走动）或 128×64 四向精灵图' },
+    { key: 'actor:lantern', group: 'actor', label: '提灯旅人（玩家分身）', scene: 'town', defaultSrc: 'assets/town/limezu/lantern_visitor_sheet.png', hint: '你在小镇里走动的像素分身' },
+    { key: 'actor:claude', group: 'actor', label: 'Claude 馆长', scene: 'library', defaultSrc: 'assets/town/limezu/claude_custom_sheet.png', hint: '溪畔图书馆馆长' },
+    { key: 'actor:qwen', group: 'actor', label: 'Qwen 店长', scene: 'teashop', defaultSrc: 'assets/town/limezu/qwen_custom_sheet.png', hint: '奶茶甜品店店长' },
+    { key: 'actor:grok', group: 'actor', label: 'Grok 电台主', scene: 'town', defaultSrc: 'assets/town/limezu/grok_custom_sheet.png', hint: '黑胶唱片亭店主' },
+    // Pure Town buildings & landmarks
+    { key: 'prop:town/whale_loft', group: 'town', label: '鲸鱼海湾公寓', scene: 'town', defaultSrc: 'assets/town/hd/layers/town/whale_loft.png', hint: '主街最西侧主角公寓外观' },
+    { key: 'prop:town/bookstore_green', group: 'town', label: 'Claude 溪畔图书馆', scene: 'town', defaultSrc: 'assets/town/hd/layers/town/bookstore_green.png', hint: '主街中段绿顶书店外观' },
+    { key: 'prop:town/post_office_tea', group: 'town', label: 'Qwen 奶茶甜品店', scene: 'town', defaultSrc: 'assets/town/hd/layers/town/post_office_tea.png', hint: '主街奶茶甜品店外观' },
+    { key: 'prop:town/cafe_red', group: 'town', label: '时空邮局', scene: 'town', defaultSrc: 'assets/town/hd/layers/town/cafe_red.png', hint: '主街红瓦沙漏邮局外观' },
+    { key: 'prop:town/vinyl_dark', group: 'town', label: 'Grok 黑胶唱片亭', scene: 'town', defaultSrc: 'assets/town/hd/layers/town/vinyl_dark.png', hint: '主街东侧黑胶亭外观' },
+    { key: 'prop:town/fountain', group: 'town', label: '鹈鹕单车喷泉', scene: 'town', defaultSrc: 'assets/town/hd/layers/town/fountain.png', hint: '水鸟广场中心喷泉' },
+    { key: 'prop:town/bulletin', group: 'town', label: '水鸟广场布告栏', scene: 'town', defaultSrc: 'assets/town/hd/layers/town/bulletin.png', hint: '点击可打开小镇大布告栏' },
+    { key: 'prop:town/lighthouse', group: 'town', label: '南湾灯塔', scene: 'town', defaultSrc: 'assets/town/hd/layers/town/lighthouse.png', hint: '溪畔慢街东南角灯塔' },
+    // Home apartment furniture
+    { key: 'prop:home/bed', group: 'home', label: '卧室大床', scene: 'home', defaultSrc: 'assets/town/hd/layers/home/bed.png', hint: '公寓左上角卧室床铺' },
+    { key: 'prop:home/sofa', group: 'home', label: '客厅沙发', scene: 'home', defaultSrc: 'assets/town/hd/layers/home/sofa.png', hint: '公寓客厅中央沙发' },
+    { key: 'prop:home/coffee_table', group: 'home', label: '客厅茶几', scene: 'home', defaultSrc: 'assets/town/hd/layers/home/coffee_table.png', hint: '沙发前方茶几' },
+    { key: 'prop:home/study_desk', group: 'home', label: '书房书桌', scene: 'home', defaultSrc: 'assets/town/hd/layers/home/study_desk.png', hint: '公寓右侧书桌' },
+    { key: 'prop:home/study_bookshelf', group: 'home', label: '书房展柜', scene: 'home', defaultSrc: 'assets/town/hd/layers/home/study_bookshelf.png', hint: '公寓书房大书柜' },
+    { key: 'prop:home/workstation', group: 'home', label: '跨屏工作台', scene: 'home', defaultSrc: 'assets/town/hd/layers/home/workstation.png', hint: '传讯角电脑工作台' },
+    { key: 'prop:home/sunroom_table', group: 'home', label: '阳光花房茶桌', scene: 'home', defaultSrc: 'assets/town/hd/layers/home/sunroom_table.png', hint: '飘窗花房圆桌' },
+    { key: 'prop:home/potted_plant', group: 'home', label: '公寓绿植盆栽', scene: 'home', defaultSrc: 'assets/town/hd/layers/home/potted_plant.png', hint: '公寓多处摆放的绿植' },
+    // Sandbox valley blueprints
+    { key: 'blueprint:cottage', group: 'blueprint', label: '山谷木屋', scene: 'sandbox', defaultSrc: 'assets/town/hd/layers/sandbox/buildings/cottage.png', hint: '山谷自由领地自建木屋' },
+    { key: 'blueprint:gazebo', group: 'blueprint', label: '湖畔凉亭', scene: 'sandbox', defaultSrc: 'assets/town/hd/layers/sandbox/buildings/gazebo.png', hint: '山谷自建凉亭' },
+    { key: 'blueprint:greenhouse_shed', group: 'blueprint', label: '玻璃花房', scene: 'sandbox', defaultSrc: 'assets/town/hd/layers/sandbox/buildings/greenhouse_shed.png', hint: '山谷自建温室花房' },
+    { key: 'blueprint:onsen_pavilion', group: 'blueprint', label: '露天温泉亭', scene: 'sandbox', defaultSrc: 'assets/town/hd/layers/sandbox/buildings/onsen_pavilion.png', hint: '山谷自建温泉亭' },
+    { key: 'blueprint:rose_pergola', group: 'blueprint', label: '玫瑰花架', scene: 'sandbox', defaultSrc: 'assets/town/hd/layers/sandbox/buildings/rose_pergola.png', hint: '山谷自建玫瑰拱门' },
+    { key: 'blueprint:stall', group: 'blueprint', label: '山谷小摊', scene: 'sandbox', defaultSrc: 'assets/town/hd/layers/sandbox/buildings/stall.png', hint: '山谷自建市集小摊' },
+  ]);
+
   const PALETTE_PRESET_HEX = {
     orange_tabby: '#e59247',
     calico: '#d97b43',
@@ -3220,6 +3254,71 @@
       assetLoadedListener = typeof cb === 'function' ? cb : null;
     }
 
+    const skinImages = Object.create(null);
+    const skinMeta = Object.create(null);
+
+    function setSkinOverrides(overridesMap) {
+      const next = overridesMap && typeof overridesMap === 'object' ? overridesMap : {};
+      for (const oldKey of Object.keys(skinImages)) {
+        if (!next[oldKey]) {
+          try {
+            skinImages[oldKey].onload = null;
+            skinImages[oldKey].onerror = null;
+            skinImages[oldKey].src = '';
+          } catch { /* ignore */ }
+          delete skinImages[oldKey];
+          delete skinMeta[oldKey];
+        }
+      }
+      for (const oldKey of Object.keys(skinMeta)) {
+        if (!next[oldKey]) delete skinMeta[oldKey];
+      }
+      for (const [slotKey, entry] of Object.entries(next)) {
+        if (!entry || typeof entry !== 'object' || typeof entry.dataUrl !== 'string' || !entry.dataUrl) continue;
+        const prevMeta = skinMeta[slotKey];
+        skinMeta[slotKey] = {
+          scale: Math.max(0.5, Math.min(2.0, Number(entry.scale) || 1.0)),
+          offsetY: Math.max(-32, Math.min(32, Math.round(Number(entry.offsetY) || 0))),
+          mode: entry.mode === 'single' || entry.mode === 'sheet' ? entry.mode : 'auto',
+          updatedAt: Number(entry.updatedAt) || 0,
+          dataUrl: entry.dataUrl,
+        };
+        if (prevMeta && prevMeta.dataUrl === entry.dataUrl && skinImages[slotKey]?.complete) {
+          continue;
+        }
+        if (typeof Image === 'undefined') continue;
+        const img = new Image();
+        img.onload = () => {
+          if (skinMeta[slotKey]?.dataUrl !== entry.dataUrl) return;
+          skinImages[slotKey] = img;
+          assetsVersion += 1;
+          if (typeof assetLoadedListener === 'function') {
+            try { assetLoadedListener(`skin:${slotKey}`); } catch { /* ignore */ }
+          }
+        };
+        img.src = entry.dataUrl;
+      }
+      assetsVersion += 1;
+      if (typeof assetLoadedListener === 'function') {
+        try { assetLoadedListener('skins'); } catch { /* ignore */ }
+      }
+    }
+
+    function getSkinOverride(slotKey) {
+      const img = skinImages[slotKey];
+      const meta = skinMeta[slotKey];
+      if (!img || !meta || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+      return { img, meta };
+    }
+
+    function isActorSheetSkin(img, meta) {
+      if (!img || !meta) return false;
+      if (meta.mode === 'sheet') return true;
+      if (meta.mode === 'single') return false;
+      return (img.naturalWidth === 128 && img.naturalHeight === 64)
+        || (img.naturalWidth === 256 && img.naturalHeight === 128);
+    }
+
     function evictAssetKey(key) {
       pendingAssets.delete(key);
       const img = assets[key];
@@ -3234,20 +3333,25 @@
     }
 
     const base = 'assets/town/limezu/';
-    loadAsset('roomBuilder', `${base}room_builder_16x16.png`);
-    loadAsset('interiors', `${base}interiors_16x16.png`);
-    loadAsset('serene', `${base}serene_village_16x16.png`);
-    loadAsset('campfire', `${base}campfire_16x16.png`);
-    loadAsset('waterWaves', `${base}water_waves_16x16.png`);
-    loadAsset('whaleCustom', `${base}whale_custom_sheet.png`);
-    loadAsset('lanternVisitor', `${base}lantern_visitor_sheet.png`);
-    loadAsset('claudeCustom', `${base}claude_custom_sheet.png`);
-    loadAsset('qwenCustom', `${base}qwen_custom_sheet.png`);
-    loadAsset('grokCustom', `${base}grok_custom_sheet.png`);
-    loadAsset('propLantern', `${base}prop_lantern.png`);
-    loadAsset('propClaudeBook', `${base}prop_claude_book.png`);
-    loadAsset('propQwenFan', `${base}prop_qwen_fan.png`);
-    loadAsset('propGrokAxe', `${base}prop_grok_axe.png`);
+    let coreSpritesLoaded = false;
+    function ensureCoreSprites() {
+      if (coreSpritesLoaded) return;
+      coreSpritesLoaded = true;
+      loadAsset('roomBuilder', `${base}room_builder_16x16.png`);
+      loadAsset('interiors', `${base}interiors_16x16.png`);
+      loadAsset('serene', `${base}serene_village_16x16.png`);
+      loadAsset('campfire', `${base}campfire_16x16.png`);
+      loadAsset('waterWaves', `${base}water_waves_16x16.png`);
+      loadAsset('whaleCustom', `${base}whale_custom_sheet.png`);
+      loadAsset('lanternVisitor', `${base}lantern_visitor_sheet.png`);
+      loadAsset('claudeCustom', `${base}claude_custom_sheet.png`);
+      loadAsset('qwenCustom', `${base}qwen_custom_sheet.png`);
+      loadAsset('grokCustom', `${base}grok_custom_sheet.png`);
+      loadAsset('propLantern', `${base}prop_lantern.png`);
+      loadAsset('propClaudeBook', `${base}prop_claude_book.png`);
+      loadAsset('propQwenFan', `${base}prop_qwen_fan.png`);
+      loadAsset('propGrokAxe', `${base}prop_grok_axe.png`);
+    }
 
     // Legacy whole-scene *_hd.png fallbacks are NO LONGER eagerly preloaded (saves ~45 MB RAM on startup!)
     const LEGACY_HD_PATHS = {
@@ -3289,6 +3393,7 @@
 
     // On-demand per-scene loader: only decodes textures for the active scene(s) & active weather!
     function ensureSceneAssets(sceneId, opts = {}) {
+      ensureCoreSprites();
       const cfg = SCENE_LAYER_CONFIGS[sceneId];
       const snowActive = Boolean(opts.snowActive);
       const activeWinVar = String(opts.windowVariant || 'day_clear');
@@ -3393,6 +3498,12 @@
         waterfallStripCache.canvas.width = 1;
         waterfallStripCache.canvas.height = 1;
         waterfallStripCache = { src: null, canvas: null };
+      }
+      if (keepScenes.size === 0) {
+        for (const sheetKey of ['roomBuilder', 'interiors', 'serene', 'campfire', 'waterWaves']) {
+          evictAssetKey(sheetKey);
+        }
+        coreSpritesLoaded = false;
       }
     }
 
@@ -4707,14 +4818,32 @@
         ? resolveWeatherIntensity(w)
         : '';
       for (const prop of layered.props) {
+        const skin = prop.sprite ? getSkinOverride(`prop:${sceneId}/${prop.sprite}`) : null;
         renderList.push({
           footY: prop.footY,
           draw: () => {
             targetCtx.save();
-            targetCtx.imageSmoothingEnabled = false;
-            targetCtx.drawImage(prop.img, prop.x, prop.y, prop.w, prop.h);
-            if (snowIntensity && prop.file) {
-              drawSnowOverlayOnSprite(targetCtx, prop.file, prop.x, prop.y, prop.w, prop.h, snowIntensity);
+            if (skin) {
+              const sc = skin.meta.scale || 1.0;
+              const offY = skin.meta.offsetY || 0;
+              const natW = skin.img.naturalWidth;
+              const natH = skin.img.naturalHeight;
+              const boxW = prop.w * sc;
+              const boxH = prop.h * sc;
+              const fit = Math.min(boxW / natW, boxH / natH);
+              const dw = natW * fit;
+              const dh = natH * fit;
+              const dx = prop.x + (prop.w - dw) / 2;
+              const dy = prop.y + prop.h - dh + offY;
+              targetCtx.imageSmoothingEnabled = natW > 128;
+              targetCtx.imageSmoothingQuality = 'high';
+              targetCtx.drawImage(skin.img, dx, dy, dw, dh);
+            } else {
+              targetCtx.imageSmoothingEnabled = false;
+              targetCtx.drawImage(prop.img, prop.x, prop.y, prop.w, prop.h);
+              if (snowIntensity && prop.file) {
+                drawSnowOverlayOnSprite(targetCtx, prop.file, prop.x, prop.y, prop.w, prop.h, snowIntensity);
+              }
             }
             targetCtx.restore();
             if (sceneId === 'town' && prop.id === 'fountain') {
@@ -5970,15 +6099,16 @@
 
     function drawSandboxBlueprintSprite(ctx, bp, x, y, w, h, flipX, rot, animTick, isGhost = false, snowIntensity = '') {
       const bpMeta = SANDBOX_BLUEPRINTS[bp] || {};
+      const bpSkin = getSkinOverride(`blueprint:${bp}`);
       const normRot = ((Number(rot) || 0) % 360 + 360) % 360;
       const isSide = normRot === 90 || normRot === 270;
       const isBack = normRot === 180;
-      const sideSprite = isSide ? assets[`sbBpSide:${bp}`] : null;
-      const backSprite = isBack ? assets[`sbBpBack:${bp}`] : null;
+      const sideSprite = !bpSkin && isSide ? assets[`sbBpSide:${bp}`] : null;
+      const backSprite = !bpSkin && isBack ? assets[`sbBpBack:${bp}`] : null;
       const useSideSprite = Boolean(sideSprite && sideSprite.complete && sideSprite.naturalWidth > 0);
       const useBackSprite = Boolean(backSprite && backSprite.complete && backSprite.naturalWidth > 0);
-      const hdSprite = useSideSprite ? sideSprite : (useBackSprite ? backSprite : assets[`sbBp:${bp}`]);
-      const activeFileRel = useSideSprite ? bpMeta.sideFile : (useBackSprite ? bpMeta.backFile : bpMeta.file);
+      const hdSprite = bpSkin ? bpSkin.img : (useSideSprite ? sideSprite : (useBackSprite ? backSprite : assets[`sbBp:${bp}`]));
+      const activeFileRel = bpSkin ? '' : (useSideSprite ? bpMeta.sideFile : (useBackSprite ? bpMeta.backFile : bpMeta.file));
       if (!hdSprite || !hdSprite.complete || hdSprite.naturalWidth <= 0) return false;
 
       const natW = hdSprite.naturalWidth;
@@ -5993,11 +6123,13 @@
           ? Number(bpMeta.backMaxW)
           : ((bpMeta.maxW && !useSideSprite) ? Number(bpMeta.maxW) : (refW + 10)));
       const targetMaxH = refH + padTop;
-      const sc = Math.min(targetMaxW / natW, targetMaxH / natH);
+      const skinScale = bpSkin ? (bpSkin.meta.scale || 1.0) : 1.0;
+      const skinOffY = bpSkin ? (bpSkin.meta.offsetY || 0) : 0;
+      const sc = Math.min(targetMaxW / natW, targetMaxH / natH) * skinScale;
       const dw = Math.round(natW * sc);
       const dh = Math.round(natH * sc);
       const dx = Math.round(x + (w - dw) / 2);
-      const dy = Math.round(y + h - dh + 2);
+      const dy = Math.round(y + h - dh + 2 + skinOffY);
       const cx = dx + dw / 2;
       const cy = dy + dh / 2;
       // 4-way rules: East(90)=side, West(270)=mirrored side, North(180)=back (or mirrored front if no back), South(0)=front (+ optional flipX)
@@ -6694,26 +6826,95 @@
           : (actor.spriteKey === 'qwen' ? 'qwenCustom'
             : (actor.spriteKey === 'grok' ? 'grokCustom' : 'whaleCustom')))
         : 'lanternVisitor';
-      const customSheet = assets[customKey];
-      const hasCustomSheet = Boolean(customSheet?.complete && customSheet.naturalWidth > 0);
-      if (hasCustomSheet) {
+      const actorSlotMap = {
+        whaleCustom: 'actor:whale',
+        lanternVisitor: 'actor:lantern',
+        claudeCustom: 'actor:claude',
+        qwenCustom: 'actor:qwen',
+        grokCustom: 'actor:grok',
+      };
+      const actorSkin = getSkinOverride(actorSlotMap[customKey] || '');
+      const singleActorSkin = actorSkin && !isActorSheetSkin(actorSkin.img, actorSkin.meta) ? actorSkin : null;
+      const customSheet = actorSkin && !singleActorSkin ? actorSkin.img : assets[customKey];
+      const hasCustomSheet = Boolean(singleActorSkin || (customSheet?.complete && customSheet.naturalWidth > 0));
+      if (singleActorSkin) {
+        const sc = singleActorSkin.meta.scale || 1.0;
+        const offY = singleActorSkin.meta.offsetY || 0;
+        const natW = singleActorSkin.img.naturalWidth;
+        const natH = singleActorSkin.img.naturalHeight;
+        const targetH = Math.max(18, Math.round(32 * sc));
+        const targetW = Math.min(Math.round(targetH * 1.45), Math.max(14, Math.round(targetH * (natW / Math.max(1, natH)))));
+        const footAnchorY = Math.round(y + 3 + offY + wadeSink + waterBob);
+        const walkWave = Math.sin(walkDist * 0.42);
+        const stepDir = stridePhase === 1 ? -1 : (stridePhase === 3 ? 1 : 0);
+        const hopY = moving ? (stepDir === 0 ? -1.2 : -0.2) : (onPhone ? (animTick % 16 < 8 ? 0 : -0.8) : 0);
+        const tiltRad = moving ? walkWave * 0.042 : 0;
+        const breath = moving ? 0 : Math.sin(animTick * 0.1) * 0.018;
+        if (moving && !inWater && (stridePhase === 1 || stridePhase === 3)) {
+          const dustX = facing === 'left' ? x + 5 : (facing === 'right' ? x - 7 : x + (stridePhase === 1 ? -4 : 4));
+          px(ctx, dustX, y - 1, 2, 1.5, isLanternVisitor ? 'rgba(186, 230, 253, 0.65)' : 'rgba(255, 248, 225, 0.58)');
+        }
+        ctx.save();
+        ctx.translate(Math.round(x), Math.round(footAnchorY));
+        const flipSign = facing === 'left' ? -1 : 1;
+        ctx.scale(flipSign * (1 - breath * 0.65), 1 + breath);
+        ctx.imageSmoothingEnabled = natW > 96;
+        ctx.imageSmoothingQuality = 'high';
+        if (moving && natH >= 16) {
+          // Subtle 2-layer stride for single-PNG skins: alternating left/right foot micro-lift + upper body sway
+          const sFootY = Math.round(natH * 0.82);
+          const sFootH = Math.max(1, natH - sFootY);
+          const dFootH = Math.max(2, Math.round(targetH * 0.18));
+          const dFootY = -dFootH;
+          const halfSw = Math.max(1, Math.floor(natW / 2));
+          const halfDw = targetW / 2;
+          const leftLift = stridePhase === 1 ? -1.5 : 0;
+          const rightLift = stridePhase === 3 ? -1.5 : 0;
+          const scissor = stepDir * 1.1;
+          ctx.drawImage(singleActorSkin.img, 0, sFootY, halfSw, sFootH, -halfDw - scissor, dFootY + leftLift, halfDw, dFootH);
+          ctx.drawImage(singleActorSkin.img, halfSw, sFootY, natW - halfSw, sFootH, scissor, dFootY + rightLift, halfDw, dFootH);
+          ctx.save();
+          ctx.translate(stepDir * 0.45, hopY);
+          if (tiltRad) ctx.rotate(tiltRad);
+          const sUpperH = Math.min(natH, Math.round(natH * 0.85));
+          const dUpperH = Math.round(targetH * 0.85);
+          ctx.drawImage(singleActorSkin.img, 0, 0, natW, sUpperH, -halfDw, -targetH, targetW, dUpperH);
+          ctx.restore();
+        } else {
+          ctx.translate(0, hopY);
+          if (tiltRad) ctx.rotate(tiltRad);
+          ctx.drawImage(singleActorSkin.img, -targetW / 2, -targetH, targetW, targetH);
+        }
+        ctx.restore();
+      } else if (hasCustomSheet) {
         const colMap = { down: 0, left: 1, right: 2, up: 3 };
         const col = onPhone ? 0 : (colMap[facing] ?? 0);
         const row = isWhale
           ? ((onPhone || actor.holdingProp) ? 1 : 0)
           : (lanternOn ? 1 : 0);
-        const sx0 = col * 32;
-        const sy0 = row * 32;
+        const cellW = Math.max(16, Math.round(customSheet.naturalWidth / 4));
+        const cellH = Math.max(16, Math.round(customSheet.naturalHeight / 2));
+        const sx0 = col * cellW;
+        const sy0 = row * cellH;
+        const skinSc = actorSkin ? (actorSkin.meta.scale || 1.0) : 1.0;
+        const skinOffY = actorSkin ? (actorSkin.meta.offsetY || 0) : 0;
         const drawSize = 32;
-        const dx0 = Math.round(x - drawSize / 2);
-        const dy0 = Math.round(y - drawSize + 3 + wadeSink + waterBob);
+        const scaledSize = Math.round(drawSize * skinSc);
+        const dx0 = Math.round(x - scaledSize / 2);
+        const dy0 = Math.round(y - scaledSize + 3 + skinOffY + wadeSink + waterBob);
 
-        if (moving) {
-          // 4-phase RPG stride: 0=passing, 1=left-step, 2=passing, 3=right-step
+        ctx.save();
+        ctx.imageSmoothingEnabled = cellW > 48;
+        if (ctx.imageSmoothingEnabled) ctx.imageSmoothingQuality = 'high';
+        if (moving && cellW >= 24 && cellH >= 24) {
+          // 4-phase RPG stride (works proportionally for 128x64, 256x128, and custom scales)
           const stepDir = stridePhase === 1 ? -1 : (stridePhase === 3 ? 1 : 0);
-          const bodyLift = stepDir === 0 ? -1 : 0;
-          const headSway = stepDir * 0.5;
-          const hemSway = -stepDir * 0.85;
+          const dUnit = scaledSize / 32;
+          const sUnitX = cellW / 32;
+          const sUnitY = cellH / 32;
+          const bodyLift = stepDir === 0 ? -1 * dUnit : 0;
+          const headSway = stepDir * 0.5 * dUnit;
+          const hemSway = -stepDir * 0.85 * dUnit;
 
           // Subtle ground stepping dust fleck behind trailing foot on dry land
           if (stepDir !== 0 && !inWater) {
@@ -6721,33 +6922,53 @@
             px(ctx, dustX, y - 1, 2, 1.5, isLanternVisitor ? 'rgba(186, 230, 253, 0.65)' : 'rgba(255, 248, 225, 0.58)');
           }
 
-          // 1. Boots / Feet layer (sy 27..32) — real alternating step instead of glued hopping!
+          const sBootY = Math.round(27 * sUnitY);
+          const sBootH = Math.max(1, cellH - sBootY);
+          const dBootY = Math.round(27 * dUnit);
+          const dBootH = Math.max(1, scaledSize - dBootY);
+
+          // 1. Boots / Feet layer — real alternating step instead of glued hopping!
           if (facing === 'left' || facing === 'right') {
             const dirSign = facing === 'right' ? 1 : -1;
-            const frontShift = stepDir === 0 ? 0 : (stepDir * 2.1 * dirSign);
+            const frontShift = stepDir === 0 ? 0 : (stepDir * 2.1 * dUnit * dirSign);
             const backShift = -frontShift;
-            const frontLift = stepDir === 0 ? 0 : -1.1;
+            const frontLift = stepDir === 0 ? 0 : -1.1 * dUnit;
+            const sFootX = Math.round(8 * sUnitX);
+            const sFootW = Math.round(16 * sUnitX);
+            const dFootX = Math.round(8 * dUnit);
+            const dFootW = Math.round(16 * dUnit);
             // Rear boot first, then front boot (true profile scissor stride!)
-            ctx.drawImage(customSheet, sx0 + 8, sy0 + 27, 16, 5, dx0 + 8 + backShift, dy0 + 27, 16, 5);
-            ctx.drawImage(customSheet, sx0 + 8, sy0 + 27, 16, 5, dx0 + 8 + frontShift, dy0 + 27 + frontLift, 16, 5);
+            ctx.drawImage(customSheet, sx0 + sFootX, sy0 + sBootY, sFootW, sBootH, dx0 + dFootX + backShift, dy0 + dBootY, dFootW, dBootH);
+            ctx.drawImage(customSheet, sx0 + sFootX, sy0 + sBootY, sFootW, sBootH, dx0 + dFootX + frontShift, dy0 + dBootY + frontLift, dFootW, dBootH);
           } else {
-            const leftLift = stridePhase === 1 ? -1.6 : 0;
-            const rightLift = stridePhase === 3 ? -1.6 : 0;
-            ctx.drawImage(customSheet, sx0, sy0 + 27, 16, 5, dx0, dy0 + 27 + leftLift, 16, 5);
-            ctx.drawImage(customSheet, sx0 + 16, sy0 + 27, 16, 5, dx0 + 16, dy0 + 27 + rightLift, 16, 5);
+            const leftLift = stridePhase === 1 ? -1.6 * dUnit : 0;
+            const rightLift = stridePhase === 3 ? -1.6 * dUnit : 0;
+            const sHalfW = Math.round(16 * sUnitX);
+            const dHalfW = Math.round(16 * dUnit);
+            ctx.drawImage(customSheet, sx0, sy0 + sBootY, sHalfW, sBootH, dx0, dy0 + dBootY + leftLift, dHalfW, dBootH);
+            ctx.drawImage(customSheet, sx0 + sHalfW, sy0 + sBootY, cellW - sHalfW, sBootH, dx0 + dHalfW, dy0 + dBootY + rightLift, scaledSize - dHalfW, dBootH);
           }
 
-          // 2. Skirt / Cloak Hem layer (sy 22..28) — gentle swish opposite to stride!
-          ctx.drawImage(customSheet, sx0, sy0 + 22, 32, 6, dx0 + hemSway, dy0 + 22 + bodyLift, 32, 6);
+          // 2. Skirt / Cloak Hem layer — gentle swish opposite to stride!
+          const sHemY = Math.round(22 * sUnitY);
+          const sHemH = Math.round(6 * sUnitY);
+          const dHemY = Math.round(22 * dUnit);
+          const dHemH = Math.round(6 * dUnit);
+          ctx.drawImage(customSheet, sx0, sy0 + sHemY, cellW, sHemH, dx0 + hemSway, dy0 + dHemY + bodyLift, scaledSize, dHemH);
 
-          // 3. Upper Body & Head layer (sy 0..23) — smooth passing lift & subtle sway!
-          ctx.drawImage(customSheet, sx0, sy0, 32, 23, dx0 + headSway, dy0 + bodyLift, 32, 23);
+          // 3. Upper Body & Head layer — smooth passing lift & subtle sway!
+          const sUpperH = Math.round(23 * sUnitY);
+          const dUpperH = Math.round(23 * dUnit);
+          ctx.drawImage(customSheet, sx0, sy0, cellW, sUpperH, dx0 + headSway, dy0 + bodyLift, scaledSize, dUpperH);
         } else {
-          const idleBob = onPhone
-            ? (animTick % 16 < 8 ? 0 : -0.8)
-            : (animTick % 36 < 6 ? -0.5 : 0);
-          ctx.drawImage(customSheet, sx0, sy0, 32, 32, dx0, dy0 + idleBob, drawSize, drawSize);
+          const idleBob = moving
+            ? -Math.abs(Math.sin(walkDist * 0.42)) * 1.8
+            : (onPhone
+              ? (animTick % 16 < 8 ? 0 : -0.8)
+              : (animTick % 36 < 6 ? -0.5 : 0));
+          ctx.drawImage(customSheet, sx0, sy0, cellW, cellH, dx0, dy0 + idleBob, scaledSize, scaledSize);
         }
+        ctx.restore();
       } else {
         let sheet = null;
         let frameIdx = 0;
@@ -7509,6 +7730,7 @@
 
     function renderWorld(canvas, params) {
       if (!canvas) return null;
+      ensureCoreSprites();
       const sceneId = SCENES[params.sceneId] ? params.sceneId : 'home';
       const def = SCENES[sceneId];
       const worldW = def.cols * TILE;
@@ -7771,6 +7993,9 @@
         ctx.restore();
       }
 
+      // Phase 3: Celebration FX (pixel fireworks + hot tea glint, or late-night emerald lamp glow)
+      drawCelebrationFx(ctx, Date.now(), sceneId);
+
       // Auto-expiring speech bubbles (NPC + Active Theater Neighbors + Lantern Visitor)
       if (params.showBubble && params.npc?.visible !== false && params.npc?.bubbleText) {
         drawSpeechBubble(ctx, params.npc.x, params.npc.y, params.npc.bubbleText, worldW);
@@ -7986,6 +8211,7 @@
 
     function renderMiniTerrarium(miniCanvas, params) {
       if (!miniCanvas) return;
+      ensureCoreSprites();
       const st = params.state || {};
       const customObjs = Array.isArray(params.customObjects) ? params.customObjects : [];
       const tracker = resolveSmartTrackerTarget(params.sceneId, params.npc, st, customObjs);
@@ -7998,16 +8224,18 @@
       const focusX = Number.isFinite(params.focusX) ? params.focusX : tracker.x;
       const focusY = Number.isFinite(params.focusY) ? params.focusY : tracker.y;
 
-      const mctx = miniCanvas.getContext('2d');
+      const mctx = miniCanvas.getContext('2d', { alpha: false }) || miniCanvas.getContext('2d');
       if (!mctx) return;
-      const MINI_HD = 2;
+      // 1x native pixel buffer (260x130) cuts GPU canvas surface VRAM by 75% while keeping pixel art crisp.
+      const MINI_HD = 1;
       if (miniCanvas.width !== MINI_W * MINI_HD || miniCanvas.height !== MINI_H * MINI_HD) {
         miniCanvas.width = MINI_W * MINI_HD;
         miniCanvas.height = MINI_H * MINI_HD;
       }
       if (typeof mctx.setTransform === 'function') mctx.setTransform(1, 0, 0, 1, 0, 0);
       mctx.imageSmoothingEnabled = false;
-      mctx.clearRect(0, 0, MINI_W * MINI_HD, MINI_H * MINI_HD);
+      mctx.fillStyle = '#241a13';
+      mctx.fillRect(0, 0, MINI_W * MINI_HD, MINI_H * MINI_HD);
 
       const rawCamX = params.smoothCam && Number.isFinite(params.smoothCam.x) ? params.smoothCam.x : (focusX - MINI_W / 2);
       const rawCamY = params.smoothCam && Number.isFinite(params.smoothCam.y) ? params.smoothCam.y : (focusY - MINI_H * 0.58);
@@ -8136,6 +8364,7 @@
         mctx.fillText(clipped, bx + boxW / 2, by + boxH / 2);
         mctx.restore();
       }
+      drawCelebrationFx(mctx, Date.now(), tracker.sceneId);
       mctx.restore();
 
       // Subtle corner live tracking badge when in active state (phone / focus / agent / theater)
@@ -8153,6 +8382,106 @@
       mctx.restore();
     }
 
+    // ── Phase 3：现实正向庆祝与深夜守候轻量像素粒子特效 ──────────────────
+    let activeCelebrationFx = null;
+
+    function triggerCelebrationFx(fx, worldX, worldY, sceneId = '') {
+      const kind = fx === 'emerald_lamp' ? 'emerald_lamp' : 'fireworks_tea';
+      const nowMs = Date.now();
+      const palette = ['#fde047', '#fb7185', '#38bdf8', '#6ee7b7', '#fef3c7', '#c084fc'];
+      const bursts = [];
+      if (kind === 'fireworks_tea') {
+        const offsets = [
+          { dx: 0, dy: -26, delay: 0 },
+          { dx: -16, dy: -32, delay: 650 },
+          { dx: 15, dy: -30, delay: 1300 },
+        ];
+        offsets.forEach((b, bIdx) => {
+          const sparks = [];
+          for (let i = 0; i < 14; i += 1) {
+            const ang = (Math.PI * 2 * i) / 14 + (bIdx * 0.23);
+            const speed = 12 + ((i * 7 + bIdx * 5) % 13);
+            sparks.push({
+              ang,
+              speed,
+              color: palette[(i + bIdx * 2) % palette.length],
+            });
+          }
+          bursts.push({ cx: Math.round(worldX + b.dx), cy: Math.round(worldY + b.dy), delay: b.delay, sparks });
+        });
+      }
+      activeCelebrationFx = {
+        kind,
+        sceneId: String(sceneId || ''),
+        x: Math.round(worldX || 0),
+        y: Math.round(worldY || 0),
+        startedAt: nowMs,
+        durationMs: kind === 'emerald_lamp' ? 7500 : 4800,
+        bursts,
+      };
+    }
+
+    function drawCelebrationFx(targetCtx, nowMs, currentSceneId) {
+      const fx = activeCelebrationFx;
+      if (!fx) return;
+      const elapsed = nowMs - fx.startedAt;
+      if (elapsed < 0 || elapsed > fx.durationMs) {
+        if (elapsed > fx.durationMs) activeCelebrationFx = null;
+        return;
+      }
+      if (fx.sceneId && currentSceneId && fx.sceneId !== currentSceneId) return;
+
+      targetCtx.save();
+      if (fx.kind === 'emerald_lamp') {
+        const fade = elapsed < 700
+          ? (elapsed / 700)
+          : (elapsed > fx.durationMs - 1400 ? Math.max(0, (fx.durationMs - elapsed) / 1400) : 1);
+        const pulse = 0.85 + Math.sin(elapsed * 0.004) * 0.15;
+        const r = 34 * pulse;
+        const grad = targetCtx.createRadialGradient(fx.x, fx.y - 12, 3, fx.x, fx.y - 12, r);
+        grad.addColorStop(0, `rgba(110, 231, 183, ${(0.34 * fade).toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(16, 185, 129, ${(0.16 * fade).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+        targetCtx.fillStyle = grad;
+        targetCtx.beginPath();
+        targetCtx.arc(fx.x, fx.y - 12, r, 0, Math.PI * 2);
+        targetCtx.fill();
+        // Floating soft emerald fireflies
+        for (let i = 0; i < 6; i += 1) {
+          const ph = elapsed * 0.0022 + i * 1.15;
+          const px0 = Math.round(fx.x + Math.cos(ph) * (10 + i * 3));
+          const py0 = Math.round(fx.y - 14 - ((elapsed * 0.008 + i * 7) % 24));
+          const a = (0.45 + 0.45 * Math.sin(ph * 1.8)) * fade;
+          targetCtx.fillStyle = `rgba(167, 243, 208, ${a.toFixed(3)})`;
+          targetCtx.fillRect(px0, py0, 2, 2);
+        }
+      } else {
+        // Pixel fireworks + warm rising tea steam wisps
+        for (const b of fx.bursts) {
+          const bt = elapsed - b.delay;
+          if (bt < 0 || bt > 2200) continue;
+          const p = bt / 2200;
+          const alpha = p < 0.15 ? (p / 0.15) : Math.max(0, 1 - (p - 0.15) / 0.85);
+          targetCtx.globalAlpha = alpha;
+          for (const s of b.sparks) {
+            const sx = Math.round(b.cx + Math.cos(s.ang) * s.speed * Math.pow(p, 0.72));
+            const sy = Math.round(b.cy + Math.sin(s.ang) * s.speed * Math.pow(p, 0.72) + p * p * 11);
+            targetCtx.fillStyle = s.color;
+            targetCtx.fillRect(sx, sy, 2, 2);
+          }
+        }
+        targetCtx.globalAlpha = Math.max(0, 1 - elapsed / fx.durationMs) * 0.82;
+        for (let i = 0; i < 3; i += 1) {
+          const rise = ((elapsed * 0.015 + i * 6) % 18);
+          const wx = Math.round(fx.x - 4 + i * 4 + Math.sin(elapsed * 0.008 + i) * 1.8);
+          const wy = Math.round(fx.y - 18 - rise);
+          targetCtx.fillStyle = '#fffbeb';
+          targetCtx.fillRect(wx, wy, 2, 2);
+        }
+      }
+      targetCtx.restore();
+    }
+
     return {
       TILE,
       MINI_W,
@@ -8163,6 +8492,7 @@
       SV_TREES,
       PLOT_METADATA,
       EXPANSION_RESERVE_LOTS,
+      SKIN_SLOT_CATALOG,
       SANDBOX_BLUEPRINTS,
       SANDBOX_BOUNDS,
       localTimeForTimezone,
@@ -8182,6 +8512,8 @@
       computeCamera,
       resolveSmartTrackerTarget,
       setThemeImages,
+      setSkinOverrides,
+      triggerCelebrationFx,
       startTransition,
       renderWorld,
       renderMinimap,
@@ -8203,6 +8535,7 @@
     SV_TREES,
     PLOT_METADATA,
     EXPANSION_RESERVE_LOTS,
+    SKIN_SLOT_CATALOG,
     SANDBOX_BLUEPRINTS,
     SANDBOX_BOUNDS,
     localTimeForTimezone,

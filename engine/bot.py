@@ -161,26 +161,53 @@ if qq_channel_enabled():
 else:
     logger.info("仅桌面聊天模式：不注册 OneBot 接入，无需 NapCat 或 QQ 登录")
 
-# 加载 plugins 目录下的插件（默认不再加载已退役的老 QQ 外部 Agent 桥接插件）
+# 加载 plugins 目录下的插件（默认不再加载已退役的老 QQ 外部 Agent 桥接插件；
+# 仅桌面聊天模式下也跳过纯 QQ 群聊命令插件以降低常驻内存）
 _RETIRED_LEGACY_PLUGINS = frozenset({"dsh_bridge", "teleagent_bridge", "codex_bridge", "dsh_cron"})
+_INTERNAL_ROUTE_HELPERS = frozenset({"desktop_life_routes", "desktop_screen_routes"})
+_QQ_ONLY_PLUGINS = frozenset({
+    "achieve_cmd", "admin", "agent_bridge_cmd", "backup_email_cmd",
+    "care_cmd", "countdown_cmd", "culture_cmd", "daily", "draw_cmd",
+    "export_cmd", "fortune_cmd", "forward_cmd", "info_cmd", "input_status",
+    "meme_cmd", "memefind_cmd", "note_cmd", "ocr_cmd", "pic_cmd",
+    "recap_cmd", "report_cmd", "screen_cmd", "srs_cmd", "startup_note",
+    "todo_cmd", "web_cmd",
+})
 _LOAD_LEGACY_AGENT_BRIDGES = str(os.getenv("WHALE_LEGACY_QQ_AGENT_BRIDGES", "")).strip().lower() in {"1", "true", "yes"}
-if _LOAD_LEGACY_AGENT_BRIDGES:
+_LOAD_ALL_PLUGINS = str(os.getenv("WHALE_LOAD_ALL_PLUGINS", "")).strip().lower() in {"1", "true", "yes"}
+_SKIP_QQ_ONLY = (not qq_channel_enabled()) and (not _LOAD_ALL_PLUGINS)
+if _LOAD_LEGACY_AGENT_BRIDGES and not _SKIP_QQ_ONLY:
     nonebot.load_plugins(str(ROOT / "plugins"))
 else:
+    _skipped_qq_count = 0
     for _plugin_file in sorted((ROOT / "plugins").glob("*.py")):
         _stem = _plugin_file.stem
-        if _stem.startswith("_") or _stem in _RETIRED_LEGACY_PLUGINS:
+        if _stem.startswith("_") or _stem in _INTERNAL_ROUTE_HELPERS:
+            continue
+        if (not _LOAD_LEGACY_AGENT_BRIDGES) and (_stem in _RETIRED_LEGACY_PLUGINS):
+            continue
+        if _SKIP_QQ_ONLY and (_stem in _QQ_ONLY_PLUGINS):
+            _skipped_qq_count += 1
             continue
         nonebot.load_plugin(f"plugins.{_stem}")
+    if _skipped_qq_count:
+        logger.info("仅桌面聊天模式：已跳过 {} 个纯 QQ 命令插件以节省常驻内存", _skipped_qq_count)
 
 # 功能注册表 + 共享调度器（必须在 load_plugins 之后，
 # 因为插件是在 import 时把自己的功能注册进去的）
 from core import feature as _feature  # noqa: E402
+from core import memory_trim as _memory_trim  # noqa: E402
 from core import scheduler as _scheduler  # noqa: E402
 from core import codex as _codex  # noqa: E402
 from core import tasks as _tasks  # noqa: E402
 from core import images as _images  # noqa: E402
 
+_scheduler.every(
+    600,
+    lambda: asyncio.to_thread(_memory_trim.trim_engine_memory),
+    delay=30,
+    name="memory_trim",
+)
 _feature.install()
 _scheduler.install()
 

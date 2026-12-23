@@ -25,6 +25,7 @@ test('chat:send streams SSE deltas to renderer and resolves canonical done paylo
   const sentDeltas = [];
   const plainCalls = [];
   const sseBody = [
+    'event: status\ndata: {"text":"正在联网查证…"}\n\n',
     'event: delta\ndata: {"text":"你好，"}\n\n',
     'event: delta\ndata: {"text":"我是鲸鱼娘！"}\n\n',
     'event: done\ndata: {"ok":true,"text":"你好，我是鲸鱼娘！","message_id":"m1","user_message_id":"u1"}\n\n',
@@ -77,10 +78,13 @@ test('chat:send streams SSE deltas to renderer and resolves canonical done paylo
     });
     assert.equal(res.ok, true);
     assert.equal(res.text, '你好，我是鲸鱼娘！');
-    assert.equal(sentDeltas.length, 2);
-    assert.equal(sentDeltas[0].ch, 'chat:stream-delta');
-    assert.equal(sentDeltas[0].payload.delta, '你好，');
-    assert.equal(sentDeltas[1].payload.delta, '我是鲸鱼娘！');
+    assert.equal(sentDeltas.length, 3);
+    assert.equal(sentDeltas[0].ch, 'chat:stream-status');
+    assert.equal(sentDeltas[0].payload.text, '正在联网查证…');
+    assert.equal(sentDeltas[1].ch, 'chat:stream-delta');
+    assert.equal(sentDeltas[1].payload.delta, '你好，');
+    assert.equal(sentDeltas[2].ch, 'chat:stream-delta');
+    assert.equal(sentDeltas[2].payload.delta, '我是鲸鱼娘！');
     assert.equal(plainCalls.includes('/app/api/chat'), false);
   } finally {
     global.fetch = originalFetch;

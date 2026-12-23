@@ -13,6 +13,7 @@ const IDLE_RETURN_MIN_SECONDS = 15 * 60;
 const FOCUS_ACTIVE_STREAK_TICKS = 3; // 3 * 10s = 30s 连续操作
 const LULL_MIN_SECONDS = 8;
 const LULL_MAX_SECONDS = 45;
+const AGENT_POST_FINISH_GRACE_MS = 90_000;
 
 function createPresenceMonitor(deps) {
   const {
@@ -22,12 +23,14 @@ function createPresenceMonitor(deps) {
     isMainFocused,
     isPetVisible,
     isChatBusy = () => false,
+    getAgentActivity = () => null,
     getPersonaId,
     requestApi,
     sendPetBubble,
     sendChatProactive,
     sendPetFocusMode,
     quietCheckIntervalMs = 60000,
+    agentPostFinishGraceMs = AGENT_POST_FINISH_GRACE_MS,
     every = setInterval,
     clear = clearInterval,
     now = () => new Date(),
@@ -105,19 +108,50 @@ function createPresenceMonitor(deps) {
     let idleSec = 0;
     try { idleSec = Number(getIdleSeconds?.() || 0); } catch { idleSec = 0; }
     const currentDate = now();
-    let { trigger } = classifyTick(idleSec, currentDate);
+    const nowMs = currentDate.getTime();
+    let agentActivity = null;
+    try { agentActivity = getAgentActivity?.() || null; } catch { agentActivity = null; }
+    const agentRunning = Boolean(agentActivity?.running);
+    const lastAgentFinishedAt = Number(agentActivity?.lastFinishedAt || 0);
+    const recentlyFinishedAgent = !agentRunning
+      && lastAgentFinishedAt > 0
+      && (nowMs - lastAgentFinishedAt) >= 0
+      && (nowMs - lastAgentFinishedAt) < agentPostFinishGraceMs;
 
-    if (trigger && isMainFocused?.() && trigger !== 'late_night') {
-      return { skipped: true, reason: 'main_focused' };
-    }
-    if (!trigger && !focusMuted && idleSec >= 6 && idleSec <= 180) {
-      const nowMs = currentDate.getTime();
-      if ((!isMainFocused?.() || idleSec >= 25) && (nowMs - lastQuietProbeAt) >= quietCheckIntervalMs) {
+    let trigger = '';
+    if (agentRunning || recentlyFinishedAgent) {
+      // Agent GUI clicks must never masquerade as user activity/lull or dim the pet.
+      activeStreak = 0;
+      wasRecentlyActive = false;
+      applyFocus(false);
+      if (recentlyFinishedAgent) {
+        return { skipped: true, reason: 'agent_just_finished' };
+      }
+      const hour = currentDate.getHours();
+      const startedAt = Number(agentActivity?.startedAt || 0);
+      const agentWarmedUp = Boolean(agentActivity?.awaitingApproval)
+        || !startedAt
+        || (nowMs - startedAt) >= 120_000;
+      if (hour === 23 || hour <= 2) {
+        trigger = 'late_night';
+      } else if (!focusMuted && agentWarmedUp && (nowMs - lastQuietProbeAt) >= quietCheckIntervalMs) {
         trigger = 'quiet_checkin';
         lastQuietProbeAt = nowMs;
       }
+      if (!trigger) return { skipped: true, reason: 'agent_running_wait' };
+    } else {
+      ({ trigger } = classifyTick(idleSec, currentDate));
+      if (trigger && isMainFocused?.() && trigger !== 'late_night') {
+        return { skipped: true, reason: 'main_focused' };
+      }
+      if (!trigger && !focusMuted && idleSec >= 6 && idleSec <= 180) {
+        if ((!isMainFocused?.() || idleSec >= 25) && (nowMs - lastQuietProbeAt) >= quietCheckIntervalMs) {
+          trigger = 'quiet_checkin';
+          lastQuietProbeAt = nowMs;
+        }
+      }
+      if (!trigger) return { skipped: true, reason: 'no_transition' };
     }
-    if (!trigger) return { skipped: true, reason: 'no_transition' };
 
     inFlight = true;
     try {
@@ -131,6 +165,7 @@ function createPresenceMonitor(deps) {
           focus_active: focusMuted,
           locked,
           deliver_to_chat: true,
+          ...(agentRunning ? { agent_activity: agentActivity } : {}),
         }),
       });
       if (res?.ok && res.action === 'speak' && res.text) {
@@ -186,4 +221,5 @@ module.exports = {
   FOCUS_ACTIVE_STREAK_TICKS,
   LULL_MIN_SECONDS,
   LULL_MAX_SECONDS,
+  AGENT_POST_FINISH_GRACE_MS,
 };

@@ -154,3 +154,70 @@ test('presence monitor delivers quiet_checkin to chat even when pet window is hi
   assert.equal(second.skipped, true);
   assert.equal(second.reason, 'no_transition');
 });
+
+test('presence monitor blocks false gentle_lull/focus during Agent runs, forwards agent_activity on quiet_checkin, and honors post-finish grace', async () => {
+  const focusEvents = [];
+  const sentBodies = [];
+  let idle = 1;
+  let nowMs = new Date(2026, 11, 22, 15, 48, 0).getTime();
+  let agentActivity = {
+    running: true,
+    phase: 'running',
+    projectTitle: '12-虚拟局域网配置',
+    prompt: '按连线方案完成 21 台设备连线',
+    stepCount: 132,
+    startedAt: nowMs - 20 * 60_000,
+    elapsedMin: 20,
+    awaitingApproval: false,
+  };
+
+  const monitor = createPresenceMonitor({
+    getIdleSeconds: () => idle,
+    isBackendReady: () => true,
+    isScreenLocked: () => false,
+    isMainFocused: () => false,
+    isPetVisible: () => true,
+    getAgentActivity: () => agentActivity,
+    getPersonaId: () => 'p_12345678',
+    quietCheckIntervalMs: 60000,
+    agentPostFinishGraceMs: 90000,
+    requestApi: async (_route, opts) => {
+      const body = JSON.parse(opts.body);
+      sentBodies.push(body);
+      return { ok: true, action: 'hold', reason: 'cooldown' };
+    },
+    sendPetBubble: () => {},
+    sendChatProactive: () => {},
+    sendPetFocusMode: (muted) => focusEvents.push(muted),
+    now: () => new Date(nowMs),
+  });
+
+  // Agent simulates mouse activity (idle=1) then thinks (idle=12):
+  // must NEVER dim pet or emit gentle_lull; first probe is quiet_checkin carrying agent_activity.
+  await monitor.tick();
+  assert.equal(sentBodies.length, 1);
+  assert.equal(sentBodies[0].trigger, 'quiet_checkin');
+  assert.equal(sentBodies[0].agent_activity.running, true);
+  assert.equal(sentBodies[0].agent_activity.stepCount, 132);
+
+  nowMs += 10_000;
+  await monitor.tick();
+  nowMs += 10_000;
+  await monitor.tick();
+  idle = 15;
+  nowMs += 10_000;
+  const duringPause = await monitor.tick();
+  assert.equal(duringPause.skipped, true);
+  assert.equal(duringPause.reason, 'agent_running_wait');
+  assert.deepEqual(focusEvents, [], 'Agent GUI clicks must never toggle focus mute');
+  assert.equal(sentBodies.length, 1, 'must never emit gentle_lull while Agent runs');
+
+  // Agent finishes: within 90s grace period, pauses must still be skipped cleanly
+  agentActivity = { running: false, phase: 'idle', lastFinishedAt: nowMs };
+  nowMs += 20_000;
+  idle = 15;
+  const graceSkip = await monitor.tick();
+  assert.equal(graceSkip.skipped, true);
+  assert.equal(graceSkip.reason, 'agent_just_finished');
+  assert.equal(sentBodies.length, 1);
+});

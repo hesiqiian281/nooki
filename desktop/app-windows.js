@@ -95,6 +95,16 @@ function createMainWindow() {
       }
     }
   });
+  let trayTrimTimer = null;
+  const clearTrayTrimTimer = () => {
+    if (trayTrimTimer) {
+      clearTimeout(trayTrimTimer);
+      trayTrimTimer = null;
+    }
+  };
+  deps.mainWindow.on('show', () => {
+    clearTrayTrimTimer();
+  });
   deps.mainWindow.on('hide', () => {
     deps.computerOwnedDraftHost.invalidate();
     deps.revokePetPresentation();
@@ -103,8 +113,20 @@ function createMainWindow() {
     if (deps.activeComputerAssist || deps.computerV2Entry.isBusy()) void deps.cancelComputerAssist('workbench_hidden');
     deps.cancelActiveDesktopToolRequest('main_window_hidden');
     if (!deps.mainWindow.isDestroyed()) deps.mainWindow.webContents.send('screen:cleared');
+    clearTrayTrimTimer();
+    trayTrimTimer = setTimeout(() => {
+      trayTrimTimer = null;
+      if (!deps.mainWindow || deps.mainWindow.isDestroyed() || deps.mainWindow.isVisible()) return;
+      try {
+        const p = deps.session?.defaultSession?.clearCache?.();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch { /* non-fatal cache trim */ }
+      try { deps.onTrayHibernate?.(); } catch { /* non-fatal */ }
+    }, 30000);
+    trayTrimTimer.unref?.();
   });
   deps.mainWindow.on('closed', () => {
+    clearTrayTrimTimer();
     deps.computerOwnedDraftHost.invalidate();
     deps.revokePetPresentation();
     deps.clearActiveScreenCapture();

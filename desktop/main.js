@@ -306,6 +306,46 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
 }]);
 
+// Chromium memory-diet switches & optional GPU-off low-memory boot (must run before app.whenReady).
+try {
+  app?.commandLine?.appendSwitch?.('js-flags', '--max-old-space-size=192');
+  app?.commandLine?.appendSwitch?.('disable-gpu-shader-disk-cache');
+} catch { /* mocked or restricted app harness */ }
+
+const bootLowMemoryModeActive = (() => {
+  if (ISOLATED_TEST_VARIANT === 'gpu-sandbox-diagnostic') return false;
+  let wanted = process.env.NOOKI_LOW_MEMORY_MODE === '1';
+  if (!wanted && typeof app?.getPath === 'function') {
+    try {
+      let userDataRoot = app.getPath('userData');
+      if (!ISOLATED_TEST_PROFILE && !dailyRelease) {
+        const legacyUserDataRoot = path.join(app.getPath('appData'), '鲸鱼娘工作台');
+        const curHasData = fs.existsSync(activeDataLocationPath(userDataRoot))
+          || fs.existsSync(path.join(userDataRoot, '鲸鱼娘工作台'));
+        const legacyHasData = legacyUserDataRoot !== userDataRoot
+          && (fs.existsSync(activeDataLocationPath(legacyUserDataRoot))
+            || fs.existsSync(path.join(legacyUserDataRoot, '鲸鱼娘工作台')));
+        if (!curHasData && legacyHasData) userDataRoot = legacyUserDataRoot;
+      }
+      const storedLoc = readActiveDataLocation(
+        activeDataLocationPath(userDataRoot),
+        path.join(userDataRoot, '鲸鱼娘工作台'),
+      );
+      const bootPrefsPath = path.join(storedLoc.directory, 'preferences.json');
+      if (fs.existsSync(bootPrefsPath)) {
+        const parsed = JSON.parse(fs.readFileSync(bootPrefsPath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && parsed.lowMemoryMode === true) {
+          wanted = true;
+        }
+      }
+    } catch { /* fall back to default GPU mode */ }
+  }
+  if (wanted) {
+    try { app?.disableHardwareAcceleration?.(); } catch { /* ignore */ }
+  }
+  return wanted;
+})();
+
 const gotLock = app.requestSingleInstanceLock();
 
 let mainWindow;
@@ -2965,6 +3005,44 @@ function registerIpc() {
     getMainWindow: () => mainWindow,
     defaultCwd: process.cwd(),
     log,
+    translateThought({ text, contextHint, signal }) {
+      if (!backendReady || typeof requestApi !== 'function') {
+        return Promise.resolve({ ok: false, error: 'backend_not_ready' });
+      }
+      return requestApi('/app/api/agent/translate-thought', {
+        method: 'POST',
+        timeoutMs: 24000,
+        signal,
+        body: JSON.stringify({ text, context_hint: contextHint || '' }),
+      });
+    },
+    async fetchAttachment(attachmentId) {
+      const id = String(attachmentId || '');
+      if (!/^[A-Za-z0-9_-]{22}$/.test(id)) return { ok: false, error: 'invalid_id' };
+      if (!backendReady || !appToken) return { ok: false, error: 'backend_not_ready' };
+      try {
+        const res = await fetch(`${BASE_URL}/app/api/attachments/${id}/download`, {
+          headers: { authorization: `Bearer ${appToken}` },
+          signal: AbortSignal.timeout(30000),
+        });
+        if (!res.ok) return { ok: false, error: `http_${res.status}` };
+        const cl = Number(res.headers.get('content-length') || '0');
+        if (cl > 25 * 1024 * 1024) return { ok: false, error: 'too_large' };
+        const ab = await res.arrayBuffer();
+        if (ab.byteLength > 25 * 1024 * 1024) return { ok: false, error: 'too_large' };
+        return { ok: true, buffer: Buffer.from(ab) };
+      } catch (err) {
+        return { ok: false, error: String(err?.name || 'fetch_failed') };
+      }
+    },
+    extractAttachmentText(attachmentId) {
+      const id = String(attachmentId || '');
+      if (!/^[A-Za-z0-9_-]{22}$/.test(id)) return Promise.resolve({ ok: false, error: 'invalid_id' });
+      if (!backendReady || typeof requestApi !== 'function') {
+        return Promise.resolve({ ok: false, error: 'backend_not_ready' });
+      }
+      return requestApi(`/app/api/attachments/${id}/extract`, { timeoutMs: 20000 });
+    },
     onWorkLifecycle(eventName, payload) {
       if (!backendReady || typeof requestApi !== 'function') return;
       if (eventName === 'state') {
@@ -3075,6 +3153,7 @@ function registerIpc() {
     get requestAttachmentUpload() { return requestAttachmentUpload; },
     get validateAttachmentCandidate() { return validateAttachmentCandidate; },
     get requestVideoUpload() { return requestVideoUpload; },
+    getAgentActivity: () => dshAgentManager?.getActivitySummary?.() || { running: false, phase: 'idle', lastFinishedAt: 0 },
   });
   registerComputerIpc(ipcMain, {
     isTrustedMainFrame, isTrustedPetFrame, requestApi, publishComputerAssistStatus, cancelComputerAssist,
@@ -3221,7 +3300,9 @@ function getPreferencesPayload() {
   const running = Boolean(backend && backend.exitCode === null);
   return { ok: true, preferences: safePreferences, displays,
     qqChannelActive: running ? backendQqEnabled : null,
-    channelRequiresRestart: running && backendQqEnabled !== safePreferences.qqChannelEnabled };
+    channelRequiresRestart: running && backendQqEnabled !== safePreferences.qqChannelEnabled,
+    lowMemoryActive: bootLowMemoryModeActive,
+    lowMemoryRequiresRestart: bootLowMemoryModeActive !== Boolean(safePreferences.lowMemoryMode) };
 }
 
 function preferredPetDisplay() {
@@ -3353,6 +3434,12 @@ const {
   set quitting(value) { quitting = value; },
   get restoreDeferredWindows() { return restoreDeferredWindows; },
   get revokePetPresentation() { return revokePetPresentation; },
+  get session() { return session; },
+  get onTrayHibernate() {
+    return () => {
+      if (backendReady) void requestApi('/app/api/system/memory-trim', { method: 'POST', timeoutMs: 8000 }).catch(() => {});
+    };
+  },
   get shell() { return shell; },
   get tray() { return tray; },
   set tray(value) { tray = value; },

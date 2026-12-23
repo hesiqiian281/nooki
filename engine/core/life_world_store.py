@@ -118,6 +118,17 @@ class LifeWorldService:
         with self._lock:
             self._close_conn_locked()
 
+    def shrink_memory(self) -> bool:
+        """在不破坏连接复用的前提下释放 SQLite 闲置页缓存。"""
+        with self._lock:
+            if self._conn is None:
+                return False
+            try:
+                self._conn.execute("PRAGMA shrink_memory")
+                return True
+            except Exception:
+                return False
+
     def _get_conn_locked(self) -> sqlite3.Connection:
         db_file = Path(self._db_path_getter())
         resolved = db_file.resolve()

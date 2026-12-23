@@ -36,6 +36,8 @@ test('Plan C surf UI is wired into sidebar, pages, mutual drawer, preload, and I
   assert.match(surfJs, /whaleAgentDrawer\?\.close/);
   assert.match(surfJs, /updateCardFooterInPlace/);
   assert.match(surfJs, /surf-thinking-shimmer/);
+  assert.match(surfJs, /mention_target/);
+  assert.equal(/innerHTML/.test(surfJs), false, 'ui/surf.js must not use innerHTML');
 
   const appJs = fs.readFileSync(path.join(rootDir, 'ui', 'app.js'), 'utf8');
   assert.match(appJs, /surf:\s*'冲浪播报'/);

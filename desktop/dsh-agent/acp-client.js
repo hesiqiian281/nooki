@@ -221,6 +221,22 @@ function createAcpClient({
         try {
           const evt = JSON.parse(raw);
           if (!evt || typeof evt !== 'object') continue;
+          if (evt.kind === 'thought_delta') {
+            if (!sessionId || evt.sessionId === sessionId || evt.sessionId === 'main') {
+              const piece = String(evt.text || '');
+              if (piece) {
+                promptTimerControl?.touch();
+                onUpdate({
+                  kind: 'thought_delta',
+                  text: piece,
+                  attemptId: String(evt.attemptId || ''),
+                  stepId: Number(evt.stepId || 0),
+                  ts: Number(evt.ts || Date.now()),
+                });
+              }
+            }
+            continue;
+          }
           if (evt.kind === 'usage_stats') {
             if (!sessionId || evt.sessionId === sessionId || evt.parentSession === sessionId || evt.sessionId === 'main') {
               promptTimerControl?.touch();
@@ -242,11 +258,27 @@ function createAcpClient({
     }
   }
 
+  let subagentPollMs = 0;
+
+  function syncSubagentWatcher() {
+    if (!subagentLogFile || closed) return;
+    const wantedMs = inFlightPrompt ? 150 : 400;
+    if (subagentTimer && subagentPollMs === wantedMs) return;
+    if (subagentTimer) {
+      clearInterval(subagentTimer);
+      subagentTimer = null;
+    }
+    subagentPollMs = wantedMs;
+    subagentTimer = setInterval(pollSubagentUpdates, wantedMs);
+    subagentTimer.unref?.();
+  }
+
   function stopSubagentWatcher() {
     if (subagentTimer) {
       clearInterval(subagentTimer);
       subagentTimer = null;
     }
+    subagentPollMs = 0;
     pollSubagentUpdates();
     if (subagentLogFile) {
       try { fs.unlinkSync(subagentLogFile); } catch { /* ignore */ }
@@ -354,8 +386,9 @@ function createAcpClient({
       return;
     }
     if (type === 'agent_thought_chunk') {
+      pollSubagentUpdates();
       const text = update.content?.type === 'text' ? String(update.content.text || '') : '';
-      if (text) onUpdate({ kind: 'thought', text: truncate(text, 4000) });
+      if (text) onUpdate({ kind: 'thought', text: truncate(text, 12000) });
       return;
     }
     if (type === 'tool_call') {
@@ -476,10 +509,7 @@ function createAcpClient({
       ...(permissionMode ? { DSH_PERMISSION_MODE: permissionMode } : {}),
       ...(apiKey ? { [apiKeyEnv]: apiKey } : {}),
     };
-    if (subagentLogFile && !subagentTimer) {
-      subagentTimer = setInterval(pollSubagentUpdates, 350);
-      subagentTimer.unref?.();
-    }
+    syncSubagentWatcher();
     child = spawnProcess(nodeBin, args, {
       cwd,
       env,
@@ -574,6 +604,7 @@ function createAcpClient({
       }
     }
     inFlightPrompt = true;
+    syncSubagentWatcher();
     return new Promise((resolve, reject) => {
       const id = ++rpcSerial;
       let idleTimer = null;
@@ -684,6 +715,8 @@ function createAcpClient({
           clearTimers();
           if (promptTimerControl === control) promptTimerControl = null;
           inFlightPrompt = false;
+          pollSubagentUpdates();
+          syncSubagentWatcher();
           resolve(res);
         },
         reject(err) {
@@ -692,6 +725,8 @@ function createAcpClient({
           clearTimers();
           if (promptTimerControl === control) promptTimerControl = null;
           inFlightPrompt = false;
+          pollSubagentUpdates();
+          syncSubagentWatcher();
           reject(err);
         },
         timer: null,

@@ -372,13 +372,12 @@ body.life-town-mode #page-chat .message-list {
   z-index: 24;
   padding: 6px;
   border-radius: var(--r-md);
-  background: rgba(15, 18, 26, 0.84);
+  background: rgba(15, 18, 26, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow: var(--shadow-pop);
   display: flex;
   flex-direction: column;
   gap: 5px;
-  backdrop-filter: blur(6px);
 }
 
 .life-town-minimap-wrap[hidden] {
@@ -980,10 +979,9 @@ body.life-world-drawer-open .page-stage {
   justify-content: center;
   padding: 5px 8px;
   border-radius: var(--r-md);
-  background: rgba(15, 20, 30, 0.86);
+  background: rgba(15, 20, 30, 0.93);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: var(--shadow-pop);
-  backdrop-filter: blur(6px);
 }
 
 .life-sandbox-bar[hidden],
@@ -1106,11 +1104,10 @@ body.life-world-drawer-open .page-stage {
   min-width: 280px;
   padding: 9px 12px;
   border-radius: var(--r-md);
-  background: rgba(15, 21, 32, 0.90);
+  background: rgba(15, 21, 32, 0.95);
   border: 1px solid rgba(251, 191, 36, 0.38);
   color: #f8fafc;
   box-shadow: var(--shadow-pop);
-  backdrop-filter: blur(8px);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1320,8 +1317,8 @@ body.life-world-drawer-open .page-stage {
   --town-wood-mid: #3a261b;
   --town-wood-light: #5c3e2b;
   --town-wood-trim: #785238;
-  --town-wood-glass: rgba(41, 27, 19, 0.88);
-  --town-wood-glass-strong: rgba(34, 22, 15, 0.94);
+  --town-wood-glass: rgba(41, 27, 19, 0.93);
+  --town-wood-glass-strong: rgba(34, 22, 15, 0.96);
   --town-brass: #d9a452;
   --town-brass-bright: #f2cf8b;
   --town-brass-soft: rgba(217, 164, 82, 0.2);
@@ -1433,7 +1430,6 @@ body.life-town-mode .life-terrarium-card[data-town-skin] {
   background: var(--town-wood-glass);
   border: 1px solid var(--town-brass-line);
   box-shadow: var(--town-shadow-hud);
-  backdrop-filter: blur(8px);
 }
 
 .life-town-stage[data-town-skin] .life-town-status-strip {
@@ -1568,7 +1564,6 @@ body.life-town-mode .life-terrarium-card[data-town-skin] {
   background: var(--town-wood-glass-strong);
   border: 1px solid var(--town-brass-line);
   box-shadow: var(--town-shadow-modal);
-  backdrop-filter: blur(10px);
   z-index: 95;
   display: flex;
   flex-direction: column;
@@ -1634,7 +1629,6 @@ body.life-town-mode .life-terrarium-card[data-town-skin] {
   border: 1px solid var(--town-brass-line);
   color: var(--town-cream);
   box-shadow: var(--town-shadow-modal);
-  backdrop-filter: blur(10px);
 }
 
 .life-town-stage[data-town-skin] .life-town-theme-item {
@@ -1669,7 +1663,6 @@ body.life-town-mode .life-terrarium-card[data-town-skin] {
   background: var(--town-wood-glass);
   border: 1px solid var(--town-brass-line);
   box-shadow: var(--town-shadow-hud);
-  backdrop-filter: blur(8px);
 }
 
 .life-dock-sep {
@@ -2947,8 +2940,7 @@ body.life-world-drawer-open .page-stage {
   position: fixed;
   inset: 0;
   z-index: 940;
-  background: rgba(24, 15, 10, 0.52);
-  backdrop-filter: blur(2px);
+  background: rgba(24, 15, 10, 0.58);
   opacity: 0;
   transition: opacity 0.18s ease;
 }
@@ -4590,5 +4582,563 @@ body.life-world-drawer-open .page-stage {
     width: 160px;
   }
 }
+
+/* ── 路线 C：自定义贴图上屏（皮肤工坊） ──────────────────────────── */
+.life-skin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.life-skin-filter {
+  border: 1px solid var(--town-paper-line, var(--line));
+  border-radius: var(--r-pill);
+  background: var(--town-paper-2, var(--surface-2));
+  color: var(--town-ink-2, var(--muted));
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 11px;
+  cursor: pointer;
+}
+
+.life-skin-filter.is-active {
+  background: linear-gradient(180deg, var(--town-brass-bright, #f4cf81), var(--town-brass, #d4a24e));
+  border-color: #b88132;
+  color: var(--town-brass-ink, #2d1a08);
+}
+
+.life-skin-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 780px) {
+  .life-skin-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.life-skin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.life-skin-slot-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--town-paper-line, var(--line));
+  background: var(--town-paper-2, var(--surface-2));
+  color: var(--town-ink, var(--text));
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.life-skin-slot-card:hover {
+  border-color: #c28e3f;
+}
+
+.life-skin-slot-card.is-selected {
+  border-color: #b88132;
+  box-shadow: inset 0 0 0 1px rgba(184, 129, 50, 0.45);
+  background: rgba(212, 162, 78, 0.18);
+}
+
+.life-skin-thumb {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 6px;
+  border: 1px solid rgba(120, 86, 48, 0.28);
+  background: repeating-conic-gradient(rgba(148, 163, 184, 0.16) 0% 25%, transparent 0% 50%) 50% / 10px 10px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.life-skin-slot-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.life-skin-slot-info strong {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.life-skin-slot-info small {
+  font-size: 11px;
+  color: var(--town-ink-2, var(--muted));
+}
+
+.life-skin-custom-dot {
+  flex: none;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: rgba(22, 163, 74, 0.18);
+  border: 1px solid rgba(22, 163, 74, 0.45);
+  color: #166534;
+  font-weight: 700;
+}
+
+.life-skin-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--town-paper-line, var(--line));
+  background: var(--town-paper-2, var(--surface-2));
+}
+
+.life-skin-editor-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-skin-editor-head strong {
+  display: block;
+  font-size: 14px;
+  color: var(--town-ink, var(--text));
+}
+
+.life-skin-editor-head small {
+  display: block;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.life-skin-dropzone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--r-sm);
+  border: 1.5px dashed var(--town-paper-line, var(--line-strong));
+  background: rgba(15, 23, 42, 0.08);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.life-skin-dropzone.is-dragover {
+  border-color: #d4a24e;
+  background: rgba(212, 162, 78, 0.16);
+}
+
+.life-skin-preview-canvas {
+  width: 280px;
+  max-width: 100%;
+  height: 148px;
+  border-radius: 8px;
+  border: 1px solid rgba(120, 86, 48, 0.35);
+  background: #20332b;
+  image-rendering: pixelated;
+}
+
+.life-skin-drop-hint {
+  font-size: 11px;
+  color: var(--town-ink-2, var(--muted));
+}
+
+.life-skin-upload-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.life-skin-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--town-ink, var(--text));
+  cursor: pointer;
+}
+
+.life-skin-inline-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--town-ink-2, var(--muted));
+}
+
+.life-skin-inline-range[hidden] {
+  display: none;
+}
+
+.life-skin-inline-range input[type="range"] {
+  width: 78px;
+}
+
+.life-skin-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.life-skin-slider-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 54px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--town-ink, var(--text));
+}
+
+.life-skin-slider-row[hidden] {
+  display: none;
+}
+
+.life-skin-slider-row strong {
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.life-skin-slider-row select {
+  grid-column: 2 / 4;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--town-paper-line, var(--line));
+  background: var(--town-paper-input, var(--surface));
+  color: var(--town-ink, var(--text));
+  font-size: 12px;
+}
+
+.life-skin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.life-skin-status {
+  font-size: 11px;
+  flex: 1 1 180px;
+}
+
+.life-skin-workflow-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.life-skin-workflow-bar[hidden] {
+  display: none;
+}
+
+.life-skin-workflow-btn {
+  flex: 1 1 140px;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--town-paper-line, var(--line));
+  background: var(--town-paper-input, var(--surface));
+  color: var(--town-ink-2, var(--muted));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.life-skin-workflow-btn:hover {
+  border-color: #c28e3f;
+  color: var(--town-ink, var(--text));
+}
+
+.life-skin-workflow-btn.is-active {
+  background: rgba(212, 162, 78, 0.22);
+  border-color: #b88132;
+  color: var(--town-ink, var(--text));
+}
+
+.life-skin-quad-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--town-paper-line, var(--line));
+  background: rgba(15, 23, 42, 0.05);
+}
+
+.life-skin-quad-panel[hidden] {
+  display: none;
+}
+
+.life-skin-quad-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.life-skin-mini-select {
+  padding: 4px 7px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--town-paper-line, var(--line));
+  background: var(--town-paper-input, var(--surface));
+  color: var(--town-ink, var(--text));
+  font-size: 11px;
+}
+
+.life-skin-quad-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.life-skin-quad-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: var(--r-sm);
+  border: 1px dashed var(--town-paper-line, var(--line-strong));
+  background: var(--town-paper-input, var(--surface));
+  color: var(--town-ink, var(--text));
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.life-skin-quad-cell:hover,
+.life-skin-quad-cell.is-dragover {
+  border-color: #b88132;
+  background: rgba(212, 162, 78, 0.14);
+}
+
+.life-skin-quad-cell.has-img {
+  border-style: solid;
+  border-color: rgba(22, 163, 74, 0.55);
+}
+
+.life-skin-quad-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 5px;
+  background: repeating-conic-gradient(rgba(148, 163, 184, 0.18) 0% 25%, transparent 0% 50%) 50% / 10px 10px;
+  image-rendering: pixelated;
+}
+
+.life-skin-quad-tip {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.life-skin-prompt-box {
+  border-radius: var(--r-sm);
+  border: 1px solid var(--town-paper-line, var(--line));
+  background: var(--town-paper-input, var(--surface));
+  padding: 8px 10px;
+}
+
+.life-skin-prompt-summary {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--town-ink, var(--text));
+  cursor: pointer;
+  user-select: none;
+}
+
+.life-skin-prompt-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.life-skin-prompt-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.life-skin-prompt-subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--town-paper-line, var(--line));
+  background: var(--town-paper-2, var(--surface-2));
+  color: var(--town-ink, var(--text));
+  font-size: 12px;
+}
+
+.life-skin-prompt-output {
+  width: 100%;
+  resize: vertical;
+  min-height: 92px;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--town-paper-line, var(--line));
+  background: var(--town-paper-2, var(--surface-2));
+  color: var(--town-ink, var(--text));
+  font-size: 11px;
+  line-height: 1.45;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.life-skin-prompt-feedback {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* ── Phase 2：场景自适应 WebAudio 白噪音控制 ──────────────────────── */
+.life-terrarium-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.life-terrarium-audio-btn {
+  border: 1px solid rgba(224, 178, 102, 0.32);
+  background: rgba(255, 236, 200, 0.08);
+  color: var(--town-cream, #f6e7c9);
+  border-radius: 999px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.life-terrarium-audio-btn:hover,
+.life-terrarium-audio-btn.is-active {
+  background: rgba(217, 164, 82, 0.28);
+  border-color: rgba(242, 205, 138, 0.72);
+}
+
+.life-town-audio-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.life-town-stage[data-town-skin] .life-town-audio-btn.is-active {
+  background: var(--town-leaf-soft, rgba(74, 152, 102, 0.28));
+  border-color: rgba(122, 198, 146, 0.62);
+  color: #ecfdf5;
+}
+
+.life-town-audio-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 244px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--town-wood-glass-strong, rgba(35, 23, 15, 0.96));
+  border: 1px solid var(--town-brass-line, rgba(217, 164, 82, 0.48));
+  color: var(--town-cream, #f6e7c9);
+  box-shadow: var(--town-shadow-modal, 0 12px 28px rgba(0, 0, 0, 0.35));
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.life-town-audio-popover[hidden] {
+  display: none;
+}
+
+.life-town-audio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.life-town-audio-head strong {
+  font-size: 12px;
+  color: var(--town-brass-bright, #f4d392);
+}
+
+.life-town-audio-vol-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--town-cream-2, #e5d2ae);
+}
+
+.life-town-audio-vol-row strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.life-town-audio-foot {
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--town-cream-muted, #cbb48d);
+}
+
+.life-lib-replay-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(184, 129, 50, 0.58);
+  background: rgba(212, 162, 78, 0.18);
+  color: #6b3f0e;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.life-lib-replay-btn:hover {
+  background: rgba(212, 162, 78, 0.34);
+  border-color: #b88132;
+  transform: translateY(-1px);
+}
+
+.life-terrarium-watch-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 4;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(110, 231, 183, 0.55);
+  color: #a7f3d0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  pointer-events: none;
+}
+
+.life-terrarium-watch-badge[hidden] {
+  display: none;
+}
+
 
 

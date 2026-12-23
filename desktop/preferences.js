@@ -24,6 +24,7 @@ const DEFAULT_PREFERENCES = Object.freeze({
   computerAssistV2Enabled: false,
   computerTaskRoutingEnabled: true,
   computerAssistPolicyVersion: COMPUTER_AUTHORIZATION_POLICY_VERSION,
+  lowMemoryMode: false,
 });
 
 const SPEECH_EMOTIONS = new Set(['auto', 'neutral', 'joy', 'sad', 'angry', 'calm']);
@@ -63,6 +64,7 @@ function normalizePreferences(value, displays = []) {
       && raw.computerAssistPolicyVersion === COMPUTER_AUTHORIZATION_POLICY_VERSION,
     computerTaskRoutingEnabled: raw.computerTaskRoutingEnabled === undefined ? true : raw.computerTaskRoutingEnabled === true,
     computerAssistPolicyVersion: COMPUTER_AUTHORIZATION_POLICY_VERSION,
+    lowMemoryMode: raw.lowMemoryMode === true,
   };
 }
 

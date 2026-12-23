@@ -195,6 +195,20 @@ def _user_turns(slot: dict) -> int:
                if isinstance(row, dict) and row.get("role") == "user")
 
 
+_META_VALUE_LIMITS = {
+    "desktop_web_lookup": 8000,
+    "desktop_surf_card": 4000,
+    "desktop_system_alert": 2000,
+    "desktop_agent_receipt": 400,
+    "desktop_media_ids": 512,
+    "desktop_attachment_ids": 512,
+}
+
+
+def _meta_value_limit(key: str) -> int:
+    return _META_VALUE_LIMITS.get(key, 120)
+
+
 def append(scope: str, role: str, content: str, name: str = "", *,
            kind: str = "text", meta: dict | None = None,
            defer: bool = False, source_ts: float | None = None) -> None:
@@ -232,7 +246,7 @@ def append(scope: str, role: str, content: str, name: str = "", *,
         if kind and kind != "text":
             rec["kind"] = str(kind)[:24]
         if isinstance(meta, dict) and meta:
-            rec["meta"] = {str(k): str(v)[:8000 if k == "desktop_web_lookup" else 120]
+            rec["meta"] = {str(k): str(v)[:_meta_value_limit(str(k))]
                            for k, v in list(meta.items())[:8]}
         slot["messages"].append(rec)
         slot["updated"] = time.time()
@@ -343,11 +357,20 @@ def render_timeline(rows: list, self_name: str = "我", ambiguous=None,
 
 
 def _desktop_model_row(scope: str, row: dict) -> dict:
-    """Keep the stored transcript; no-save payloads are not personal facts."""
-    if not scope.startswith("desktop:local-user") or row.get("role") != "user":
+    """Keep the stored transcript; inject model-only agent receipts & redact vetoed turns."""
+    if not scope.startswith("desktop:local-user"):
         return row
     meta = row.get("meta") or {}
-    if not isinstance(meta, dict) or row.get("kind") not in {None, "", "chat", "reply", "text"}:
+    if not isinstance(meta, dict):
+        return row
+    if row.get("role") == "assistant":
+        receipt = str(meta.get("desktop_agent_receipt") or "").strip()
+        if receipt and receipt not in str(row.get("content") or ""):
+            return {**row, "content": f"{str(row.get('content') or '').rstrip()}\n{receipt}"}
+        return row
+    if row.get("role") != "user":
+        return row
+    if row.get("kind") not in {None, "", "chat", "reply", "text"}:
         return row
     if any(meta.get(key) for key in ("desktop_quote_id", "desktop_media_ids", "desktop_attachment_ids")):
         return row

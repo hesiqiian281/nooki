@@ -11,6 +11,9 @@ function registerDshAgentIpc(ipcMain, deps) {
     isTrustedMainFrame,
     getMainWindow,
     onWorkLifecycle = null,
+    translateThought = null,
+    fetchAttachment = null,
+    extractAttachmentText = null,
     defaultCwd = '',
     log = () => {},
   } = deps;
@@ -40,6 +43,9 @@ function registerDshAgentIpc(ipcMain, deps) {
     safeStorage,
     showApprovalDialog: null,
     emitEvent: emitToMain,
+    translateThought,
+    fetchAttachment,
+    extractAttachmentText,
     log,
   });
 
@@ -105,6 +111,7 @@ function registerDshAgentIpc(ipcMain, deps) {
       action: data.action || '',
       title: data.title || '',
       images: Array.isArray(data.images) ? data.images : [],
+      attachments: Array.isArray(data.attachments) ? data.attachments : [],
     });
   });
 
@@ -178,6 +185,7 @@ function registerDshAgentIpc(ipcMain, deps) {
       personaId: data.personaId || '',
       chatContext: data.chatContext || '',
       images: Array.isArray(data.images) ? data.images : [],
+      attachments: Array.isArray(data.attachments) ? data.attachments : [],
     });
   });
 
@@ -201,6 +209,58 @@ function registerDshAgentIpc(ipcMain, deps) {
     return manager.resolveApproval(data.approvalId, data.allow === true, {
       allowKindForTask: data.allowKindForTask === true,
     });
+  });
+
+  ipcMain.handle('agent:translate-thought', async (event, payload) => {
+    const denied = guard(event);
+    if (denied) return denied;
+    const data = payload && typeof payload === 'object' ? payload : {};
+    return manager.translateThoughtItem(String(data.taskId || ''), String(data.thoughtId || ''));
+  });
+
+  ipcMain.handle('agent:pick-attachments', async (event) => {
+    const denied = guard(event);
+    if (denied) return denied;
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const win = getMainWindow();
+    const picked = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined, {
+      title: '选择要交给 Agent 的文件或图片',
+      defaultPath: manager.store.loadConfig().cwd || undefined,
+      properties: ['openFile', 'multiSelections'],
+    });
+    if (picked.canceled || !picked.filePaths?.length) {
+      return { ok: false, canceled: true, items: [] };
+    }
+    const imageMimes = {
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.gif': 'image/gif',
+    };
+    const items = [];
+    for (const filePath of picked.filePaths.slice(0, 8)) {
+      try {
+        const stat = fs.statSync(filePath);
+        if (!stat.isFile()) continue;
+        const name = path.basename(filePath);
+        const ext = path.extname(filePath).toLowerCase();
+        const mime = imageMimes[ext] || '';
+        const item = {
+          name,
+          kind: mime ? 'image' : 'document',
+          size: stat.size,
+          localPath: path.resolve(filePath),
+        };
+        if (mime && stat.size > 0 && stat.size <= 8 * 1024 * 1024) {
+          const buf = fs.readFileSync(filePath);
+          item.data_url = `data:${mime};base64,${buf.toString('base64')}`;
+        }
+        items.push(item);
+      } catch { /* skip unreadable selection */ }
+    }
+    return { ok: true, items };
   });
 
   ipcMain.handle('agent:list-models', async (event, payload) => {

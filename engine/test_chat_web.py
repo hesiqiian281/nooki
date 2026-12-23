@@ -65,6 +65,22 @@ class QueryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'desktop_text_projection_denied'):
             _freeze_desktop_text_request(enabled=True, request=request,
                                         parameters={'model': 'fixture', 'max_tokens': 40})
+        self_req = ChatRequest('desktop', 'owned', 'owned', '公开问题', allow_self_web_search=True)
+        with self.assertRaisesRegex(ValueError, 'desktop_text_projection_denied'):
+            _freeze_desktop_text_request(enabled=True, request=self_req,
+                                        parameters={'model': 'fixture', 'max_tokens': 40})
+
+    def test_bare_followup_search_routes_to_self_search_and_tag_extraction_respects_fences(self):
+        for bare in ('你去网上搜搜呢', '帮我上网搜一下这个吧', '去搜搜看', '网上查查它'):
+            self.assertIsNone(web.query_for(bare, channel='desktop'), bare)
+        self.assertIsNotNone(web.query_for('你去网上搜搜 gpt6.3Astra 呢', channel='desktop'))
+        q, stripped = web.extract_self_search_query('<web_search>gpt6.3Astra opus5.6</web_search>')
+        self.assertEqual(q, 'gpt6.3Astra opus5.6')
+        self.assertEqual(stripped, '')
+        fenced = '示例代码：\n```xml\n<web_search>do not run</web_search>\n```\n就这样。'
+        q2, stripped2 = web.extract_self_search_query(fenced)
+        self.assertIsNone(q2)
+        self.assertEqual(stripped2, fenced)
 
 
 class LookupTests(unittest.IsolatedAsyncioTestCase):
@@ -192,6 +208,73 @@ class LookupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(model.await_args.kwargs['response_format'], {'type': 'json_object'})
         self.assertTrue(model.await_args.kwargs['system'].endswith(prompt._STYLE_GATE))
         self.assertEqual(response.content, '{"version":1}')  # No footer appended to protocol JSON.
+
+    async def test_self_initiated_web_search_runs_once_and_preserves_persona_on_empty(self):
+        calls = []
+        statuses = []
+        async def model(history, text, image_urls, **kw):
+            calls.append(kw['system'])
+            if len(calls) == 1:
+                return '<web_search>gpt6.3Astra opus5.6</web_search>'
+            return '本鲸去全网翻了一圈，压根没找到这两个版本号，参考 https://unverified.invalid/x 你是不是看串行了？'
+        empty_ev = web.Evidence('no_results', '2026-12-22T12:00:00+00:00', (), True, query='gpt6.3Astra opus5.6')
+        with patch.object(web, '_enabled', return_value=True), \
+             patch.object(web, 'lookup', AsyncMock(return_value=empty_ev)) as lookup:
+            resp = await ChatService(model).generate(
+                ChatRequest('desktop', 'owned', 'local-user', '你去网上搜搜呢',
+                            system='基础人设\n\n' + web.SELF_SEARCH_INSTRUCTION,
+                            allow_self_web_search=True),
+                on_status=lambda msg: statuses.append(msg),
+            )
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(statuses, ['正在顺手搜一下…'])
+        lookup.assert_awaited_once_with('gpt6.3Astra opus5.6', site_restrict=False)
+        self.assertNotIn(web.SELF_SEARCH_INSTRUCTION, calls[1])
+        self.assertIn('本轮由你自己发起查证但未找到结果', calls[1])
+        self.assertTrue(resp.web_evidence.self_initiated)
+        # Persona-safe compact reply keeps Whale Girl's voice while still stripping unverified URLs.
+        cited = web.cite(resp.content, resp.web_evidence, compact=True)
+        self.assertIn('压根没找到这两个版本号', cited)
+        self.assertNotIn('https://unverified.invalid/x', cited)
+        self.assertNotIn('本轮没有找到可用来源，尚未核实这个问题。', cited)
+        # Non-self-initiated empty lookup retains strict host-only message.
+        self.assertEqual(web.cite(resp.content, empty_ev, compact=True), '本轮没有找到可用来源，尚未核实这个问题。')
+
+    async def test_web_search_settings_view_and_save_masks_secrets(self):
+        import importlib, tempfile
+        from pathlib import Path
+        import nonebot
+        from core import runtime
+        try:
+            nonebot.get_driver()
+        except ValueError:
+            nonebot.init(_env_file=())
+        importlib.import_module('plugins.web_search_cmd')
+        with tempfile.TemporaryDirectory() as td:
+            orig_file, orig_cache = runtime.FILE, runtime._cache
+            try:
+                runtime.FILE = Path(td) / 'runtime.json'
+                runtime._cache = {}
+                saved = web.save_settings({
+                    'enabled': True,
+                    'chat_lookup': True,
+                    'provider': 'deepseek',
+                    'deepseek_api_key': 'sk-1234567890abcdef',
+                    'self_trigger': True,
+                    'allow_proxy': False,
+                })
+                self.assertTrue(saved['ok'])
+                self.assertTrue(saved['enabled'])
+                self.assertEqual(saved['provider'], 'deepseek')
+                self.assertTrue(saved['deepseek_paid_enabled'])
+                self.assertTrue(saved['has_deepseek_key'])
+                self.assertEqual(saved['deepseek_key_masked'], 'sk-1****cdef')
+                self.assertNotIn('sk-1234567890abcdef', json.dumps(saved))
+                cleared = web.save_settings({'clear_deepseek_key': True})
+                self.assertFalse(cleared['has_deepseek_key'])
+                self.assertEqual(cleared['deepseek_key_masked'], '')
+            finally:
+                runtime.FILE, runtime._cache = orig_file, orig_cache
 
 
 class ByteStream(httpx.AsyncByteStream):

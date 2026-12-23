@@ -37,9 +37,22 @@
   let elapsedTimer = null;
   let lastThreadKey = '';
   let subagentsSheetOpen = false;
+  let draftAttachments = [];
+  const MAX_DRAWER_ATTACHMENTS = 8;
+  const DRAWER_IMAGE_MIMES = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+  };
   const DRAWER_WIDTH_STORAGE_KEY = 'whale_agent_drawer_w';
   const openDetailsIds = new Set();
+  const thoughtModeOverrides = new Map();
   const completedListeners = new Set();
+  const THOUGHT_MODE_ORDER = ['zh', 'bilingual', 'raw'];
+  const THOUGHT_MODE_BADGE = { zh: '译', bilingual: '双', raw: '原' };
+  const THOUGHT_MODE_LABEL = { zh: '仅译文', bilingual: '中英对照', raw: '仅原文' };
 
   let drawerCloseTimer = null;
 
@@ -71,6 +84,22 @@
     } catch { /* ignore */ }
   }
 
+  function formatCachePct(pct) {
+    if (typeof pct !== 'number' || !Number.isFinite(pct)) return '';
+    const clamped = Math.max(0, Math.min(100, pct));
+    if (clamped === 0 || clamped === 100) return `${clamped}%`;
+    return `${clamped.toFixed(1)}%`;
+  }
+
+  function calcCacheHitPct(cacheRead, promptTotal) {
+    const cr = Math.max(0, Number(cacheRead) || 0);
+    const total = Math.max(0, Number(promptTotal) || 0);
+    if (total <= 0) return null;
+    if (cr <= 0) return 0;
+    if (cr >= total) return 100;
+    return Math.min(99.9, Math.max(0, Math.floor((cr / total) * 1000) / 10));
+  }
+
   function formatTokensCompact(n) {
     const v = Math.max(0, Number(n) || 0);
     if (v >= 1000000) return `${(v / 1000000).toFixed(v >= 10000000 ? 1 : 2)}M`;
@@ -88,8 +117,50 @@
 
   function formatDuration(ms) {
     if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '';
-    if (ms < 1000) return `${ms}ms`;
-    return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)}s`;
+    if (ms < 1000) return `${Math.round(ms)}ms`;
+    if (ms < 10000) return `${(ms / 1000).toFixed(1)}s`;
+    const totalSec = Math.round(ms / 1000);
+    if (totalSec < 60) return `${totalSec}s`;
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    if (mins < 60) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+  }
+
+  function buildTimingTooltip(task, busy) {
+    if (!task?.startedAt) return '';
+    const wallMs = Math.max(0, ((busy ? Date.now() : (task.finishedAt || Date.now())) - task.startedAt));
+    const t = task.timing;
+    if (!t || typeof t !== 'object') {
+      return `总用时 ${formatDuration(wallMs) || '0s'}`;
+    }
+    const llmMs = Math.max(0, Number(t.llmMs) || 0);
+    const toolMs = Math.max(0, Number(t.toolMs) || 0);
+    const waitMs = Math.max(0, Number(t.approvalWaitMs) || 0);
+    const accounted = llmMs + toolMs + waitMs;
+    if (accounted <= 0) {
+      return `总用时 ${formatDuration(wallMs) || '0s'}`;
+    }
+    const otherMs = Math.max(0, wallMs - accounted);
+    const segs = [
+      `模型思考/生成 ${formatDuration(llmMs) || '0s'}`,
+      `工具执行 ${formatDuration(toolMs) || '0s'}`,
+    ];
+    if (waitMs > 0) segs.push(`等待审批 ${formatDuration(waitMs)}`);
+    if (otherMs >= 1000) segs.push(`其他间隙 ${formatDuration(otherMs)}`);
+    return `总用时 ${formatDuration(wallMs) || '0s'}（${segs.join(' · ')}）`;
+  }
+
+  function refreshLiveSubagentClocks() {
+    const now = Date.now();
+    for (const el of document.querySelectorAll('.agent-subagent-dur[data-active="true"]')) {
+      const startedAt = Number(el.dataset.startedAt || 0);
+      if (startedAt > 0) {
+        el.textContent = formatDuration(Math.max(0, now - startedAt));
+      }
+    }
   }
 
   function isDrawerNearBottom() {
@@ -108,7 +179,12 @@
     const timerEl = byId('agent-progress-timer');
     if (timerEl) {
       timerEl.hidden = !task?.startedAt;
-      if (task?.startedAt) timerEl.textContent = formatElapsed(task.startedAt, busy ? null : task.finishedAt);
+      if (task?.startedAt) {
+        timerEl.textContent = formatElapsed(task.startedAt, busy ? null : task.finishedAt);
+        timerEl.title = buildTimingTooltip(task, busy);
+      } else {
+        timerEl.removeAttribute('title');
+      }
     }
     if (busy && !elapsedTimer) {
       elapsedTimer = setInterval(() => {
@@ -119,7 +195,11 @@
           elapsedTimer = null;
           return;
         }
-        if (el) el.textContent = formatElapsed(active.startedAt, null);
+        if (el) {
+          el.textContent = formatElapsed(active.startedAt, null);
+          el.title = buildTimingTooltip(active, true);
+        }
+        refreshLiveSubagentClocks();
       }, 1000);
     } else if (!busy && elapsedTimer) {
       clearInterval(elapsedTimer);
@@ -310,11 +390,175 @@
     return norm.length > 80 ? `${norm.slice(0, 80)}…` : norm;
   }
 
+  function formatThoughtTimingTooltip(item) {
+    const total = Number(item?.llmTotalMs) || 0;
+    if (total <= 0) return '';
+    const ttft = Math.max(0, Number(item?.ttftMs) || 0);
+    const decode = Math.max(0, Number(item?.decodeMs) || (total > ttft ? total - ttft : 0));
+    const parts = [];
+    if (ttft > 0) parts.push(`首字等待 ${formatDuration(ttft)}`);
+    if (decode > 0) parts.push(`生成 ${formatDuration(decode)}`);
+    return parts.length ? parts.join(' · ') : `耗时 ${formatDuration(total)}`;
+  }
+
+  function applyThoughtDurationBadge(summaryEl, item) {
+    if (!summaryEl) return;
+    const total = Number(item?.llmTotalMs) || 0;
+    let durEl = summaryEl.querySelector('.agent-tl-thought-dur');
+    if (total <= 0) {
+      if (durEl) durEl.remove();
+      return;
+    }
+    if (!durEl) {
+      durEl = document.createElement('span');
+      durEl.className = 'agent-tl-thought-dur';
+      summaryEl.append(durEl);
+    }
+    durEl.textContent = formatDuration(total);
+    const tip = formatThoughtTimingTooltip(item);
+    durEl.title = tip;
+    if (tip) summaryEl.title = tip;
+  }
+
+  function resolveThoughtDisplayMode(key) {
+    const override = thoughtModeOverrides.get(key);
+    if (override && THOUGHT_MODE_BADGE[override]) return override;
+    const cfgMode = currentState?.config?.thoughtDisplayMode;
+    return cfgMode && THOUGHT_MODE_BADGE[cfgMode] ? cfgMode : 'zh';
+  }
+
+  function renderThoughtBodyContent(body, item, mode) {
+    if (!body) return;
+    const raw = String(item?.text || '');
+    const zh = String(item?.translatedText || '').trim();
+    if (!zh || mode === 'raw') {
+      body.textContent = raw;
+      return;
+    }
+    if (mode === 'zh') {
+      body.textContent = zh;
+      return;
+    }
+    // Bilingual view: Chinese translation on top, muted original underneath (DOM nodes only).
+    body.textContent = '';
+    const zhBlock = document.createElement('div');
+    zhBlock.className = 'agent-tl-thought-zh';
+    zhBlock.textContent = zh;
+    const rawBlock = document.createElement('div');
+    rawBlock.className = 'agent-tl-thought-raw';
+    rawBlock.textContent = raw;
+    body.append(zhBlock, rawBlock);
+  }
+
+  function looksLikeEnglishThought(text) {
+    const raw = String(text || '').trim();
+    if (raw.length < 16) return false;
+    const cleaned = raw
+      .replace(/`[^`\n]{1,160}`/g, ' ')
+      .replace(/(?:https?:\/\/\S+|[A-Za-z]:\\[^\s,;:)]+|\/(?:[\w.-]+\/)+[\w.-]*)/g, ' ');
+    const cjk = (cleaned.match(/[\u4e00-\u9fff]/g) || []).length;
+    const latin = (cleaned.match(/[A-Za-z]/g) || []).length;
+    if (latin < 12) return false;
+    const total = cjk + latin;
+    return total > 0 && (cjk / total) < 0.35;
+  }
+
+  function syncThoughtVisuals(details, item, key, isStreaming) {
+    if (!details) return;
+    const summary = details.querySelector('summary');
+    const preview = details.querySelector('.agent-tl-thought-preview');
+    const body = details.querySelector('.agent-tl-thought-body');
+    const mode = resolveThoughtDisplayMode(key);
+    const hasZh = Boolean(String(item?.translatedText || '').trim());
+    const translating = Boolean(item?.translating);
+    const taskId = details.dataset.taskId || String(key || '').split(':')[0] || '';
+    const thoughtId = details.dataset.thoughtId || item?.id || '';
+    const canManualTranslate = !hasZh && !translating && !isStreaming
+      && Boolean(taskId && thoughtId)
+      && typeof window.whaleApp.agentTranslateThought === 'function'
+      && looksLikeEnglishThought(item?.text);
+
+    if (preview) {
+      const previewSource = (hasZh && mode !== 'raw') ? item.translatedText : (item?.text || '');
+      preview.textContent = formatThoughtPreview(previewSource, isStreaming);
+    }
+
+    if (summary) {
+      let langBtn = summary.querySelector('.agent-tl-thought-lang');
+      if (hasZh || translating || canManualTranslate) {
+        if (!langBtn) {
+          langBtn = document.createElement('button');
+          langBtn.type = 'button';
+          langBtn.className = 'agent-tl-thought-lang';
+          langBtn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const liveItem = details._thoughtItemRef || item;
+            const liveKey = details._thoughtKey || key;
+            const liveTaskId = details.dataset.taskId || String(liveKey || '').split(':')[0] || '';
+            const liveThoughtId = details.dataset.thoughtId || liveItem?.id || '';
+            const liveHasZh = Boolean(String(liveItem?.translatedText || '').trim());
+            const liveTranslating = Boolean(liveItem?.translating);
+            if (!liveHasZh && !liveTranslating) {
+              if (!liveTaskId || !liveThoughtId || typeof window.whaleApp.agentTranslateThought !== 'function') return;
+              liveItem.translating = true;
+              syncThoughtVisuals(details, liveItem, liveKey, details.dataset.streaming === 'true');
+              void window.whaleApp.agentTranslateThought(liveTaskId, liveThoughtId)
+                .then((res) => {
+                  liveItem.translating = false;
+                  if (res?.ok && res.translatedText) {
+                    liveItem.translatedText = String(res.translatedText);
+                  }
+                  syncThoughtVisuals(details, liveItem, liveKey, details.dataset.streaming === 'true');
+                })
+                .catch(() => {
+                  liveItem.translating = false;
+                  syncThoughtVisuals(details, liveItem, liveKey, details.dataset.streaming === 'true');
+                });
+              return;
+            }
+            const cur = resolveThoughtDisplayMode(liveKey);
+            const next = THOUGHT_MODE_ORDER[(THOUGHT_MODE_ORDER.indexOf(cur) + 1) % THOUGHT_MODE_ORDER.length];
+            thoughtModeOverrides.set(liveKey, next);
+            syncThoughtVisuals(details, liveItem, liveKey, details.dataset.streaming === 'true');
+          });
+          const durEl = summary.querySelector('.agent-tl-thought-dur');
+          if (durEl) summary.insertBefore(langBtn, durEl);
+          else summary.append(langBtn);
+        }
+        if (canManualTranslate) {
+          langBtn.textContent = '译';
+          langBtn.dataset.mode = 'manual';
+          langBtn.classList.add('is-manual-trigger');
+          langBtn.title = '点击补翻这条思考为中文';
+        } else {
+          langBtn.classList.remove('is-manual-trigger');
+          langBtn.textContent = (!hasZh && translating) ? '译…' : (THOUGHT_MODE_BADGE[mode] || '译');
+          langBtn.dataset.mode = mode;
+          langBtn.title = (!hasZh && translating)
+            ? '正在翻译思考链…（点击可切换 译 / 双 / 原）'
+            : `思考显示模式：${THOUGHT_MODE_LABEL[mode] || '仅译文'}（点击切换 译 / 双 / 原）`;
+        }
+      } else if (langBtn) {
+        langBtn.remove();
+      }
+    }
+
+    if (body) {
+      const bodyNearBottom = details.open && (body.scrollHeight - body.scrollTop - body.clientHeight) < 32;
+      renderThoughtBodyContent(body, item, mode);
+      if (bodyNearBottom) body.scrollTop = body.scrollHeight;
+    }
+    details._thoughtItemRef = item;
+    details._thoughtKey = key;
+  }
+
   function createThoughtElement(taskId, item, isStreaming) {
     const thoughtId = item.id || 'th-1';
     const key = `${taskId}:${thoughtId}`;
     const details = document.createElement('details');
     details.className = 'agent-tl-thought';
+    details.dataset.taskId = String(taskId || '');
     details.dataset.thoughtId = thoughtId;
     details.dataset.streaming = isStreaming ? 'true' : 'false';
     if (openDetailsIds.has(key)) {
@@ -326,13 +570,13 @@
     label.textContent = isStreaming ? '💭 正在思考' : '💭 思考过程';
     const preview = document.createElement('span');
     preview.className = 'agent-tl-thought-preview';
-    preview.textContent = formatThoughtPreview(item.text || '', isStreaming);
     summary.append(label, preview);
+    applyThoughtDurationBadge(summary, item);
 
     const body = document.createElement('div');
     body.className = 'agent-tl-thought-body';
-    body.textContent = item.text || '';
     details.append(summary, body);
+    syncThoughtVisuals(details, item, key, isStreaming);
 
     details.addEventListener('toggle', () => {
       if (details.open) {
@@ -353,10 +597,14 @@
       el.dataset.streaming = 'false';
       const label = el.querySelector('.agent-tl-thought-label');
       if (label) label.textContent = '💭 思考过程';
-      const preview = el.querySelector('.agent-tl-thought-preview');
-      const body = el.querySelector('.agent-tl-thought-body');
-      if (preview && body) {
-        preview.textContent = formatThoughtPreview(body.textContent || '', false);
+      if (el._thoughtItemRef && el._thoughtKey) {
+        syncThoughtVisuals(el, el._thoughtItemRef, el._thoughtKey, false);
+      } else {
+        const preview = el.querySelector('.agent-tl-thought-preview');
+        const body = el.querySelector('.agent-tl-thought-body');
+        if (preview && body) {
+          preview.textContent = formatThoughtPreview(body.textContent || '', false);
+        }
       }
     }
   }
@@ -367,15 +615,23 @@
     const items = Array.isArray(task?.timeline) && task.timeline.length
       ? task.timeline
       : buildLegacyTimeline(task || {});
+    const omitted = Math.max(0, Math.floor(Number(task?.timelineOmitted) || 0));
+    if (omitted > 0) {
+      const note = document.createElement('div');
+      note.className = 'agent-tl-omitted';
+      note.textContent = `已折叠更早的 ${omitted} 条过程，以下为最新记录`;
+      container.append(note);
+    }
     let lastThoughtIdx = -1;
     items.forEach((it, idx) => {
       if (it.type === 'thought') lastThoughtIdx = idx;
     });
+    let hasTextNode = false;
 
     for (let i = 0; i < items.length; i += 1) {
       const item = items[i];
       if (item.type === 'thought') {
-        const isStreaming = Boolean(busy && i === lastThoughtIdx && i === items.length - 1);
+        const isStreaming = Boolean(busy && i === lastThoughtIdx && i === items.length - 1 && item.source !== 'acp_final');
         const thoughtEl = createThoughtElement(task.id, { ...item, id: item.id || `th-${i}` }, isStreaming);
         container.append(thoughtEl);
         continue;
@@ -406,16 +662,21 @@
         title.title = `${item.title || ''} · ${primaryLabel}`;
         summary.append(icon, kind, title);
         const durText = formatDuration(item.durationMs);
+        const approvalWaitMs = Math.max(0, Number(item.approvalWaitMs) || 0);
         if (durText) {
           const dur = document.createElement('span');
           dur.className = 'agent-tl-tool-dur';
           dur.textContent = durText;
+          if (approvalWaitMs > 2000) {
+            dur.title = `纯执行 ${durText} · 含等待审批 ${formatDuration(approvalWaitMs)}`;
+          }
           summary.append(dur);
         }
         details.append(summary);
 
         const parts = [];
         if (item.title) parts.push(`工具：${item.title}`);
+        if (approvalWaitMs > 2000) parts.push(`等待审批：${formatDuration(approvalWaitMs)}（已从工具纯执行耗时中剥离）`);
         if (item.inputSummary) parts.push(`参数：\n${item.inputSummary}`);
         if (item.outputText) parts.push(`输出：\n${item.outputText}`);
         if (parts.length) {
@@ -429,12 +690,20 @@
       }
 
       if (item.type === 'text' && String(item.text || '').trim()) {
+        hasTextNode = true;
         const div = document.createElement('div');
         div.className = 'agent-tl-text';
         div.dataset.textId = item.id || `tx-${i}`;
         div.textContent = String(item.text || '').trim();
         container.append(div);
       }
+    }
+    if (!hasTextNode && String(task?.output || '').trim()) {
+      const fallbackDiv = document.createElement('div');
+      fallbackDiv.className = 'agent-tl-text';
+      fallbackDiv.dataset.textId = `${task?.id || 'task'}-output-fallback`;
+      fallbackDiv.textContent = String(task.output).trim();
+      container.append(fallbackDiv);
     }
     const inlineSubagents = arguments[3]?.inlineSubagents !== false;
     if (inlineSubagents) {
@@ -515,9 +784,10 @@
     }
 
     strip.textContent = '';
-    const appendItem = (label, value) => {
+    const appendItem = (label, value, itemTitle = '') => {
       const span = document.createElement('span');
       span.className = 'agent-usage-item';
+      if (itemTitle) span.title = itemTitle;
       const lbl = document.createTextNode(`${label} `);
       const val = document.createElement('strong');
       val.textContent = value;
@@ -528,10 +798,38 @@
     if (totalTokens > 0) {
       appendItem('总量', formatTokensCompact(totalTokens));
     }
+
     const promptTotal = inputTokens + cacheRead + cacheWrite;
-    if (promptTotal > 0 && (cacheRead > 0 || Number(u?.stepsWithUsage) > 0)) {
-      const hitPct = Math.min(100, Math.round((cacheRead / promptTotal) * 100));
-      appendItem('缓存', `${hitPct}%`);
+    const totalCacheHitPct = calcCacheHitPct(cacheRead, promptTotal);
+    const hasLastStepCache = typeof u.lastCacheHitPct === 'number' && Number.isFinite(u.lastCacheHitPct);
+    const hasMainAvgCache = typeof u.mainAvgCacheHitPct === 'number' && Number.isFinite(u.mainAvgCacheHitPct);
+    const displayCachePct = hasLastStepCache
+      ? u.lastCacheHitPct
+      : (hasMainAvgCache ? u.mainAvgCacheHitPct : totalCacheHitPct);
+
+    const subInput = Math.max(0, Number(u?.subagentInputTokens) || 0);
+    const subCacheRead = Math.max(0, Number(u?.subagentCacheReadTokens) || 0);
+    const subCacheWrite = Math.max(0, Number(u?.subagentCacheWriteTokens) || 0);
+    const subOutput = Math.max(0, Number(u?.subagentOutputTokens) || 0);
+    const subTotal = subInput + subCacheRead + subCacheWrite + subOutput;
+
+    const cacheTipLines = [];
+    if (hasLastStepCache) {
+      const stepCr = Math.max(0, Number(u?.lastStepCacheReadTokens) || 0);
+      const stepUncached = Math.max(0, Number(u?.lastStepUncachedInputTokens) || 0);
+      cacheTipLines.push(`本步缓存命中: ${formatCachePct(u.lastCacheHitPct)}（命中 ${formatTokensCompact(stepCr)} / 新增 ${formatTokensCompact(stepUncached)}）`);
+    }
+    if (hasMainAvgCache) {
+      cacheTipLines.push(`主线程累计命中: ${formatCachePct(u.mainAvgCacheHitPct)}`);
+    }
+    if (subTotal > 0 && totalCacheHitPct !== null) {
+      cacheTipLines.push(`含子代理总计命中: ${formatCachePct(totalCacheHitPct)}（子代理消耗 ${formatTokensCompact(subTotal)}）`);
+    } else if (!cacheTipLines.length && totalCacheHitPct !== null) {
+      cacheTipLines.push(`缓存命中: ${formatCachePct(totalCacheHitPct)}`);
+    }
+
+    if (displayCachePct !== null && (cacheRead > 0 || Number(u?.stepsWithUsage) > 0)) {
+      appendItem('缓存', formatCachePct(displayCachePct), cacheTipLines.join('\n'));
     }
     if (displayTps > 0) {
       appendItem('速度', `${displayTps.toFixed(1)} tok/s`);
@@ -547,9 +845,9 @@
       strip.hidden = true;
       return false;
     }
-    const tipParts = [];
+    const tipParts = [...cacheTipLines];
     if (totalTokens > 0) {
-      tipParts.push(`总 Token: ${totalTokens.toLocaleString()} (输入 ${inputTokens.toLocaleString()} + 缓存命中 ${cacheRead.toLocaleString()}${cacheWrite > 0 ? ` + 缓存写入 ${cacheWrite.toLocaleString()}` : ''} + 输出 ${outputTokens.toLocaleString()})`);
+      tipParts.push(`总 Token: ${totalTokens.toLocaleString()} (新增输入 ${inputTokens.toLocaleString()} + 缓存命中 ${cacheRead.toLocaleString()}${cacheWrite > 0 ? ` + 缓存写入 ${cacheWrite.toLocaleString()}` : ''} + 输出 ${outputTokens.toLocaleString()})`);
     }
     if (lastTps > 0 || avgTps > 0) {
       tipParts.push(`生成速度: 当前 ${lastTps.toFixed(1)} tok/s / 平均 ${avgTps.toFixed(1)} tok/s`);
@@ -557,7 +855,7 @@
     if (ctxUsed > 0) {
       tipParts.push(`上下文占用: ${ctxUsed.toLocaleString()}${ctxSize > 0 ? ` / ${ctxSize.toLocaleString()}` : ''}`);
     }
-    strip.title = tipParts.join(' · ');
+    strip.title = tipParts.join('\n');
     strip.hidden = false;
     return true;
   }
@@ -604,6 +902,18 @@
       const stepNote = activeStep ? `${activeStep.name}${activeStep.summary ? `·${activeStep.summary}` : ''}` : '';
       meta.textContent = [stateWord, steps.length ? `${steps.length}步` : '', stepNote].filter(Boolean).join(' · ');
       summary.append(badge, label, meta);
+
+      const saStarted = Number(sa.startedAt) || 0;
+      const saActive = Boolean(busy && (st === 'running' || st === 'working' || !st));
+      const saEnd = saActive ? Date.now() : (Number(sa.updatedAt) || saStarted);
+      if (saStarted > 0) {
+        const durEl = document.createElement('span');
+        durEl.className = 'agent-subagent-dur';
+        durEl.dataset.startedAt = String(saStarted);
+        durEl.dataset.active = saActive ? 'true' : 'false';
+        durEl.textContent = formatDuration(Math.max(0, saEnd - saStarted));
+        summary.append(durEl);
+      }
       details.append(summary);
 
       const body = document.createElement('div');
@@ -711,7 +1021,12 @@
     const priorTasks = (!freshSessionView && st?.currentSessionId)
       ? sameSessionTasks.filter((t) => t.id !== displayedTask?.id).slice(-12)
       : [];
-    const nextKey = `${freshSessionView ? 'fresh' : (st?.currentSessionId || '')}|${priorTasks.map((t) => `${t.id}:${t.status}:${t.stepCount || 0}`).join(',')}`;
+    const nextKey = `${freshSessionView ? 'fresh' : (st?.currentSessionId || '')}|${priorTasks.map((t) => {
+      const zhCount = Array.isArray(t.timeline)
+        ? t.timeline.filter((it) => it && it.type === 'thought' && String(it.translatedText || '').trim()).length
+        : 0;
+      return `${t.id}:${t.status}:${t.stepCount || 0}:${zhCount}`;
+    }).join(',')}`;
     if (nextKey === lastThreadKey) return;
     lastThreadKey = nextKey;
     container.textContent = '';
@@ -741,7 +1056,11 @@
       const metaRow = document.createElement('div');
       metaRow.className = 'agent-turn-meta';
       const statusText = PHASE_LABELS[turn.status] || turn.status || '已结束';
-      const stepCount = Number(turn.stepCount || (Array.isArray(turn.steps) ? turn.steps.length : 0));
+      const stepCount = Math.max(
+        Number(turn.stepCount) || 0,
+        Number(turn.totalSteps) || 0,
+        Array.isArray(turn.steps) ? turn.steps.length : 0,
+      );
       metaRow.textContent = `第 ${idx + 1} 轮 · ${formatTime(turn.startedAt)} · ${statusText} · ${stepCount} 步`;
 
       const promptLine = document.createElement('div');
@@ -886,12 +1205,13 @@
       const turnIdx = sameSessionTasks.findIndex((t) => t.id === displayed.id);
       const turnPrefix = turnIdx >= 0 ? `第 ${turnIdx + 1} 轮 · ` : '';
       const imgSuffix = Number(displayed.imageCount) > 0 ? ` · 附带 ${displayed.imageCount} 张原图` : '';
-      meta.textContent = `${turnPrefix}${origin}${imgSuffix} · ${statusLabel} · ${formatTime(displayed.startedAt)}`;
+      const fileSuffix = Number(displayed.fileCount) > 0 ? ` · 附带 ${displayed.fileCount} 个文件` : '';
+      meta.textContent = `${turnPrefix}${origin}${imgSuffix}${fileSuffix} · ${statusLabel} · ${formatTime(displayed.startedAt)}`;
     }
     if (promptEl) promptEl.textContent = displayed.prompt || '';
 
     const steps = Array.isArray(displayed.steps) ? displayed.steps : [];
-    const totalSteps = Math.max(Number(displayed.stepCount) || 0, steps.length);
+    const totalSteps = Math.max(Number(displayed.stepCount) || 0, Number(displayed.totalSteps) || 0, steps.length);
     const runningStep = [...steps].reverse().find((s) => s.status === 'in_progress');
     if (progressBar && progressText) {
       progressBar.hidden = false;
@@ -912,6 +1232,8 @@
         progressText.textContent = `已完成 · 共 ${totalSteps} 步`;
       } else if (displayed.status === 'cancelled') {
         progressText.textContent = `已停止 · 已执行 ${totalSteps} 步`;
+      } else if (displayed.stopReason === 'max_tokens') {
+        progressText.textContent = `已触及长度上限（被截断） · 已执行 ${totalSteps} 步`;
       } else {
         progressText.textContent = `${statusLabel} · ${totalSteps} 步`;
       }
@@ -975,6 +1297,9 @@
     const autoRead = byId('agent-cfg-autoread');
     const imageInputEl = byId('agent-cfg-image-input');
     const idleMinEl = byId('agent-cfg-idle-min');
+    const maxTokensEl = byId('agent-cfg-max-tokens');
+    const translateThoughtEl = byId('agent-cfg-translate-thought');
+    const thoughtModeEl = byId('agent-cfg-thought-mode');
     const pluginNote = byId('agent-plugins-note');
 
     if (proto) proto.value = cfg.protocol || 'openai-completions';
@@ -991,6 +1316,13 @@
     if (imageInputEl) imageInputEl.checked = cfg.supportsImageInput !== false;
     if (idleMinEl && document.activeElement !== idleMinEl) {
       idleMinEl.value = String(cfg.promptIdleTimeoutMin ?? 0);
+    }
+    if (maxTokensEl && document.activeElement !== maxTokensEl) {
+      maxTokensEl.value = String(cfg.maxTokens ?? 0);
+    }
+    if (translateThoughtEl) translateThoughtEl.checked = cfg.translateThought !== false;
+    if (thoughtModeEl && document.activeElement !== thoughtModeEl) {
+      thoughtModeEl.value = cfg.thoughtDisplayMode || 'zh';
     }
     if (pluginNote) {
       const sourceTag = st.dshSource === 'managed' ? '托管版' : '全局版';
@@ -1160,7 +1492,110 @@
     return currentState;
   }
 
-  async function dispatchFromChat({ prompt, cwd = '', personaId = '', chatContext = '', sessionId = '', action = '', title = '', images = [] }) {
+  function renderDrawerAttachments() {
+    const listEl = byId('agent-drawer-attachments');
+    if (!listEl) return;
+    listEl.textContent = '';
+    if (!draftAttachments.length) {
+      listEl.hidden = true;
+      return;
+    }
+    listEl.hidden = false;
+    draftAttachments.forEach((item, idx) => {
+      const chip = document.createElement('div');
+      chip.className = 'agent-drawer-att-chip';
+      if (item.kind === 'image' && item.data_url) {
+        const thumb = document.createElement('img');
+        thumb.className = 'agent-drawer-att-thumb';
+        thumb.src = item.data_url;
+        thumb.alt = '';
+        chip.append(thumb);
+      } else {
+        const icon = document.createElement('span');
+        icon.className = 'agent-drawer-att-icon';
+        icon.textContent = '文';
+        chip.append(icon);
+      }
+      const nameEl = document.createElement('span');
+      nameEl.className = 'agent-drawer-att-name';
+      nameEl.textContent = item.name || '附件';
+      nameEl.title = item.localPath || item.name || '';
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'agent-drawer-att-rm';
+      rmBtn.textContent = '×';
+      rmBtn.setAttribute('aria-label', `移除 ${item.name || '附件'}`);
+      rmBtn.addEventListener('click', () => {
+        draftAttachments.splice(idx, 1);
+        renderDrawerAttachments();
+      });
+      chip.append(nameEl, rmBtn);
+      listEl.append(chip);
+    });
+  }
+
+  function addDrawerAttachmentItems(items) {
+    if (!Array.isArray(items) || !items.length) return;
+    for (const raw of items) {
+      if (draftAttachments.length >= MAX_DRAWER_ATTACHMENTS) break;
+      if (!raw || typeof raw !== 'object') continue;
+      const name = String(raw.name || '附件').slice(0, 120);
+      const localPath = String(raw.localPath || '').trim();
+      const size = Math.max(0, Number(raw.size) || 0);
+      const dedupeKey = localPath || `${name}\0${size}`;
+      const dup = draftAttachments.some((d) => (d.localPath || `${d.name}\0${d.size}`) === dedupeKey);
+      if (dup && !raw.allowDup) continue;
+      draftAttachments.push({
+        name,
+        kind: raw.kind === 'image' ? 'image' : 'document',
+        size,
+        localPath,
+        ...(raw.data_url ? { data_url: String(raw.data_url) } : {}),
+        ...(raw.attachmentId ? { attachmentId: String(raw.attachmentId) } : {}),
+      });
+    }
+    renderDrawerAttachments();
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve) => {
+      if (!file || typeof FileReader !== 'function') return resolve('');
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function ingestDrawerFileList(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const picked = [];
+    for (const file of files.slice(0, MAX_DRAWER_ATTACHMENTS)) {
+      const name = String(file.name || 'attachment').slice(0, 120);
+      const dot = name.lastIndexOf('.');
+      const ext = dot >= 0 ? name.slice(dot).toLowerCase() : '';
+      const isImage = String(file.type || '').startsWith('image/') || Boolean(DRAWER_IMAGE_MIMES[ext]);
+      const localPath = typeof window.whaleApp.getPathForFile === 'function'
+        ? window.whaleApp.getPathForFile(file)
+        : '';
+      const item = {
+        name,
+        kind: isImage ? 'image' : 'document',
+        size: Math.max(0, Number(file.size) || 0),
+        localPath,
+        allowDup: isImage && !localPath,
+      };
+      if (isImage && item.size > 0 && item.size <= 8 * 1024 * 1024) {
+        const dataUrl = await readFileAsDataUrl(file);
+        if (dataUrl) item.data_url = dataUrl;
+      }
+      if (item.localPath || item.data_url) picked.push(item);
+    }
+    addDrawerAttachmentItems(picked);
+  }
+
+  async function dispatchFromChat({ prompt, cwd = '', personaId = '', chatContext = '', sessionId = '', action = '', title = '', images = [], attachments = [] }) {
     freshSessionView = false;
     setActiveTab('live');
     setDrawerOpen(true);
@@ -1185,6 +1620,7 @@
         personaId,
         chatContext,
         images,
+        attachments,
       });
     }
     const effectiveAction = action === 'interject' ? (sessionId ? 'resume' : '') : action;
@@ -1198,6 +1634,7 @@
       action: effectiveAction,
       title,
       images,
+      attachments,
     });
   }
 
@@ -1206,7 +1643,11 @@
     const details = document.createElement('details');
     details.className = 'chat-agent-receipt';
     const summary = document.createElement('summary');
-    const stepCount = Array.isArray(task.steps) ? task.steps.length : 0;
+    const stepCount = Math.max(
+      Number(task.stepCount) || 0,
+      Number(task.totalSteps) || 0,
+      Array.isArray(task.steps) ? task.steps.length : 0,
+    );
     const statusText = PHASE_LABELS[task.status] || task.status || '已结束';
     summary.textContent = `查看 Agent 原始回执与工具过程（${statusText} · ${stepCount} 步）`;
     details.append(summary);
@@ -1255,6 +1696,8 @@
     const approveReject = byId('agent-approval-reject');
     const interjectForm = byId('agent-interject-form');
     const interjectInput = byId('agent-interject-input');
+    const attachBtn = byId('agent-attach-btn');
+    const drawerFooter = byId('agent-drawer-footer');
     const saveCfgBtn = byId('agent-cfg-save');
     const chooseCwdBtn = byId('agent-cfg-choose-cwd');
     const fetchModelsBtn = byId('agent-cfg-fetch-models');
@@ -1392,7 +1835,7 @@
       }
     });
 
-    for (const id of ['agent-cfg-protocol', 'agent-cfg-baseurl', 'agent-cfg-model', 'agent-cfg-apikey', 'agent-cfg-cwd', 'agent-cfg-permission', 'agent-cfg-autodispatch', 'agent-cfg-autoread', 'agent-cfg-image-input']) {
+    for (const id of ['agent-cfg-protocol', 'agent-cfg-baseurl', 'agent-cfg-model', 'agent-cfg-apikey', 'agent-cfg-cwd', 'agent-cfg-permission', 'agent-cfg-autodispatch', 'agent-cfg-autoread', 'agent-cfg-image-input', 'agent-cfg-idle-min', 'agent-cfg-max-tokens', 'agent-cfg-translate-thought', 'agent-cfg-thought-mode']) {
       byId(id)?.addEventListener('input', () => { configDirty = true; });
       byId(id)?.addEventListener('change', () => { configDirty = true; });
     }
@@ -1545,6 +1988,9 @@
         autoApproveReadOnly: Boolean(byId('agent-cfg-autoread')?.checked),
         supportsImageInput: Boolean(byId('agent-cfg-image-input')?.checked),
         promptIdleTimeoutMin: Math.max(0, Math.min(240, Number(byId('agent-cfg-idle-min')?.value || 0) || 0)),
+        maxTokens: Math.max(0, Math.min(524288, Math.round(Number(byId('agent-cfg-max-tokens')?.value || 0) || 0))),
+        translateThought: Boolean(byId('agent-cfg-translate-thought')?.checked),
+        thoughtDisplayMode: byId('agent-cfg-thought-mode')?.value || 'zh',
       };
       const rawKey = (byId('agent-cfg-apikey')?.value || '').trim();
       if (rawKey) patch.apiKey = rawKey;
@@ -1558,6 +2004,60 @@
       }
     });
 
+    attachBtn?.addEventListener('click', async () => {
+      if (typeof window.whaleApp.agentPickAttachments !== 'function') return;
+      const res = await window.whaleApp.agentPickAttachments();
+      if (res?.ok && Array.isArray(res.items) && res.items.length) {
+        addDrawerAttachmentItems(res.items);
+        interjectInput?.focus({ preventScroll: true });
+      }
+    });
+
+    if (drawerFooter && interjectForm) {
+      let dragDepth = 0;
+      const hasFiles = (evt) => Array.from(evt.dataTransfer?.types || []).includes('Files');
+      const resetDrag = () => {
+        dragDepth = 0;
+        interjectForm.classList.remove('is-drag-over');
+      };
+      drawerFooter.addEventListener('dragenter', (evt) => {
+        if (!hasFiles(evt)) return;
+        evt.preventDefault();
+        evt.stopPropagation();
+        dragDepth += 1;
+        interjectForm.classList.add('is-drag-over');
+      });
+      drawerFooter.addEventListener('dragover', (evt) => {
+        if (!hasFiles(evt)) return;
+        evt.preventDefault();
+        evt.stopPropagation();
+      });
+      drawerFooter.addEventListener('dragleave', (evt) => {
+        if (!hasFiles(evt)) return;
+        evt.stopPropagation();
+        dragDepth -= 1;
+        if (dragDepth <= 0) resetDrag();
+      });
+      drawerFooter.addEventListener('drop', (evt) => {
+        if (!hasFiles(evt)) return;
+        evt.preventDefault();
+        evt.stopPropagation();
+        resetDrag();
+        void ingestDrawerFileList(evt.dataTransfer?.files);
+        interjectInput?.focus({ preventScroll: true });
+      });
+    }
+
+    interjectInput?.addEventListener('paste', (evt) => {
+      const clipFiles = Array.from(evt.clipboardData?.items || [])
+        .filter((item) => item.kind === 'file' && String(item.type || '').startsWith('image/'))
+        .map((item) => item.getAsFile())
+        .filter(Boolean);
+      if (!clipFiles.length) return;
+      evt.preventDefault();
+      void ingestDrawerFileList(clipFiles);
+    });
+
     interjectInput?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -1567,16 +2067,32 @@
 
     interjectForm?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const text = (interjectInput?.value || '').trim();
-      if (!text) return;
+      const rawText = (interjectInput?.value || '').trim();
+      const pending = draftAttachments.slice();
+      if (!rawText && !pending.length) return;
+      const text = rawText || '请查看随消息附带的文件或图片并处理。';
+      const images = pending
+        .filter((item) => item.kind === 'image' && item.data_url)
+        .map(({ data_url, name, localPath }) => ({ data_url, name: name || '', localPath: localPath || '' }));
+      const attachments = pending
+        .filter((item) => item.kind !== 'image' || item.localPath)
+        .map((item) => ({
+          attachmentId: item.attachmentId || '',
+          name: item.name || '',
+          kind: item.kind || 'document',
+          size: Number(item.size) || 0,
+          localPath: item.localPath || '',
+        }));
       interjectInput.value = '';
+      draftAttachments = [];
+      renderDrawerAttachments();
       freshSessionView = false;
       setActiveTab('live');
       const busy = Boolean(currentState?.activeTask && ['starting', 'running', 'awaiting_approval'].includes(currentState.activeTask.status));
       if (busy) {
-        await window.whaleApp.agentInterject(text);
+        await window.whaleApp.agentInterject({ text, source: 'drawer', images, attachments });
       } else {
-        await window.whaleApp.agentRun({ prompt: text, source: 'drawer' });
+        await window.whaleApp.agentRun({ prompt: text, source: 'drawer', images, attachments });
       }
     });
 
@@ -1593,6 +2109,29 @@
     });
 
     window.whaleApp.onAgentDelta?.((chunk) => {
+      if (chunk?.kind === 'thought_translation') {
+        const targetTask = (currentState?.activeTask && currentState.activeTask.id === chunk.taskId)
+          ? currentState.activeTask
+          : (currentState?.tasks || []).find((t) => t && t.id === chunk.taskId);
+        if (!targetTask || !Array.isArray(targetTask.timeline)) return;
+        const thoughtItem = targetTask.timeline.find((it) => it && it.type === 'thought' && it.id === chunk.thoughtId);
+        if (!thoughtItem) return;
+        thoughtItem.translatedText = String(chunk.translatedText || '');
+        thoughtItem.translating = Boolean(chunk.translating);
+        if (targetTask !== currentState?.activeTask) {
+          lastThreadKey = '';
+        }
+        const key = `${targetTask.id}:${thoughtItem.id}`;
+        const matches = document.querySelectorAll(
+          `#agent-timeline .agent-tl-thought[data-task-id="${targetTask.id}"][data-thought-id="${thoughtItem.id}"], `
+          + `#agent-thread-history .agent-tl-thought[data-task-id="${targetTask.id}"][data-thought-id="${thoughtItem.id}"]`,
+        );
+        for (const details of matches) {
+          syncThoughtVisuals(details, thoughtItem, key, details.dataset.streaming === 'true');
+        }
+        return;
+      }
+
       if (!currentState?.activeTask || currentState.activeTask.id !== chunk?.taskId) return;
       const wasNearBottom = isDrawerNearBottom();
       const piece = chunk.text || '';
@@ -1601,41 +2140,56 @@
       const timelineEl = byId('agent-timeline');
 
       if (chunk.kind === 'thought') {
+        const isReplace = Boolean(chunk.replace);
+        const isFinalized = Boolean(chunk.finalized);
+        const targetById = chunk.thoughtId
+          ? tl.find((it) => it && it.type === 'thought' && it.id === chunk.thoughtId)
+          : null;
         const last = tl[tl.length - 1];
-        let thoughtItem;
-        if (last && last.type === 'thought' && (!chunk.thoughtId || last.id === chunk.thoughtId)) {
-          last.text = (String(last.text || '') + piece).slice(0, 12000);
-          last.updatedAt = Date.now();
-          thoughtItem = last;
+        let thoughtItem = targetById || (last && last.type === 'thought' && (!chunk.thoughtId || last.id === chunk.thoughtId) ? last : null);
+        if (thoughtItem) {
+          thoughtItem.text = isReplace
+            ? piece.slice(0, 12000)
+            : (String(thoughtItem.text || '') + piece).slice(0, 12000);
+          thoughtItem.source = isFinalized ? 'acp_final' : (thoughtItem.source || 'stream');
+          thoughtItem.updatedAt = Date.now();
+          if (Number(chunk.llmTotalMs) > 0) {
+            thoughtItem.llmTotalMs = Number(chunk.llmTotalMs);
+            thoughtItem.ttftMs = Number(chunk.ttftMs) || 0;
+            thoughtItem.decodeMs = Number(chunk.decodeMs) || 0;
+          }
         } else {
           thoughtItem = {
             type: 'thought',
             id: chunk.thoughtId || `th-${tl.length + 1}`,
             text: piece.slice(0, 12000),
+            source: isFinalized ? 'acp_final' : 'stream',
             ts: Date.now(),
             updatedAt: Date.now(),
+            ...(Number(chunk.llmTotalMs) > 0 ? {
+              llmTotalMs: Number(chunk.llmTotalMs),
+              ttftMs: Number(chunk.ttftMs) || 0,
+              decodeMs: Number(chunk.decodeMs) || 0,
+            } : {}),
           };
           tl.push(thoughtItem);
         }
         currentState.activeTask.thoughtSummary = thoughtItem.text.slice(-240);
         if (timelineEl) {
           let details = timelineEl.querySelector(`.agent-tl-thought[data-thought-id="${thoughtItem.id}"]`);
+          const streamingFlag = !isFinalized;
           if (!details) {
             finalizeStreamingThoughts(timelineEl);
-            details = createThoughtElement(currentState.activeTask.id, thoughtItem, true);
+            details = createThoughtElement(currentState.activeTask.id, thoughtItem, streamingFlag);
             timelineEl.append(details);
           } else {
-            details.dataset.streaming = 'true';
+            details.dataset.streaming = streamingFlag ? 'true' : 'false';
+            const summary = details.querySelector('summary');
             const label = details.querySelector('.agent-tl-thought-label');
-            if (label) label.textContent = '💭 正在思考';
-            const preview = details.querySelector('.agent-tl-thought-preview');
-            if (preview) preview.textContent = formatThoughtPreview(thoughtItem.text, true);
-            const body = details.querySelector('.agent-tl-thought-body');
-            if (body) {
-              const bodyNearBottom = details.open && (body.scrollHeight - body.scrollTop - body.clientHeight) < 32;
-              body.textContent = thoughtItem.text;
-              if (bodyNearBottom) body.scrollTop = body.scrollHeight;
-            }
+            if (label) label.textContent = streamingFlag ? '💭 正在思考' : '💭 思考过程';
+            applyThoughtDurationBadge(summary, thoughtItem);
+            const key = `${currentState.activeTask.id}:${thoughtItem.id}`;
+            syncThoughtVisuals(details, thoughtItem, key, streamingFlag);
           }
           if (wasNearBottom) scrollDrawerToBottom();
         }

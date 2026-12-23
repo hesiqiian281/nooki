@@ -50,10 +50,40 @@ class ParagraphTests(unittest.TestCase):
 
     def test_work_long_structured_code_urls_and_blank_noise_stay_intact(self):
         self.assertEqual(presentation.paragraph_messages(TEXT, mode="work"), [TEXT])
-        for text in ("长" * 281 + "\n\n后段", "代码\n\n```js\nalert(1)\n```", "说明\n\n1. 第一步",
+        for text in ("长" * 601 + "\n\n后段", "代码\n\n```js\nalert(1)\n```", "说明\n\n1. 第一步",
                      "说明\n\n- 项目", "说明\n\n| 表格 |", "说明\n\nhttps://example.invalid/a",
                      "第一句\n\n\n\n第二句", "第一句\r\n\r\n第二句"):
             self.assertEqual(presentation.paragraph_messages(text), [text])
+
+    def test_explicit_paragraphs_split_up_to_600_while_single_paragraph_stays_280(self):
+        p1 = "确实是 4060 在跑，而且左上角写着“65 fps / 无限制 fps”，连垂直同步都没开。"
+        p2 = (
+            "问题出在右边那几个数字：你是 2560×1600 的 2K 满分辨率在硬扛光影，而且这片全是大海，"
+            "水面反射和体积云是最吃显卡的。更奇怪的是你 4060 的 GPU 使用率才 67%，都没跑满——八成是"
+            "你笔记本自带的控制台（比如狂暴模式或者独显直连）没切到最高性能档，功耗被限制了，加上你玩的"
+            "还是“秘法浪纪”整合包，Forge 一堆模组在后台抢你 i9 的单核性能。"
+        )
+        p3 = (
+            "想提帧数最省事的就是去光影设置里把“渲染质量”或者“阴影质量”从 1x 调低到 0.7x 左右，"
+            "肉眼几乎看不出区别，帧数能直接往上蹿一截；再顺手看一眼笔记本性能模式开没开满。"
+        )
+        reply = "\n\n".join((p1, p2, p3))
+        self.assertGreater(len(reply), 280)
+        self.assertLessEqual(len(reply), 600)
+        self.assertEqual(presentation.paragraph_messages(reply, mode="hybrid"), [p1, p2, p3])
+        self.assertEqual(presentation.desktop_messages(reply, mode="hybrid"), [p1, p2, p3])
+        self.assertEqual(presentation.history_parts(reply, "chat-v2"), [p1, p2, p3])
+
+        four = "\n\n".join(["第" + str(i) + "段：" + "聊" * 105 for i in range(1, 5)])
+        self.assertGreater(len(four), 400)
+        self.assertLessEqual(len(four), 600)
+        merged = presentation.paragraph_messages(four, mode="hybrid")
+        self.assertEqual(len(merged), 3)
+        self.assertEqual("\n\n".join(merged), four)
+
+        single_long = "这句很长。" * 56 + "多"
+        self.assertEqual(len(single_long), 281)
+        self.assertEqual(presentation.desktop_messages(single_long, mode="hybrid"), [single_long])
 
     def test_persisted_style_never_replaces_original_visible_text(self):
         for style in (None, "text", ["篡改", "内容"], [TEXT], [1, 2]):

@@ -27,166 +27,35 @@ function registerChatIpc(ipcMain, deps) {
     }
   };
   r37Background.start();deps.app.on?.('will-quit',()=>{r37Background.stop();stopLifeWorldStream();});
+  const {
+    powerMonitor: electronPowerMonitor,
+    shell: electronShell,
+    desktopCapturer: electronDesktopCapturer,
+    globalShortcut: electronGlobalShortcut,
+  } = require('electron');
+  const screenPeek = require('./screen-peek');
   const proactiveNotifier = require('./computer-notify').createComputerNotifier({ Notification: deps.Notification, log: deps.log });
-  function deliverProactiveMessage(payload, { allowNotify = true } = {}) {
-    if (!payload?.text) return;
-    const win = deps.mainWindow;
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('companion:proactive-message', payload);
-    }
-    const prefs = deps.preferences || {};
-    const mainFocused = Boolean(
-      win && !win.isDestroyed() && win.isVisible?.() === true && win.isMinimized?.() !== true && win.isFocused?.() === true,
-    );
-    if (allowNotify && !mainFocused && prefs.r37Notify_proactive !== false) {
-      const body = String(payload.text || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 140);
-      proactiveNotifier.notify({
-        key: `proactive-${payload.thoughtId || payload.messageId || Date.now()}`,
-        title: payload.trigger === 'desktop_reminder'
-          ? '鲸鱼娘 · 定时提醒'
-          : payload.surfCard
-            ? '鲸鱼娘 · 冲浪分享'
-            : (payload.systemAlert ? '鲸鱼娘 · 电脑状态提醒' : '鲸鱼娘给你发了条消息'),
-        body,
-        onActivate() {
-          try {
-            const w = deps.mainWindow;
-            if (!w || w.isDestroyed()) return;
-            if (w.isMinimized?.()) w.restore();
-            w.show();
-            w.focus();
-            w.webContents?.send('app:navigate', 'chat');
-          } catch {}
-        },
-      });
-    }
-  }
-  const { powerMonitor: electronPowerMonitor, shell: electronShell } = require('electron');
-  const companionPresence = require('./companion-presence').createPresenceMonitor({
-    getIdleSeconds: () => {
-      try { return electronPowerMonitor?.getSystemIdleTime?.() || 0; } catch { return 0; }
-    },
+  const presenceScheduler = require('./presence-scheduler').createPresenceScheduler({
+    getMainWindow: () => deps.mainWindow,
+    getPetWindow: () => deps.petWindow,
     isBackendReady: () => Boolean(deps.backendReady),
     isScreenLocked: () => Boolean(deps.systemScreenLocked),
-    isMainFocused: () => Boolean(deps.mainWindow && !deps.mainWindow.isDestroyed() && deps.mainWindow.isFocused?.()),
-    isPetVisible: () => Boolean(deps.petWindow && !deps.petWindow.isDestroyed() && deps.petWindow.isVisible?.()),
     isChatBusy: () => Boolean(hostView.current().busy),
+    getAgentActivity: () => deps.getAgentActivity?.() || { running: false, phase: 'idle', lastFinishedAt: 0 },
     getPersonaId: () => currentPersonaId,
-    requestApi: (route, options) => deps.requestApi(route, { timeoutMs: 20000, ...options }),
-    sendPetBubble: (payload) => {
-      if (deps.petWindow && !deps.petWindow.isDestroyed()) {
-        deps.petWindow.webContents.send('pet:proactive-bubble', payload);
-      }
-    },
-    sendChatProactive: (payload) => deliverProactiveMessage(payload, { allowNotify: true }),
-    sendPetFocusMode: (muted) => {
-      if (deps.petWindow && !deps.petWindow.isDestroyed()) {
-        deps.petWindow.webContents.send('pet:focus-mode', Boolean(muted));
-      }
-    },
+    getPreferences: () => deps.preferences || {},
+    requestApi: (route, options) => deps.requestApi(route, options),
+    powerMonitor: electronPowerMonitor,
+    desktopCapturer: electronDesktopCapturer,
+    globalShortcut: electronGlobalShortcut,
+    notifier: proactiveNotifier,
+    screenPeek,
   });
-  companionPresence.start(10000);
-  let systemMonitorInFlight = false;
-  const systemMonitorTimer = setInterval(async () => {
-    if (systemMonitorInFlight || !deps.backendReady || deps.systemScreenLocked) return;
-    systemMonitorInFlight = true;
-    try {
-      const res = await deps.requestApi('/app/api/system/monitor/tick', {
-        method: 'POST',
-        timeoutMs: 15000,
-        body: JSON.stringify({ persona_id: currentPersonaId }),
-      });
-      if (res?.ok && res.action === 'alert' && res.text) {
-        const payload = {
-          thoughtId: String(res.alert_id || ''),
-          messageId: String(res.message_id || ''),
-          createdAt: Number(res.created_at || Date.now() / 1000),
-          text: String(res.text || ''),
-          emotion: String(res.emotion || 'calm'),
-          trigger: 'system_monitor',
-          personaId: currentPersonaId,
-          systemAlert: res.system_alert || null,
-        };
-        deliverProactiveMessage(payload, { allowNotify: true });
-        if (deps.petWindow && !deps.petWindow.isDestroyed() && deps.petWindow.isVisible?.()) {
-          deps.petWindow.webContents.send('pet:proactive-bubble', payload);
-        }
-      }
-    } catch { /* non-fatal monitor tick */ } finally {
-      systemMonitorInFlight = false;
-    }
-  }, 20000);
-  systemMonitorTimer.unref?.();
-  let desktopReminderInFlight = false;
-  const desktopReminderTimer = setInterval(async () => {
-    if (desktopReminderInFlight || !deps.backendReady) return;
-    desktopReminderInFlight = true;
-    try {
-      const res = await deps.requestApi('/app/api/reminders/tick', {
-        method: 'POST',
-        timeoutMs: 12000,
-        body: '{}',
-      });
-      if (res?.ok && Array.isArray(res.items)) {
-        for (const item of res.items) {
-          if (!item?.text) continue;
-          const payload = {
-            thoughtId: String(item.reminder_id || ''),
-            messageId: String(item.message_id || ''),
-            createdAt: Number(item.created_at || Date.now() / 1000),
-            text: String(item.text || ''),
-            emotion: 'joy',
-            trigger: 'desktop_reminder',
-            personaId: String(item.persona_id || currentPersonaId || ''),
-          };
-          deliverProactiveMessage(payload, { allowNotify: true });
-          if (deps.petWindow && !deps.petWindow.isDestroyed() && deps.petWindow.isVisible?.()) {
-            deps.petWindow.webContents.send('pet:proactive-bubble', payload);
-          }
-        }
-      }
-    } catch { /* non-fatal reminder tick */ } finally {
-      desktopReminderInFlight = false;
-    }
-  }, 20000);
-  desktopReminderTimer.unref?.();
-  let surfTickInFlight = false;
-  const surfIdleTimer = setInterval(async () => {
-    if (surfTickInFlight || !deps.backendReady || deps.systemScreenLocked || hostView.current().busy) return;
-    surfTickInFlight = true;
-    try {
-      const res = await deps.requestApi('/app/api/surf/tick', {
-        method: 'POST',
-        timeoutMs: 35000,
-        body: JSON.stringify({ persona_id: currentPersonaId, force: false }),
-      });
-      if (res?.ok && res.action === 'shared' && res.text) {
-        const payload = {
-          thoughtId: String(res.item?.id || ''),
-          messageId: String(res.message_id || ''),
-          createdAt: Number(res.created_at || Date.now() / 1000),
-          text: String(res.text || ''),
-          emotion: String(res.emotion || 'neutral'),
-          trigger: 'surf_share',
-          personaId: String(res.persona_id || currentPersonaId || ''),
-          surfCard: res.surf_card || null,
-        };
-        deliverProactiveMessage(payload, { allowNotify: true });
-        if (deps.petWindow && !deps.petWindow.isDestroyed() && deps.petWindow.isVisible?.()) {
-          deps.petWindow.webContents.send('pet:proactive-bubble', payload);
-        }
-      }
-    } catch { /* non-fatal idle surf tick */ } finally {
-      surfTickInFlight = false;
-    }
-  }, 300000);
-  surfIdleTimer.unref?.();
+  const deliverProactiveMessage = (payload, opts) => presenceScheduler.deliverProactive(payload, opts);
+  const syncPeekSettingsFromHost = (next) => presenceScheduler.syncPeekSettings(next);
+  presenceScheduler.start({ appWhenReady: deps.app?.whenReady?.() });
   deps.app.on?.('will-quit', () => {
-    clearInterval(systemMonitorTimer);
-    clearInterval(desktopReminderTimer);
-    clearInterval(surfIdleTimer);
-    companionPresence.stop();
-    proactiveNotifier.dismiss();
+    presenceScheduler.stop();
   });
   const observedWindows = new WeakSet();
   async function syncHostView() {
@@ -334,6 +203,7 @@ function registerChatIpc(ipcMain, deps) {
     const id = String(personaId || currentPersonaId || '');
     if (id && !/^p_[a-f0-9]{8}$/.test(id)) return { ok: false, error: '人设标识无效。' };
     try {
+      const agentActivity = deps.getAgentActivity?.() || null;
       const res = await deps.requestApi('/app/api/companion/proactive/tick', {
         method: 'POST',
         timeoutMs: 20000,
@@ -343,6 +213,7 @@ function registerChatIpc(ipcMain, deps) {
           focus_active: false,
           locked: false,
           deliver_to_chat: true,
+          ...(agentActivity?.running ? { agent_activity: agentActivity } : {}),
         }),
       });
       if (res?.ok && res.action === 'speak' && res.text) {
@@ -387,12 +258,14 @@ function registerChatIpc(ipcMain, deps) {
   });
   ipcMain.handle('companion:set-focus-mode', (event, enabled) => {
     if (!deps.isTrustedPetFrame?.(event) && !deps.isTrustedMainFrame(event)) return false;
-    return companionPresence.setManualFocus(Boolean(enabled));
+    return presenceScheduler.setManualFocus(Boolean(enabled));
   });
   ipcMain.handle('system-monitor:status', async (event) => {
     if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
     try {
-      return await deps.requestApi('/app/api/system/monitor/status', { timeoutMs: 8000 });
+      const res = await deps.requestApi('/app/api/system/monitor/status', { timeoutMs: 8000 });
+      if (res?.settings) syncPeekSettingsFromHost(res.settings);
+      return res;
     } catch {
       return { ok: false, error: '读取电脑监测状态失败。' };
     }
@@ -411,14 +284,102 @@ function registerChatIpc(ipcMain, deps) {
     if (typeof body.remove_whitelist === 'string') safe.remove_whitelist = body.remove_whitelist.slice(0, 64);
     if (body.mute_minutes != null) safe.mute_minutes = Number(body.mute_minutes);
     if (body.unmute === true) safe.unmute = true;
+    if (typeof body.activity_awareness === 'boolean') safe.activity_awareness = body.activity_awareness;
+    if (typeof body.screen_peek_on_mention === 'boolean') safe.screen_peek_on_mention = body.screen_peek_on_mention;
+    if (typeof body.screen_peek_hotkey === 'string') safe.screen_peek_hotkey = body.screen_peek_hotkey.trim().slice(0, 32);
+    if (typeof body.game_watch_enabled === 'boolean') safe.game_watch_enabled = body.game_watch_enabled;
     try {
-      return await deps.requestApi('/app/api/system/monitor/settings', {
+      const saved = await deps.requestApi('/app/api/system/monitor/settings', {
+        method: 'POST',
+        timeoutMs: 8000,
+        body: JSON.stringify(safe),
+      });
+      if (saved?.settings) syncPeekSettingsFromHost(saved.settings);
+      return saved;
+    } catch {
+      return { ok: false, error: '保存电脑监测设置失败。' };
+    }
+  });
+  ipcMain.handle('web-search:settings-get', async (event) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    try {
+      return await deps.requestApi('/app/api/web-search/settings', { timeoutMs: 8000 });
+    } catch {
+      return { ok: false, error: '读取联网搜索设置失败。' };
+    }
+  });
+  ipcMain.handle('web-search:settings-save', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const safe = {};
+    if (typeof body.enabled === 'boolean') safe.enabled = body.enabled;
+    if (typeof body.chat_lookup === 'boolean') safe.chat_lookup = body.chat_lookup;
+    if (typeof body.provider === 'string' && ['duckduckgo_html', 'deepseek', 'tavily'].includes(body.provider)) {
+      safe.provider = body.provider;
+    }
+    if (typeof body.deepseek_paid_enabled === 'boolean') safe.deepseek_paid_enabled = body.deepseek_paid_enabled;
+    if (typeof body.self_trigger === 'boolean') safe.self_trigger = body.self_trigger;
+    if (typeof body.allow_proxy === 'boolean') safe.allow_proxy = body.allow_proxy;
+    if (typeof body.deepseek_api_key === 'string' && body.deepseek_api_key.trim()) {
+      safe.deepseek_api_key = body.deepseek_api_key.trim().slice(0, 4096);
+    }
+    if (body.clear_deepseek_key === true) safe.clear_deepseek_key = true;
+    if (typeof body.tavily_api_key === 'string' && body.tavily_api_key.trim()) {
+      safe.tavily_api_key = body.tavily_api_key.trim().slice(0, 4096);
+    }
+    if (body.clear_tavily_key === true) safe.clear_tavily_key = true;
+    try {
+      return await deps.requestApi('/app/api/web-search/settings', {
         method: 'POST',
         timeoutMs: 8000,
         body: JSON.stringify(safe),
       });
     } catch {
-      return { ok: false, error: '保存电脑监测设置失败。' };
+      return { ok: false, error: '保存联网搜索设置失败。' };
+    }
+  });
+  ipcMain.handle('web-search:test', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const query = String(body.query || 'OpenAI').trim().slice(0, 80) || 'OpenAI';
+    try {
+      return await deps.requestApi('/app/api/web-search/test', {
+        method: 'POST',
+        timeoutMs: 15000,
+        body: JSON.stringify({ query }),
+      });
+    } catch {
+      return { ok: false, error: '测试搜索失败或超时。' };
+    }
+  });
+  ipcMain.handle('chat:peek-screen', async (event) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    if (!deps.backendReady) return { ok: false, error: '服务未就绪。' };
+    try {
+      const fg = await deps.requestApi('/app/api/system/monitor/foreground', { timeoutMs: 5000 });
+      if (fg?.settings) syncPeekSettingsFromHost(fg.settings);
+      if (presenceScheduler.getPeekSettings().screen_peek_on_mention === false) {
+        return { ok: false, skipped: true, reason: 'disabled' };
+      }
+      if (!fg?.ok || !fg.eligible || !fg.target) {
+        return { ok: false, skipped: true, reason: fg?.reason || 'no_target' };
+      }
+      const cap = await screenPeek.captureTargetWindow({
+        desktopCapturer: electronDesktopCapturer,
+        target: fg.target,
+      });
+      if (!cap?.ok || !cap.dataUrl) {
+        return { ok: false, skipped: true, reason: 'capture_unavailable' };
+      }
+      return {
+        ok: true,
+        dataUrl: cap.dataUrl,
+        label: fg.target.label || fg.target.title || '刚才的窗口',
+        title: fg.target.title || '',
+        isGaming: Boolean(fg.target.is_gaming),
+      };
+    } catch {
+      return { ok: false, skipped: true, reason: 'error' };
     }
   });
   ipcMain.handle('system-monitor:test', async (event, personaId) => {
@@ -810,6 +771,13 @@ function registerChatIpc(ipcMain, deps) {
         url: String(rawSurfCard.url || '').trim().slice(0, 500),
       }
       : null;
+    const rawPeek = payload?.screenPeek && typeof payload.screenPeek === 'object' ? payload.screenPeek : null;
+    const cleanScreenPeek = rawPeek
+      && typeof rawPeek.dataUrl === 'string'
+      && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawPeek.dataUrl)
+      && rawPeek.dataUrl.length <= 650_000
+      ? { data_url: rawPeek.dataUrl, label: String(rawPeek.label || '当前窗口').slice(0, 80) }
+      : null;
     const requestBodyObj = {
       text,
       mode,
@@ -819,6 +787,7 @@ function registerChatIpc(ipcMain, deps) {
       attachments: cleanAttachments,
       attachment_ids: attachmentIds.map(String),
       ...(cleanSurfCard ? { surf_card: cleanSurfCard } : {}),
+      ...(cleanScreenPeek ? { screen_peek: cleanScreenPeek } : {}),
       ...(payload?.agentEnabled === true ? { agent_enabled: true } : {}),
       ...(Array.isArray(payload?.agentSessions) && payload.agentSessions.length
         ? { agent_sessions: payload.agentSessions.slice(0, 8) }
@@ -872,6 +841,14 @@ function registerChatIpc(ipcMain, deps) {
                   delta: parsed.text,
                 });
               }
+            } else if (evtName === 'status' && typeof parsed?.text === 'string' && parsed.text) {
+              if (!event.sender.isDestroyed?.()) {
+                event.sender.send('chat:stream-status', {
+                  requestId: requestBodyObj.request_id,
+                  personaId,
+                  text: parsed.text.slice(0, 80),
+                });
+              }
             } else if (evtName === 'done' || evtName === 'error') {
               chatResult = parsed;
             }
@@ -922,6 +899,40 @@ function registerChatIpc(ipcMain, deps) {
     });
   });
 
+  ipcMain.handle('chat:polish-agent-prompt', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '未受信任的页面请求。' };
+    const data = payload && typeof payload === 'object' ? payload : {};
+    return deps.requestApi('/app/api/chat/polish-agent-prompt', {
+      method: 'POST',
+      timeoutMs: 45000,
+      body: JSON.stringify({
+        persona_id: String(data.personaId || ''),
+        draft: String(data.draft || '').slice(0, 3000),
+        target_label: String(data.targetLabel || '').slice(0, 120),
+        cwd: String(data.cwd || '').slice(0, 420),
+        attachments: Array.isArray(data.attachments)
+          ? data.attachments.slice(0, 8).map((item) => ({
+            name: String(item?.name || '').slice(0, 120),
+            local_path: String(item?.localPath || item?.local_path || '').slice(0, 300),
+          }))
+          : [],
+      }),
+    });
+  });
+
+  ipcMain.handle('chat:log-agent-dispatch', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '未受信任的页面请求。' };
+    const data = payload && typeof payload === 'object' ? payload : {};
+    return deps.requestApi('/app/api/chat/log-agent-dispatch', {
+      method: 'POST',
+      timeoutMs: 10000,
+      body: JSON.stringify({
+        persona_id: String(data.personaId || ''),
+        text: String(data.text || '').slice(0, 4000),
+      }),
+    });
+  });
+
   ipcMain.handle('surf:feed', async (event, params) => {
     if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
     const q = params && typeof params === 'object' ? params : {};
@@ -948,7 +959,7 @@ function registerChatIpc(ipcMain, deps) {
     try {
       return await deps.requestApi('/app/api/surf/refresh', {
         method: 'POST',
-        timeoutMs: 25000,
+        timeoutMs: 35000,
         body: JSON.stringify({ persona_id: id }),
       });
     } catch {
@@ -1595,6 +1606,47 @@ function registerChatIpc(ipcMain, deps) {
       });
     } catch {
       return { ok: false, error: '同步测试地标数据源失败。' };
+    }
+  });
+
+  const townSkins = require('./town-skins').createTownSkinsStore(deps.appDataDir || process.cwd());
+
+  ipcMain.handle('life-world:skins-list', async (event) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    try {
+      return townSkins.listSkins();
+    } catch {
+      return { ok: false, error: '读取自定义皮肤失败。' };
+    }
+  });
+
+  ipcMain.handle('life-world:skins-save', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    try {
+      return townSkins.saveSkin(payload && typeof payload === 'object' ? payload : {});
+    } catch {
+      return { ok: false, error: '保存自定义皮肤失败。' };
+    }
+  });
+
+  ipcMain.handle('life-world:skins-remove', async (event, slotKey) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    try {
+      return townSkins.removeSkin(typeof slotKey === 'object' ? slotKey?.slotKey : slotKey);
+    } catch {
+      return { ok: false, error: '还原默认贴图失败。' };
+    }
+  });
+
+  ipcMain.handle('life-world:skins-open-dir', async (event) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    try {
+      const dir = townSkins.ensureDir();
+      const openErr = await electronShell?.openPath?.(dir);
+      if (openErr) return { ok: false, error: openErr };
+      return { ok: true, dir };
+    } catch {
+      return { ok: false, error: '打开皮肤目录失败。' };
     }
   });
 

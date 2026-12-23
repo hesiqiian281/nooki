@@ -1102,6 +1102,69 @@ class LifeWorldV3Tests(unittest.TestCase):
         self.lw.set_world_brain_enabled(True)
         self.assertTrue(self.lw.is_world_brain_enabled())
 
+    def test_step9_celebration_events_and_theater_replay_metadata(self) -> None:
+        aid = "whale_phase3_cel"
+        t_day = 1796875200.0  # 2026-12-10 12:00:00 UTC+8
+        t_late = 1796925600.0  # 2026-12-11 02:00:00 UTC+8
+
+        self.lw.service.append_event(
+            aid,
+            "world_snapshot",
+            {"weather": {"timezone": "Asia/Shanghai", "condition": "clear", "label": "晴朗"}},
+            ts=t_day - 10.0,
+        )
+
+        # 1. DSH success celebration triggers once, respects 2-min cooldown, and projects cleanly
+        r1 = self.lw.trigger_celebration(aid, "dsh_success", title="修复攒批卡死", now_ts=t_day)
+        self.assertTrue(r1["triggered"])
+        self.assertEqual(r1["fx"], "fireworks_tea")
+        r1_dup = self.lw.trigger_celebration(aid, "dsh_success", title="马上再触发", now_ts=t_day + 30.0)
+        self.assertFalse(r1_dup["triggered"])
+        self.assertEqual(r1_dup["reason"], "cooldown")
+
+        st1 = self.lw.get_state(aid, now_ts=t_day + 35.0)
+        self.assertEqual(st1["last_celebration"]["kind"], "dsh_success")
+        self.assertEqual(st1["last_celebration"]["fx"], "fireworks_tea")
+        self.assertTrue(len(st1["last_celebration"]["egg_lines"]) >= 2)
+
+        # 2. Late night care skips daytime & locked screen, triggers once at 02:00, and obeys daily 1x cooldown
+        r_noon = self.lw.maybe_trigger_late_night_care(aid, locked=False, now_ts=t_day + 40.0)
+        self.assertFalse(r_noon["triggered"])
+        r_lock = self.lw.maybe_trigger_late_night_care(aid, locked=True, now_ts=t_late)
+        self.assertFalse(r_lock["triggered"])
+        r_late = self.lw.maybe_trigger_late_night_care(aid, locked=False, now_ts=t_late)
+        self.assertTrue(r_late["triggered"])
+        self.assertEqual(r_late["fx"], "emerald_lamp")
+        r_late2 = self.lw.maybe_trigger_late_night_care(aid, locked=False, now_ts=t_late + 600.0)
+        self.assertFalse(r_late2["triggered"])
+        self.assertEqual(r_late2["reason"], "already_cared_today")
+
+        # 3. Theater archive keeps scene + beats + source for 0-token Library Replay
+        self.lw.service.append_event(
+            aid,
+            "theater_started",
+            {
+                "scene_id": "th_replay_1",
+                "scene": "teashop",
+                "location": "teashop:booths",
+                "trigger_kind": "drink",
+                "trigger_title": "桂花乌龙试喝",
+                "participants": ["qwen", "claude"],
+                "beats": [
+                    {"actor": "qwen", "text": "三分糖热桂花乌龙来啦~", "emotion": "happy", "duration_sec": 5},
+                    {"actor": "claude", "text": "香气正好，适合配这本新书。", "emotion": "calm", "duration_sec": 5},
+                ],
+                "source": "offline",
+                "log_summary": "在奶茶店试喝了桂花乌龙。",
+            },
+            ts=t_late + 700.0,
+        )
+        st_final = self.lw.get_state(aid, now_ts=t_late + 710.0)
+        th_hist = st_final["theater_history"][-1]
+        self.assertEqual(th_hist["scene"], "teashop")
+        self.assertEqual(len(th_hist["beats"]), 2)
+        self.assertEqual(th_hist["source"], "offline")
+
 
 if __name__ == "__main__":
     unittest.main()

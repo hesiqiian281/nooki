@@ -259,7 +259,10 @@ function setPage(name) {
     window.whaleApp.discardWindowSnapshot().catch(() => {});
   }
   state.page = name;
-  if (name !== 'chat') window.whaleLifeTerrarium?.exitTownMode?.();
+  if (name !== 'chat') {
+    window.whaleLifeTerrarium?.exitTownMode?.();
+    flushBurstIfLeaving();
+  }
   state.chatBurst?.touch();
   document.querySelectorAll('.page').forEach((page) => page.classList.toggle('active', page.id === `page-${name}`));
   document.querySelectorAll('.nav-item[data-page]').forEach((button) => button.classList.toggle('active', button.dataset.page === name));
@@ -267,10 +270,12 @@ function setPage(name) {
     ? state.personaId ? `和${activePersonaName()}聊聊` : `默认会话${state.defaultPersonaName ? ' · ' + state.defaultPersonaName : ''}`
     : titles[name];
   if (name === 'console') loadConsole();
+  else if (previousPage === 'console' || state.consoleLoaded) scheduleConsoleUnload(15000);
   if (name === 'qq') { void refreshPreferences(); void refreshNapcatStatus(); }
   if (name === 'settings') {
     refreshPreferences();
     void loadSystemMonitorStatus();
+    void loadWebSearchSettings();
   }
   if (name === 'screen') refreshInspectableWindows();
   if (name === 'memory') {
@@ -1122,6 +1127,7 @@ async function selectPersona(id) {
   window.whaleR28WorkProgress?.clear();
   window.whaleSurf?.onPersonaChanged?.(id, state.personas.find((item) => item.id === id)?.name || activePersonaName());
   window.whaleLifeTerrarium?.onPersonaChanged?.(id, state.personas.find((item) => item.id === id)?.name || activePersonaName());
+  resetRecentChatAttachments();
   void window.whaleR27Daily?.refreshSettings();
   try { localStorage.setItem('desktop-persona-id', id); } catch { /* session-only fallback */ }
   clearQuote();
@@ -1139,6 +1145,18 @@ function applyPreferences(payload) {
   if ($('toggle-theme')) $('toggle-theme').textContent = payload.preferences.theme === 'light' ? '深色' : '白色';
   sendConsoleTheme();
   $('close-behavior').value = payload.preferences.closeBehavior;
+  if ($('low-memory-mode')) $('low-memory-mode').checked = payload.preferences.lowMemoryMode === true;
+  if ($('low-memory-mode-hint')) {
+    if (payload.lowMemoryRequiresRestart) {
+      $('low-memory-mode-hint').textContent = payload.preferences.lowMemoryMode
+        ? '已保存开启；完全退出并重新打开应用后生效（当前仍为 GPU 加速模式）。'
+        : '已保存关闭；完全退出并重新打开应用后恢复 GPU 硬件加速。';
+    } else if (payload.lowMemoryActive) {
+      $('low-memory-mode-hint').textContent = '当前已处于极限省内存模式（未启动 GPU 进程）；取消勾选并重启可恢复硬件加速。';
+    } else {
+      $('low-memory-mode-hint').textContent = '默认关闭；开启并重启应用后不启动 GPU 渲染进程，可再降约 120–160 MB 内存（像素小镇改由 CPU 软渲）';
+    }
+  }
   $('chat-channel-mode').value = payload.preferences.qqChannelEnabled ? 'desktop-qq' : 'desktop';
   $('computer-task-routing-enabled').checked = payload.preferences.computerTaskRoutingEnabled === true;
   $('chat-channel-note').textContent = payload.channelRequiresRestart
@@ -1195,6 +1213,7 @@ async function savePreferences() {
       ...Object.fromEntries(['r37Notify_reply','r37Notify_reminder','r37Notify_proactive','r37NotifyPreview'].map(key=>[key,$(key)?.checked===true])),
       theme: $('ui-theme').value,
       closeBehavior: $('close-behavior').value,
+      lowMemoryMode: $('low-memory-mode')?.checked === true,
       showPetOnStartup: $('show-pet-on-startup').checked,
       petDisplayId: $('pet-display').value,
       napcatDir: state.preferences?.napcatDir || '',
@@ -1210,7 +1229,10 @@ async function savePreferences() {
     });
     if (!result?.ok) throw new Error(result?.error || '保存失败');
     applyPreferences(result);
-    hint.textContent = result.channelRequiresRestart ? '已保存；重启本机服务后通道设置生效' : '已保存';
+    const restartNotes = [];
+    if (result.channelRequiresRestart) restartNotes.push('重启本机服务后通道设置生效');
+    if (result.lowMemoryRequiresRestart) restartNotes.push('完全退出并重开应用后极限省内存模式生效');
+    hint.textContent = restartNotes.length ? `已保存；${restartNotes.join('，')}` : '已保存';
     showToast(hint.textContent);
     await refreshNapcatStatus();
   } catch (error) {
@@ -1270,7 +1292,38 @@ async function showNapcatQr() {
   }
 }
 
+let consoleUnloadTimer = null;
+
+function cancelConsoleUnload() {
+  if (consoleUnloadTimer) {
+    clearTimeout(consoleUnloadTimer);
+    consoleUnloadTimer = null;
+  }
+}
+
+function unloadConsoleFrame() {
+  cancelConsoleUnload();
+  if (state.page === 'console' || state.consoleDirty) return;
+  const frame = $('console-frame');
+  if (!frame || !state.consoleLoaded) return;
+  try {
+    frame.src = 'about:blank';
+    delete frame.dataset.consoleOrigin;
+  } catch { /* ignore */ }
+  state.consoleLoaded = false;
+}
+
+function scheduleConsoleUnload(delayMs = 15000) {
+  cancelConsoleUnload();
+  if (!state.consoleLoaded || state.consoleDirty || state.page === 'console') return;
+  consoleUnloadTimer = setTimeout(() => {
+    consoleUnloadTimer = null;
+    unloadConsoleFrame();
+  }, delayMs);
+}
+
 function loadConsole(forceReload = false) {
+  cancelConsoleUnload();
   if (forceReload && state.consoleDirty && !window.confirm('关系阶段草稿尚未保存，确认重新加载并放弃草稿吗？')) return;
   if (!state.baseUrl) return;
   const frame = $('console-frame');
@@ -1285,17 +1338,19 @@ function loadConsole(forceReload = false) {
 }
 
 function sendConsoleTheme() {
-  if (!state.baseUrl) return;
+  if (!state.baseUrl || !state.consoleLoaded) return;
   $('console-frame').contentWindow?.postMessage({ type: 'whale-theme', theme: state.preferences?.theme || 'deepsea' }, new URL(state.baseUrl).origin);
 }
 
 function openRelationshipManagement() {
+  cancelConsoleUnload();
   if (!state.baseUrl) { showToast('后台还未就绪，请稍后重试。'); return; }
   if (state.consoleDirty && !window.confirm('阶段草稿尚未保存，确认放弃草稿并切换角色吗？')) return;
   setPage('console');
   const frame = $('console-frame');
   frame.src = `${state.baseUrl}/console?${new URLSearchParams({ persona_id: state.personaId, theme: state.preferences?.theme || 'deepsea' })}#tab-f_relation`;
   frame.dataset.consoleOrigin = `${state.baseUrl}/console`;
+  state.consoleLoaded = true;
   state.consoleDirty = false;
 }
 
@@ -1372,6 +1427,11 @@ function appendMessage(role, text, timestamp = null, messageId = '', quote = nul
   const welcome = $('welcome');
   if (welcome) welcome.hidden = true;
   const row = options.replaceRow || document.createElement('article');
+  const typingOriginRect = role === 'assistant' && options.animate
+    ? (options.fromRect || (options.replaceRow
+      ? window.whaleChatDelivery?.measureRect?.(options.replaceRow.querySelector?.('.typing-bubble'))
+      : null))
+    : null;
   if (options.replaceRow) {
     row.replaceChildren(); row.removeAttribute('aria-busy'); row.removeAttribute('aria-label');
   }
@@ -1409,7 +1469,7 @@ function appendMessage(role, text, timestamp = null, messageId = '', quote = nul
     bubble.append(quoted);
   }
   const effectiveReplyParts = role === 'assistant'
-    ? (isChatBubbleSplitEnabled() ? options.replyParts : null)
+    ? ((typeof isChatBubbleSplitEnabled !== 'function' || isChatBubbleSplitEnabled()) ? options.replyParts : null)
     : options.userParts;
   const bubbles = window.whaleChatPresentation.renderText(document, bubble, text,
     effectiveReplyParts, role === 'user', undefined, attachments,
@@ -1594,6 +1654,14 @@ function appendMessage(role, text, timestamp = null, messageId = '', quote = nul
     wrap.append(...bubbles);
     if (surfCardEl) wrap.append(surfCardEl);
   }
+  let peekTagEl = null;
+  if (options.screenPeek) {
+    const peekTag = document.createElement('div');
+    peekTag.className = 'chat-screen-peek-tag';
+    peekTag.textContent = `👁️ 刚才瞄了一眼：${String(options.screenPeek).slice(0, 48)}`;
+    wrap.append(peekTag);
+    peekTagEl = peekTag;
+  }
   wrap.append(actions);
   if (role === 'assistant') {
     const lookup = window.whaleChatPresentation.renderWebLookup(document, options.webLookup);
@@ -1639,8 +1707,37 @@ function appendMessage(role, text, timestamp = null, messageId = '', quote = nul
   }
   row.append(avatar, wrap);
   messageList.append(row);
+  if (role === 'user' && options.animate && !options.replaceRow) {
+    row.classList.add('message-user-entering');
+    bubbles.forEach((item) => item.classList?.add('bubble-user-arriving'));
+    if (surfCardEl) surfCardEl.classList?.add('bubble-user-arriving');
+    actions.classList?.add('actions-arriving');
+  }
   const textDelivery = role === 'assistant' && options.animate && window.whaleChatDelivery
-    ? window.whaleChatDelivery.present(row, bubbles, actions, { list: messageList, current: options.current }) : null;
+    ? window.whaleChatDelivery.present(row, bubbles, actions, {
+      list: messageList,
+      current: options.current,
+      fromRect: typingOriginRect,
+      alreadyShownCount: options.alreadyShownCount || 0,
+      initialDelayMs: options.initialDelayMs || 0,
+    }) : null;
+  if (role === 'assistant' && textDelivery && bubbles.length > 1) {
+    if (surfCardEl) {
+      surfCardEl.hidden = true;
+      void textDelivery.finished.then((shown) => {
+        if (shown && row.isConnected) {
+          surfCardEl.hidden = false;
+          surfCardEl.classList.add('bubble-arriving');
+        }
+      });
+    }
+    if (peekTagEl) {
+      peekTagEl.hidden = true;
+      void textDelivery.finished.then((shown) => {
+        if (shown && row.isConnected) peekTagEl.hidden = false;
+      });
+    }
+  }
   if (role === 'assistant' && options.stickerId) {
     const sticker = document.createElement('div'); sticker.className = 'r28-message-sticker'; wrap.append(sticker);
     const stickerPersona = state.personaId, stickerScope = historyScope();
@@ -2060,11 +2157,12 @@ async function queueGalleryImage(payload, context) {
   return added.some(item => state.attachments.includes(item));
 }
 function openOriginalGalleryManager() {
+  cancelConsoleUnload();
   if (!state.baseUrl) { showToast('后台还未就绪，请稍后重试。'); return; }
   if (state.consoleDirty && !window.confirm('阶段草稿尚未保存，确认放弃草稿并打开原图库管理吗？')) return;
   setPage('console');
   const frame = $('console-frame'); frame.src = state.baseUrl + '/console#tab-gallery';
-  frame.dataset.consoleOrigin = state.baseUrl + '/console'; state.consoleDirty = false;
+  frame.dataset.consoleOrigin = state.baseUrl + '/console'; state.consoleLoaded = true; state.consoleDirty = false;
 }
 
 function readFileAsDataUrl(file) {
@@ -2106,6 +2204,7 @@ async function addImages(fileList, { current = () => true } = {}) {
           kind: 'image',
           size: file.size,
           data_url: dataUrl,
+          localPath: resolveLocalFilePath(file),
         };
         state.attachments.push(item); added.push(item);
       } catch {
@@ -2165,6 +2264,7 @@ async function addFiles(fileList) {
         name: name.slice(0, 100), type: file.type || 'application/octet-stream',
         kind: candidate.kind,
         size: file.size, file, status: 'queued',
+        localPath: resolveLocalFilePath(file),
       };
       state.attachments.push(item);
       renderAttachmentList();
@@ -2201,7 +2301,8 @@ async function chooseAndUploadVideo(file = null) {
       showToast(result?.error || '视频上传失败。');
       return;
     }
-    state.attachments.push({ ...result.attachment, status: 'uploaded' });
+    const localPath = file ? resolveLocalFilePath(file) : '';
+    state.attachments.push({ ...result.attachment, status: 'uploaded', ...(localPath ? { localPath } : {}) });
     renderAttachmentList();
   } catch {
     showToast('视频上传失败，请检查服务状态和磁盘空间。');
@@ -2933,6 +3034,9 @@ async function loadSystemMonitorStatus() {
     const m = res.metrics || {};
     if ($('sysmon-enabled')) $('sysmon-enabled').checked = cfg.enabled !== false;
     if ($('sysmon-activity-awareness')) $('sysmon-activity-awareness').checked = cfg.activity_awareness !== false;
+    if ($('sysmon-peek-on-mention')) $('sysmon-peek-on-mention').checked = cfg.screen_peek_on_mention !== false;
+    if ($('sysmon-peek-hotkey')) $('sysmon-peek-hotkey').value = String(cfg.screen_peek_hotkey ?? 'Alt+Shift+S');
+    if ($('sysmon-game-watch')) $('sysmon-game-watch').checked = cfg.game_watch_enabled === true;
     if ($('sysmon-mem-pct')) $('sysmon-mem-pct').value = String(cfg.mem_pct || 90);
     if ($('sysmon-cpu-pct')) $('sysmon-cpu-pct').value = String(cfg.cpu_pct || 90);
     if ($('sysmon-disk-gb')) $('sysmon-disk-gb').value = String(cfg.disk_gb || 10);
@@ -2983,6 +3087,9 @@ function wireSystemMonitorControls() {
     const res = await window.whaleApp.saveSystemMonitorSettings?.({
       enabled: Boolean($('sysmon-enabled')?.checked),
       activity_awareness: Boolean($('sysmon-activity-awareness')?.checked),
+      screen_peek_on_mention: Boolean($('sysmon-peek-on-mention')?.checked),
+      screen_peek_hotkey: String($('sysmon-peek-hotkey')?.value || '').trim(),
+      game_watch_enabled: Boolean($('sysmon-game-watch')?.checked),
       mem_pct: Number($('sysmon-mem-pct')?.value || 90),
       cpu_pct: Number($('sysmon-cpu-pct')?.value || 90),
       disk_gb: Number($('sysmon-disk-gb')?.value || 10),
@@ -3004,6 +3111,118 @@ function wireSystemMonitorControls() {
   });
 }
 wireSystemMonitorControls();
+
+function syncWebSearchProviderRows() {
+  const prov = String($('web-search-provider')?.value || 'duckduckgo_html');
+  const dsRow = $('web-search-deepseek-row');
+  const tvRow = $('web-search-tavily-row');
+  const proxyRow = $('web-search-proxy-row');
+  if (dsRow) dsRow.hidden = prov !== 'deepseek';
+  if (tvRow) tvRow.hidden = prov !== 'tavily';
+  if (proxyRow) proxyRow.hidden = prov !== 'duckduckgo_html';
+}
+
+async function loadWebSearchSettings() {
+  if (!window.whaleApp.getWebSearchSettings || state.backendReady === false) return;
+  try {
+    const res = await window.whaleApp.getWebSearchSettings();
+    if (!res?.ok) return;
+    if ($('web-search-enabled')) $('web-search-enabled').checked = Boolean(res.enabled && res.chat_lookup);
+    if ($('web-search-self-trigger')) $('web-search-self-trigger').checked = res.self_trigger !== false;
+    if ($('web-search-provider')) $('web-search-provider').value = res.provider || 'duckduckgo_html';
+    if ($('web-search-allow-proxy')) $('web-search-allow-proxy').checked = Boolean(res.allow_proxy);
+    const dsInput = $('web-search-deepseek-key');
+    if (dsInput) {
+      dsInput.value = '';
+      dsInput.placeholder = res.has_deepseek_key
+        ? `已保存：${res.deepseek_key_masked}（留空不改）`
+        : (res.main_is_official_deepseek ? '留空将复用主 DeepSeek Key' : 'sk-...（仅用于搜索）');
+    }
+    const dsHint = $('web-search-deepseek-hint');
+    if (dsHint) {
+      dsHint.textContent = res.has_deepseek_key
+        ? `已配置独立搜索 Key（${res.deepseek_key_masked}），主聊天可用任意 RP 模型`
+        : (res.main_is_official_deepseek
+          ? '未填独立 Key；当前主模型为官方 DeepSeek，将自动复用主 Key'
+          : '单独给搜索用的 DeepSeek Key；填后即使主聊天用 Gemini/Claude 等也能独立搜索');
+    }
+    const tvInput = $('web-search-tavily-key');
+    if (tvInput) {
+      tvInput.value = '';
+      tvInput.placeholder = res.has_tavily_key
+        ? `已保存：${res.tavily_key_masked}（留空不改）`
+        : 'tvly-...（仅用于搜索）';
+    }
+    const tvHint = $('web-search-tavily-hint');
+    if (tvHint) {
+      tvHint.textContent = res.has_tavily_key
+        ? `已配置 Tavily Key（${res.tavily_key_masked}）`
+        : '每月 1000 次免费额度；留空不覆盖已保存密钥';
+    }
+    const st = $('web-search-status');
+    if (st) {
+      const label = res.provider === 'deepseek'
+        ? (res.has_deepseek_key || res.main_is_official_deepseek ? 'DeepSeek Search 就绪' : 'DeepSeek Search（待填写独立 Key）')
+        : res.provider === 'tavily'
+          ? (res.has_tavily_key ? 'Tavily Search 就绪' : 'Tavily Search（待填写 Key）')
+          : 'DuckDuckGo 免 Key';
+      st.textContent = (res.enabled && res.chat_lookup) ? `当前：${label}` : '当前已关闭聊天联网查证';
+    }
+    syncWebSearchProviderRows();
+  } catch { /* non-fatal */ }
+}
+
+function wireWebSearchControls() {
+  const statusEl = $('web-search-status');
+  const setMsg = (txt) => { if (statusEl) statusEl.textContent = txt; };
+  $('web-search-provider')?.addEventListener('change', syncWebSearchProviderRows);
+  $('web-search-save')?.addEventListener('click', async () => {
+    const provider = String($('web-search-provider')?.value || 'duckduckgo_html');
+    const enabled = Boolean($('web-search-enabled')?.checked);
+    const payload = {
+      enabled,
+      chat_lookup: enabled,
+      provider,
+      deepseek_paid_enabled: provider === 'deepseek',
+      self_trigger: Boolean($('web-search-self-trigger')?.checked),
+      allow_proxy: Boolean($('web-search-allow-proxy')?.checked),
+    };
+    const dsKey = String($('web-search-deepseek-key')?.value || '').trim();
+    if (dsKey) payload.deepseek_api_key = dsKey;
+    const tvKey = String($('web-search-tavily-key')?.value || '').trim();
+    if (tvKey) payload.tavily_api_key = tvKey;
+    const res = await window.whaleApp.saveWebSearchSettings?.(payload);
+    setMsg(res?.ok ? '联网搜索设置已保存（立即生效）。' : (res?.error || '保存失败'));
+    if (res?.ok) void loadWebSearchSettings();
+  });
+  $('web-search-deepseek-clear')?.addEventListener('click', async () => {
+    const res = await window.whaleApp.saveWebSearchSettings?.({ clear_deepseek_key: true });
+    setMsg(res?.ok ? '已清除独立 DeepSeek Search Key。' : (res?.error || '清除失败'));
+    if (res?.ok) void loadWebSearchSettings();
+  });
+  $('web-search-tavily-clear')?.addEventListener('click', async () => {
+    const res = await window.whaleApp.saveWebSearchSettings?.({ clear_tavily_key: true });
+    setMsg(res?.ok ? '已清除 Tavily Key。' : (res?.error || '清除失败'));
+    if (res?.ok) void loadWebSearchSettings();
+  });
+  $('web-search-test')?.addEventListener('click', async () => {
+    const btn = $('web-search-test');
+    if (btn) btn.disabled = true;
+    setMsg('正在测试搜索连通性…');
+    try {
+      const res = await window.whaleApp.testWebSearch?.('OpenAI');
+      if (res?.ok) {
+        setMsg(`连通成功（${res.provider || 'search'} · ${res.source_count} 条 · ${res.elapsed_ms}ms）：${String(res.first_title || '').slice(0, 36)}`);
+      } else {
+        setMsg(`测试未通过：${res?.error || '请检查 Key 或网络'}`);
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+  syncWebSearchProviderRows();
+}
+wireWebSearchControls();
 
 async function loadHistory() {
   if (state.busy || state.chatBurst?.state().count || state.burstSending || state.uploading || state.attachmentDeletions) return;
@@ -3069,6 +3288,7 @@ async function loadHistory() {
         replyProtocol: row.reply_protocol,
         systemAlert: row.system_alert || null,
         surfCard: row.surf_card || null,
+        screenPeek: row.screen_peek || '',
       });
       if (row.recalled === true) window.whaleMessageInteractions?.recalled(historyRow, chatScope(), row.message_id);
       if (row.role === 'user' && row.reply_missing === true) historyRow.classList.add('reply-missing');
@@ -3142,6 +3362,40 @@ function renderMemoryProposal(row, proposal, personaId) {
   (row.querySelector?.('.bubble-wrap') || row).appendChild(card);
 }
 
+const SCREEN_PEEK_INTENT_RE = /(?:(?:你|帮我|给我)?(?:看|瞅|瞧|瞄)(?:一下|下|看|一眼)?(?:我)?(?:电脑|屏幕|画面|窗口|界面|桌面|报错|页面|游戏|这辆|这台|这把|这局|这个界面|这个画面|这车)|(?:屏幕|画面|窗口)(?:上|里)(?:这个|这|怎么|啥|什么)|(?:瞄|瞅|瞧)一眼)/;
+const SCREEN_PEEK_NEG_RE = /(?:不要|不用|别|别看|不许|无需).{0,6}(?:看屏幕|瞄|截屏|看画面)/;
+function shouldAutoPeekScreen(rawText) {
+  const clean = String(rawText || '').trim();
+  if (!clean || clean.length > 240) return false;
+  if (SCREEN_PEEK_NEG_RE.test(clean)) return false;
+  return SCREEN_PEEK_INTENT_RE.test(clean);
+}
+
+function shouldRevealLiveStream(buffer, mode) {
+  if (!isChatBubbleSplitEnabled()) return true;
+  if (mode !== 'companion' && mode !== 'hybrid') return true;
+  const text = String(buffer || '').trim();
+  if (!text) return false;
+  if (text.length > 600) return true;
+  if (/```|~~~|https?:\/\/|www\.|\r|\[CQ:/i.test(text)) return true;
+  if (/(?:^|\n)\s*(?:[-*+•·]\s|\d+[.)、]\s*|[#>|])/.test(text)) return true;
+  if (text.length > 285) {
+    const sepIdx = text.indexOf('\n\n');
+    if (sepIdx < 3) return true;
+    const firstPara = text.slice(0, sepIdx);
+    if (firstPara !== firstPara.trim()) return true;
+  }
+  return false;
+}
+
+function pulseSendButton() {
+  const btn = $('send-button');
+  if (!btn?.classList) return;
+  btn.classList.remove('is-sending-pop');
+  void btn.offsetWidth;
+  btn.classList.add('is-sending-pop');
+}
+
 async function sendMessage(event, queued = null) {
   event?.preventDefault();
   if (state.busy || state.relationBusy || state.uploading) return;
@@ -3173,8 +3427,9 @@ async function sendMessage(event, queued = null) {
   const quoteId = queued ? queued.quote?.messageId || '' : state.quote?.messageId || '';
   const optimistic = appendMessage(
     'user', text, Date.now() / 1000, '', quoted, pendingAttachments,
-    { scroll: true, userParts: queued?.userParts || queued?.parts, surfCard: pendingSurfShare, replaceRow: queued?.rows[0] },
+    { scroll: true, userParts: queued?.userParts || queued?.parts, surfCard: pendingSurfShare, replaceRow: queued?.rows[0], animate: !queued },
   );
+  if (!queued) pulseSendButton();
   queued?.rows.slice(1).forEach(row => row.remove());
   state.burstSending = Boolean(queued);
   const pendingRow = window.whaleChatDelivery?.waiting(document, $('message-list'), activePersonaName());
@@ -3182,6 +3437,27 @@ async function sendMessage(event, queued = null) {
   if (pendingRow && window.whaleChatScroll.shouldFollowChatAppend($('message-list'))) $('message-list').scrollTop = $('message-list').scrollHeight;
   let source = currentPetSource();
   try {
+    let ephemeralScreenPeek = null;
+    if (!pendingAttachments.length && !quoted && !pendingSurfShare && shouldAutoPeekScreen(text)) {
+      try {
+        const peekRes = await window.whaleApp.peekScreenCapture?.();
+        if (peekRes?.ok && peekRes.dataUrl) {
+          ephemeralScreenPeek = {
+            dataUrl: peekRes.dataUrl,
+            label: String(peekRes.label || peekRes.title || '刚才的窗口').slice(0, 80),
+          };
+          const wrapEl = optimistic.querySelector('.bubble-wrap');
+          if (wrapEl && !wrapEl.querySelector('.chat-screen-peek-tag')) {
+            const peekTag = document.createElement('div');
+            peekTag.className = 'chat-screen-peek-tag';
+            peekTag.textContent = `👁️ 刚才瞄了一眼：${ephemeralScreenPeek.label.slice(0, 48)}`;
+            const actEl = wrapEl.querySelector('.message-actions');
+            if (actEl) wrapEl.insertBefore(peekTag, actEl);
+            else wrapEl.append(peekTag);
+          }
+        }
+      } catch { /* non-fatal silent peek */ }
+    }
     const payload = rememberChatRequest({
       text,
       personaId: state.personaId,
@@ -3192,6 +3468,7 @@ async function sendMessage(event, queued = null) {
       attachmentIds: pendingAttachments.filter((item) => item.kind !== 'image')
         .map(({ attachment_id }) => attachment_id),
       ...(pendingSurfShare ? { surfCard: pendingSurfShare } : {}),
+      ...(ephemeralScreenPeek ? { screenPeek: ephemeralScreenPeek } : {}),
       ...(window.whaleAgentDrawer?.autoDispatchEnabled?.()
         ? {
           agentEnabled: true,
@@ -3204,7 +3481,135 @@ async function sendMessage(event, queued = null) {
     source = currentPetSource();
     void petActivity('thinking', $('chat-mode').value === 'work' ? 'calm' : 'neutral', false, source);
     window.dispatchEvent(new CustomEvent('whale:chat-sent', { detail: { personaId: payload.personaId } }));
-    const result = await window.whaleApp.send(payload);
+    const replyMode = String(payload.mode || 'hybrid');
+    const holdStreamForSplit = isChatBubbleSplitEnabled()
+      && (replyMode === 'companion' || replyMode === 'hybrid');
+    const reducedMotion = Boolean(
+      document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+    );
+    let revealedLiveStream = false;
+    let sawFirstDelta = false;
+    let streamBuffer = '';
+    let streamTextEl = null;
+    const ensureLiveBubble = (remainingText, committedCount) => {
+      if (streamTextEl || !pendingRow?.isConnected) return;
+      const wrap = pendingRow.querySelector('.bubble-wrap');
+      if (!wrap) return;
+      const typingEl = wrap.querySelector('.typing-bubble');
+      const typingRect = window.whaleChatDelivery?.measureRect?.(typingEl) || null;
+      const list = $('message-list');
+      const follow = list && window.whaleChatScroll?.shouldFollowChatAppend(list);
+      let targetBubble = typingEl;
+      if (targetBubble) {
+        targetBubble.classList.remove('typing-bubble', 'is-continuation', 'is-steady');
+        targetBubble.removeAttribute?.('aria-hidden');
+        targetBubble.replaceChildren();
+      } else {
+        targetBubble = document.createElement('div');
+        targetBubble.className = 'bubble';
+        wrap.append(targetBubble);
+      }
+      if (committedCount > 0) {
+        targetBubble.setAttribute('data-avatar', activePersonaName().slice(0, 1));
+      }
+      streamTextEl = document.createElement('div');
+      streamTextEl.className = 'bubble-text';
+      streamTextEl.textContent = remainingText;
+      targetBubble.append(streamTextEl);
+      revealedLiveStream = true;
+      if (!reducedMotion) window.whaleChatDelivery?.popFromRect?.(targetBubble, typingRect);
+      else targetBubble.classList?.add('bubble-arriving');
+      if (follow) list.scrollTop = list.scrollHeight;
+    };
+    const updateLiveBubble = (remainingText) => {
+      if (!streamTextEl || !pendingRow?.isConnected) return;
+      const list = $('message-list');
+      const follow = list && window.whaleChatScroll?.shouldFollowChatAppend(list);
+      streamTextEl.textContent = remainingText;
+      if (follow) list.scrollTop = list.scrollHeight;
+    };
+    const streamSplitter = pendingRow && window.whaleChatDelivery?.createStreamSplitter
+      ? window.whaleChatDelivery.createStreamSplitter({
+        enabled: holdStreamForSplit,
+        mode: replyMode,
+        minGapMs: reducedMotion ? 0 : undefined,
+        onCommitBubble(partText, index) {
+          if (!pendingRow?.isConnected) return;
+          const wrap = pendingRow.querySelector('.bubble-wrap');
+          if (!wrap) return;
+          const typingEl = wrap.querySelector('.typing-bubble');
+          const originRect = window.whaleChatDelivery?.measureRect?.(typingEl) || null;
+          const list = $('message-list');
+          const follow = list && window.whaleChatScroll?.shouldFollowChatAppend(list);
+          const nextBubble = document.createElement('div');
+          nextBubble.className = 'bubble';
+          if (index > 0) {
+            nextBubble.setAttribute('data-avatar', activePersonaName().slice(0, 1));
+          }
+          if (window.whaleChatPresentation?.renderText) {
+            window.whaleChatPresentation.renderText(
+              document, nextBubble, partText, null, false, undefined, [], { richMarkdown: true },
+            );
+          } else {
+            const body = document.createElement('div');
+            body.className = 'bubble-text';
+            body.textContent = partText;
+            nextBubble.append(body);
+          }
+          if (typingEl?.replaceWith) typingEl.replaceWith(nextBubble);
+          else {
+            typingEl?.remove?.();
+            wrap.append(nextBubble);
+          }
+          if (!reducedMotion) window.whaleChatDelivery?.popFromRect?.(nextBubble, originRect);
+          else nextBubble.classList?.add('bubble-arriving');
+          const contPill = window.whaleChatDelivery?.createContinuationTyping?.(document);
+          if (contPill) wrap.append(contPill);
+          if (follow) list.scrollTop = list.scrollHeight;
+        },
+        onFallbackLive(remainingText, committedCount) {
+          ensureLiveBubble(remainingText, committedCount);
+        },
+        onLiveUpdate(remainingText) {
+          updateLiveBubble(remainingText);
+        },
+      })
+      : null;
+    const unsubStatus = pendingRow ? window.whaleApp.onChatStreamStatus?.((ev) => {
+      if (!ev || ev.requestId !== payload.requestId || revealedLiveStream
+          || (streamSplitter?.committedParts?.().length > 0) || !pendingRow.isConnected) return;
+      const labelEl = pendingRow.querySelector('.typing-label');
+      if (labelEl) labelEl.textContent = ev.text;
+    }) : null;
+    const unsubDelta = pendingRow ? window.whaleApp.onChatStreamDelta?.((ev) => {
+      if (!ev || ev.requestId !== payload.requestId || !pendingRow.isConnected) return;
+      if (!sawFirstDelta) {
+        sawFirstDelta = true;
+        if (!revealedLiveStream && !(streamSplitter?.committedParts?.().length > 0)) {
+          const labelEl = pendingRow.querySelector('.typing-label');
+          if (labelEl && labelEl.textContent !== '正在回复') labelEl.textContent = '正在回复';
+        }
+      }
+      if (streamSplitter) {
+        streamSplitter.feed(ev.delta);
+        return;
+      }
+      streamBuffer += ev.delta;
+      if (!revealedLiveStream) {
+        if (holdStreamForSplit && !shouldRevealLiveStream(streamBuffer, replyMode)) return;
+        ensureLiveBubble(streamBuffer, 0);
+      } else {
+        updateLiveBubble(streamBuffer);
+      }
+    }) : null;
+    let result;
+    try {
+      result = await window.whaleApp.send(payload);
+    } finally {
+      unsubStatus?.();
+      unsubDelta?.();
+      streamSplitter?.dispose?.();
+    }
     window.dispatchEvent(new CustomEvent('whale:chat-replied', { detail: { personaId: payload.personaId, ok: Boolean(result?.ok) } }));
     if (!result?.ok) {
       pendingRow?.remove();
@@ -3235,9 +3640,33 @@ async function sendMessage(event, queued = null) {
     renderAttachmentList();
     if (!queued) clearQuote();
     if (!queued) clearSurfShare();
+    rememberRecentChatAttachments(pendingAttachments, payload.personaId);
+    const willSplitParts = isChatBubbleSplitEnabled()
+      && Array.isArray(result.reply_parts) && result.reply_parts.length > 1;
+    const liveCommitted = streamSplitter ? streamSplitter.committedParts() : [];
+    const liveFallback = Boolean(streamSplitter?.isLiveFallback?.()) || revealedLiveStream;
+    let matchedPrefix = 0;
+    if (willSplitParts && !liveFallback && liveCommitted.length > 0) {
+      while (
+        matchedPrefix < liveCommitted.length
+        && matchedPrefix < result.reply_parts.length
+        && liveCommitted[matchedPrefix] === result.reply_parts[matchedPrefix]
+      ) {
+        matchedPrefix += 1;
+      }
+    }
+    const minGapMs = window.whaleChatDelivery?.MIN_LIVE_BUBBLE_GAP_MS ?? 360;
+    const elapsedSinceLivePop = matchedPrefix > 0 && streamSplitter?.lastPopAt?.()
+      ? Math.max(0, Date.now() - streamSplitter.lastPopAt())
+      : minGapMs;
+    const initialDelayMs = matchedPrefix > 0 ? Math.max(0, minGapMs - elapsedSinceLivePop) : 0;
+    const shouldAnimateReply = liveFallback
+      ? (willSplitParts && matchedPrefix > 0)
+      : (willSplitParts || liveCommitted.length === 0);
     const assistantRow = appendMessage('assistant', result.text, result.created_at, result.message_id,
       null, [], { emotion: result.emotion || '', replyParts: result.reply_parts, memoryNotice: result.memory_notice, webLookup: result.web_lookup, stickerId: result.sticker_id, stickerNotice: result.sticker_notice, replyProtocol: result.reply_protocol,
-        replaceRow: pendingRow, animate: true,
+        replaceRow: pendingRow, animate: shouldAnimateReply,
+        alreadyShownCount: matchedPrefix, initialDelayMs,
         current: () => replyPersona === state.personaId && replyGeneration === state.historyGeneration });
     if (result.work_receipt) assistantRow.append(window.whaleR24Work.render(document,result.work_receipt));
     if (result.memory_proposal) renderMemoryProposal(assistantRow, result.memory_proposal, payload.personaId);
@@ -3246,9 +3675,9 @@ async function sendMessage(event, queued = null) {
       const dispatchSpec = result.agent_task;
       const dispatchUserText = text;
       const dispatchMode = payload.mode;
-      const dispatchImages = pendingAttachments
-        .filter((item) => item.kind === 'image' && item.data_url)
-        .map(({ data_url, name }) => ({ data_url, name: name || '' }));
+      const collected = collectAgentAttachments(pendingAttachments);
+      const dispatchImages = collected.images;
+      const dispatchFiles = resolveAgentDispatchFiles(pendingAttachments, replyPersona);
       const dispatchChatContext = buildAgentChatContext(dispatchUserText, pendingAttachments);
       const executeAndNarrate = async (targetChoice) => {
         const chosenAction = targetChoice.action ?? (dispatchSpec.action || '');
@@ -3271,6 +3700,7 @@ async function sendMessage(event, queued = null) {
           personaId: replyPersona,
           chatContext: dispatchChatContext,
           images: dispatchImages,
+          attachments: dispatchFiles,
         });
         if (runRes?.interjected === true || runRes?.action === 'cancel') return;
         // Layer-3 safety fallback: if host guard rejects unknown_session or cwd_mismatch, show picker!
@@ -3286,17 +3716,28 @@ async function sendMessage(event, queued = null) {
           output: '',
           error: runRes?.error || '',
         };
-        const narrated = await window.whaleApp.narrateAgentResult?.({
-          personaId: replyPersona,
-          mode: dispatchMode,
-          userPrompt: dispatchUserText,
-          agentPrompt: dispatchSpec.prompt,
-          status: task.status,
-          cwd: task.cwd || '',
-          output: task.output || '',
-          error: task.error || '',
-          steps: task.steps || [],
-        });
+        const narratePending = replyPersona === state.personaId
+          ? window.whaleChatDelivery?.waiting(document, $('message-list'), activePersonaName(), '正在整理汇报…')
+          : null;
+        if (narratePending && window.whaleChatScroll.shouldFollowChatAppend($('message-list'))) {
+          $('message-list').scrollTop = $('message-list').scrollHeight;
+        }
+        let narrated = null;
+        try {
+          narrated = await window.whaleApp.narrateAgentResult?.({
+            personaId: replyPersona,
+            mode: dispatchMode,
+            userPrompt: dispatchUserText,
+            agentPrompt: dispatchSpec.prompt,
+            status: task.status,
+            cwd: task.cwd || '',
+            output: task.output || '',
+            error: task.error || '',
+            steps: task.steps || [],
+          });
+        } catch {
+          narrated = null;
+        }
         const replyText = narrated?.ok && narrated.text
           ? narrated.text
           : (task.output || task.error || 'Agent 任务已结束，可展开下方回执查看详情。');
@@ -3308,7 +3749,7 @@ async function sendMessage(event, queued = null) {
             narrated?.message_id || '',
             null,
             [],
-            { emotion: narrated?.emotion || 'calm', animate: false },
+            { emotion: narrated?.emotion || 'calm', replyParts: narrated?.reply_parts, animate: true, replaceRow: narratePending || undefined, current: () => replyPersona === state.personaId },
           );
           const receiptEl = window.whaleAgentDrawer.buildReceiptElement?.(task);
           if (receiptEl && narratedRow) {
@@ -3320,8 +3761,11 @@ async function sendMessage(event, queued = null) {
           } else {
             void refreshCompanionLife(replyPersona);
           }
-        } else if (typeof showToast === 'function') {
-          showToast('Agent 任务已完成，鲸鱼娘已将结果记入原角色对话');
+        } else {
+          narratePending?.remove();
+          if (typeof showToast === 'function') {
+            showToast('Agent 任务已完成，鲸鱼娘已将结果记入原角色对话');
+          }
         }
       };
 
@@ -3550,8 +3994,19 @@ function renderBurstState(value) {
   $('send-button').disabled = state.relationBusy || state.uploading || state.attachmentDeletions > 0;
 }
 
+function flushBurstIfLeaving() {
+  const burst = state.chatBurst;
+  if (!burst) return;
+  const inputEl = $('chat-input');
+  if (!inputEl?.value?.trim()) burst.input('', false);
+  const st = burst.state();
+  if (st.count > 0 && !st.running && !st.paused && !st.draft && !st.composing) {
+    void burst.flush();
+  }
+}
+
 state.chatBurst = window.whaleChatBurst?.createBurst({
-  canSend: () => state.page === 'chat' && !state.busy && !state.relationBusy && !state.uploading && !state.attachments.length && !state.attachmentDeletions && document.visibilityState !== 'hidden',
+  canSend: () => !state.busy && !state.relationBusy && !state.uploading && !state.attachments.length && !state.attachmentDeletions,
   context: () => state.personaId, maxSingleChars: 8000,
   accept: items => {
     const quotedIds = new Set(
@@ -3583,12 +4038,83 @@ state.chatBurst = window.whaleChatBurst?.createBurst({
   changed: renderBurstState,
 });
 
+const RECENT_CHAT_ATTACHMENT_TTL_MS = 5 * 60 * 1000;
+let recentChatAttachments = { personaId: '', ts: 0, files: [] };
+
+function resetRecentChatAttachments() {
+  recentChatAttachments = { personaId: '', ts: 0, files: [] };
+}
+
+function resolveLocalFilePath(file) {
+  if (!file) return '';
+  try {
+    if (typeof window.whaleApp?.getPathForFile === 'function') {
+      return String(window.whaleApp.getPathForFile(file) || '').trim();
+    }
+  } catch { /* ignore */ }
+  return typeof file.path === 'string' ? file.path.trim() : '';
+}
+
+function collectAgentAttachments(attachments) {
+  const list = Array.isArray(attachments) ? attachments : [];
+  const images = [];
+  const files = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.kind === 'image') {
+      if (item.data_url) {
+        images.push({ data_url: item.data_url, name: item.name || '', localPath: item.localPath || '' });
+      }
+      if (item.localPath) {
+        files.push({
+          attachmentId: '',
+          name: item.name || 'image',
+          kind: 'image',
+          size: Number(item.size) || 0,
+          localPath: String(item.localPath || '').trim(),
+        });
+      }
+      continue;
+    }
+    files.push({
+      attachmentId: String(item.attachment_id || item.attachmentId || '').trim(),
+      name: String(item.name || '未命名文件').trim(),
+      kind: String(item.kind || 'document').trim() || 'document',
+      size: Number(item.size) || 0,
+      localPath: String(item.localPath || resolveLocalFilePath(item.file) || '').trim(),
+    });
+  }
+  return { images, files };
+}
+
+function rememberRecentChatAttachments(attachments, personaId) {
+  const nonImages = collectAgentAttachments(attachments).files.filter((f) => f.kind !== 'image');
+  if (!nonImages.length) return;
+  recentChatAttachments = {
+    personaId: String(personaId || ''),
+    ts: Date.now(),
+    files: nonImages.slice(0, 8),
+  };
+}
+
+function resolveAgentDispatchFiles(attachments, personaId) {
+  const current = collectAgentAttachments(attachments).files;
+  const hasCurrentFile = current.some((f) => f.kind !== 'image');
+  if (!hasCurrentFile
+      && recentChatAttachments.personaId === String(personaId || '')
+      && recentChatAttachments.files.length > 0
+      && (Date.now() - recentChatAttachments.ts) <= RECENT_CHAT_ATTACHMENT_TTL_MS) {
+    return [...current, ...recentChatAttachments.files.map((f) => ({ ...f, carriedOver: true }))].slice(0, 8);
+  }
+  return current.slice(0, 8);
+}
+
 function buildAgentChatContext(baseText, attachments) {
   const files = (Array.isArray(attachments) ? attachments : []).filter((item) => item && item.kind !== 'image');
   if (!files.length) return String(baseText || '');
   const lines = files.slice(0, 8).map((item) => {
     const name = String(item.name || '未命名文件').trim();
-    const localPath = String(item.localPath || item.file?.path || '').trim();
+    const localPath = String(item.localPath || resolveLocalFilePath(item.file) || '').trim();
     return localPath ? `- ${name}（本地路径：${localPath}）` : `- ${name}`;
   });
   const suffix = `\n\n[随消息附带的非图片文件]\n${lines.join('\n')}`;
@@ -3602,19 +4128,30 @@ const agentMentionState = {
   tokenStart: -1,
   tokenEnd: -1,
   selected: null,
+  polishing: false,
+  originalDraft: '',
 };
+
+function resetAgentMentionPolishState() {
+  agentMentionState.originalDraft = '';
+  const undoBtn = $('undo-polish-agent-mention');
+  if (undoBtn) undoBtn.hidden = true;
+}
 
 function clearSelectedAgentMention() {
   agentMentionState.selected = null;
+  resetAgentMentionPolishState();
   const bar = $('chat-agent-mention-bar');
   if (bar) bar.hidden = true;
 }
 
 function setSelectedAgentMention(target) {
   agentMentionState.selected = target || null;
+  resetAgentMentionPolishState();
   const bar = $('chat-agent-mention-bar');
   const label = $('chat-agent-mention-label');
   const sub = $('chat-agent-mention-sub');
+  const polishBtn = $('polish-agent-mention');
   if (!bar) return;
   if (!target) {
     bar.hidden = true;
@@ -3622,7 +4159,60 @@ function setSelectedAgentMention(target) {
   }
   if (label) label.textContent = target.barLabel || `直派 Agent · ${target.label}`;
   if (sub) sub.textContent = target.sub || '';
+  if (polishBtn) polishBtn.hidden = target.action === 'cancel';
   bar.hidden = false;
+}
+
+async function polishSelectedAgentMention() {
+  if (agentMentionState.polishing) return;
+  const target = agentMentionState.selected;
+  const input = $('chat-input');
+  const draft = String(input?.value || '').trim();
+  if (!target || target.action === 'cancel') return;
+  if (!draft) {
+    showToast('先写一句你想让 Agent 干的事，再点「✨ 润色」。');
+    input?.focus({ preventScroll: true });
+    return;
+  }
+  const polishBtn = $('polish-agent-mention');
+  const undoBtn = $('undo-polish-agent-mention');
+  agentMentionState.polishing = true;
+  if (polishBtn) {
+    polishBtn.disabled = true;
+    polishBtn.textContent = '润色中…';
+  }
+  try {
+    const res = await window.whaleApp.polishAgentPrompt?.({
+      personaId: state.personaId || '',
+      draft,
+      targetLabel: target.label || '',
+      cwd: target.cwd || '',
+      attachments: state.attachments
+        .filter((item) => item && item.kind !== 'image')
+        .map((item) => ({ name: item.name || '', localPath: item.localPath || item.file?.path || '' })),
+    });
+    if (res?.ok && res.polished && input) {
+      if (!agentMentionState.originalDraft) agentMentionState.originalDraft = draft;
+      input.value = res.polished;
+      const targetHeight = Math.max(76, Math.min(240, input.scrollHeight + 6));
+      input.style.height = `${targetHeight}px`;
+      if (undoBtn) undoBtn.hidden = false;
+      state.chatBurst?.input(res.polished, false);
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(res.polished.length, res.polished.length);
+      showToast('已由大脑润色填回输入框，确认后按回车派发（点「↩ 原话」可还原）。');
+    } else {
+      showToast(res?.error || '润色暂时不可用，可直接按回车派发原话。');
+    }
+  } catch {
+    showToast('润色请求失败，可直接按回车派发原话。');
+  } finally {
+    agentMentionState.polishing = false;
+    if (polishBtn) {
+      polishBtn.disabled = false;
+      polishBtn.textContent = '✨ 润色';
+    }
+  }
 }
 
 function closeAgentMentionMenu() {
@@ -3872,7 +4462,16 @@ async function dispatchDirectAgentFromComposer(rawText, target, attachments) {
   const dispatchMode = $('chat-mode')?.value || 'hybrid';
   const targetName = target.barLabel || '直派 Agent';
   const displayUserText = `[${targetName}] ${promptText || '请处理随消息附带的文件/图片'}`;
-  appendMessage('user', displayUserText, Date.now() / 1000, '', null, attachments, { scroll: true });
+  const userRow = appendMessage('user', displayUserText, Date.now() / 1000, '', null, attachments, { scroll: true, animate: true });
+  pulseSendButton();
+  void window.whaleApp.logAgentDispatch?.({
+    personaId: replyPersona,
+    text: displayUserText,
+  }).then((logRes) => {
+    if (logRes?.ok && logRes.message_id && userRow) {
+      userRow.dataset.messageId = logRes.message_id;
+    }
+  }).catch(() => {});
 
   const input = $('chat-input');
   if (input) input.value = '';
@@ -3884,9 +4483,10 @@ async function dispatchDirectAgentFromComposer(rawText, target, attachments) {
   state.chatBurst?.input('', false);
   input?.focus({ preventScroll: true });
 
-  const dispatchImages = attachments
-    .filter((item) => item.kind === 'image' && item.data_url)
-    .map(({ data_url, name }) => ({ data_url, name: name || '' }));
+  rememberRecentChatAttachments(attachments, replyPersona);
+  const collected = collectAgentAttachments(attachments);
+  const dispatchImages = collected.images;
+  const dispatchFiles = resolveAgentDispatchFiles(attachments, replyPersona);
   const dispatchChatContext = buildAgentChatContext(promptText, attachments);
   const effectivePrompt = promptText || '请查看随消息附带的文件或图片并给出处理结果。';
 
@@ -3900,6 +4500,7 @@ async function dispatchDirectAgentFromComposer(rawText, target, attachments) {
     personaId: replyPersona,
     chatContext: dispatchChatContext,
     images: dispatchImages,
+    attachments: dispatchFiles,
   });
   if (runRes?.interjected === true || runRes?.action === 'cancel') return true;
   const task = runRes?.task || {
@@ -3910,17 +4511,28 @@ async function dispatchDirectAgentFromComposer(rawText, target, attachments) {
     output: '',
     error: runRes?.error || '',
   };
-  const narrated = await window.whaleApp.narrateAgentResult?.({
-    personaId: replyPersona,
-    mode: dispatchMode,
-    userPrompt: promptText || displayUserText,
-    agentPrompt: effectivePrompt,
-    status: task.status,
-    cwd: task.cwd || '',
-    output: task.output || '',
-    error: task.error || '',
-    steps: task.steps || [],
-  });
+  const narratePending = replyPersona === state.personaId
+    ? window.whaleChatDelivery?.waiting(document, $('message-list'), activePersonaName(), '正在整理汇报…')
+    : null;
+  if (narratePending && window.whaleChatScroll.shouldFollowChatAppend($('message-list'))) {
+    $('message-list').scrollTop = $('message-list').scrollHeight;
+  }
+  let narrated = null;
+  try {
+    narrated = await window.whaleApp.narrateAgentResult?.({
+      personaId: replyPersona,
+      mode: dispatchMode,
+      userPrompt: promptText || displayUserText,
+      agentPrompt: effectivePrompt,
+      status: task.status,
+      cwd: task.cwd || '',
+      output: task.output || '',
+      error: task.error || '',
+      steps: task.steps || [],
+    });
+  } catch {
+    narrated = null;
+  }
   const replyText = narrated?.ok && narrated.text
     ? narrated.text
     : (task.output || task.error || 'Agent 任务已结束，可展开下方回执查看详情。');
@@ -3932,7 +4544,7 @@ async function dispatchDirectAgentFromComposer(rawText, target, attachments) {
       narrated?.message_id || '',
       null,
       [],
-      { emotion: narrated?.emotion || 'calm', animate: false },
+      { emotion: narrated?.emotion || 'calm', replyParts: narrated?.reply_parts, animate: true, replaceRow: narratePending || undefined, current: () => replyPersona === state.personaId },
     );
     const receiptEl = drawer.buildReceiptElement?.(task);
     if (receiptEl && narratedRow) {
@@ -3945,6 +4557,7 @@ async function dispatchDirectAgentFromComposer(rawText, target, attachments) {
       void refreshCompanionLife(replyPersona);
     }
   } else {
+    narratePending?.remove();
     showToast('Agent 任务已完成，结果已记入原角色对话');
   }
   return true;
@@ -3983,11 +4596,12 @@ function submitChatInput(event) {
   const surfCard = state.surfShare ? { ...state.surfShare } : null;
   if (!text && !attachments.length && !surfCard) return;
   if (attachments.some(item => item.kind !== 'image' && !item.attachment_id)) return showToast('请先完成上传或移除未就绪附件。');
-  const row = appendMessage('user', text, Date.now() / 1000, '', quote, attachments, { scroll: true, surfCard });
+  const row = appendMessage('user', text, Date.now() / 1000, '', quote, attachments, { scroll: true, surfCard, animate: true });
   row.classList.add('queued-user');
   if (!burst.enqueue(text, { row, attachments, quote, surfCard })) {
     row.remove(); return showToast('本批超过8条/4000字符或附件限额，同批最多引用一条历史消息或分享一张热点卡片；草稿已保留。');
   }
+  pulseSendButton();
   state.attachments = []; clearQuote(); clearSurfShare(); renderAttachmentList();
   input.value = ''; burst.input('', false); input.focus();
 }
@@ -4010,7 +4624,12 @@ $('chat-burst-cancel').addEventListener('click', () => {
 $('chat-input').addEventListener('input', event => state.chatBurst?.input(event.target.value.trim(), event.isComposing === true));
 $('chat-input').addEventListener('compositionstart', () => state.chatBurst?.input($('chat-input').value, true));
 $('chat-input').addEventListener('compositionend', () => state.chatBurst?.input($('chat-input').value.trim(), false));
-document.addEventListener('visibilitychange', () => state.chatBurst?.touch());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushBurstIfLeaving();
+  else state.chatBurst?.touch();
+});
+window.addEventListener('blur', () => flushBurstIfLeaving());
+window.addEventListener('focus', () => state.chatBurst?.touch());
 window.addEventListener('beforeunload', () => state.chatBurst?.dispose());
 $('video-preview-close').addEventListener('click', () => $('video-preview-dialog').close());
 $('video-preview-dialog').addEventListener('close', closeVideoPreview);
@@ -4100,6 +4719,18 @@ $('clear-surf-share')?.addEventListener('click', clearSurfShare);
 $('clear-agent-mention')?.addEventListener('click', () => {
   clearSelectedAgentMention();
   $('chat-input')?.focus({ preventScroll: true });
+});
+$('polish-agent-mention')?.addEventListener('click', () => {
+  void polishSelectedAgentMention();
+});
+$('undo-polish-agent-mention')?.addEventListener('click', () => {
+  const input = $('chat-input');
+  if (input && agentMentionState.originalDraft) {
+    input.value = agentMentionState.originalDraft;
+    state.chatBurst?.input(input.value.trim(), false);
+    input.focus({ preventScroll: true });
+  }
+  resetAgentMentionPolishState();
 });
 $('attach-any').addEventListener('click', () => $('file-input').click());
 $('image-input').addEventListener('change', async (event) => {
@@ -4425,9 +5056,11 @@ window.whaleApp.onCompanionProactiveMessage?.((msg) => {
   appendMessage('assistant', msg.text, msg.createdAt || (Date.now() / 1000), msgId, null, [], {
     scroll: true,
     emotion: msg.emotion || 'neutral',
-    animate: false,
+    replyParts: msg.replyParts || msg.reply_parts,
+    animate: true,
     systemAlert: msg.systemAlert || null,
     surfCard: msg.surfCard || null,
+    screenPeek: msg.screenPeek || '',
   });
   if (state.page !== 'chat' && typeof showToast === 'function') {
     showToast(`${activePersonaName()}给你发了一条消息`);
@@ -4496,7 +5129,7 @@ window.whaleR27Daily = window.WhaleR27DailyUI?.create(document, window.whaleApp,
     if (value.personaId !== state.personaId || state.busy || document.visibilityState !== 'visible'
         || !/^[a-f0-9]{32}$/.test(value.messageId)) return false;
     if (!$('message-list').querySelector('[data-message-id="' + value.messageId + '"]')) {
-      appendMessage('assistant', value.text, Date.now() / 1000, value.messageId, null, [], { scroll: true });
+      appendMessage('assistant', value.text, Date.now() / 1000, value.messageId, null, [], { scroll: true, animate: true });
     }
     return true;
   },
@@ -4505,11 +5138,12 @@ window.whaleR27Daily?.setPersona(state.personaId);
 window.whaleR27Daily?.mountSettings(document.getElementById('page-settings'), { hideResources: true });
 // The original console is now the only reminder manager; no second overview.
 function openSharedReminders(source='',action=''){
+  cancelConsoleUnload();
   if(!state.baseUrl)return showToast('后台还未就绪，请稍后核对。');
   if(state.consoleDirty&&!window.confirm('阶段草稿尚未保存，确认放弃草稿并查看提醒吗？'))return;
   setPage('console');const frame=$('console-frame');
   frame.src=state.baseUrl+'/console?'+new URLSearchParams({theme:state.preferences?.theme||'deepsea',persona_id:state.personaId,reminder_id:source,reminder_action:action})+'#tab-f_reminder';
-  frame.dataset.consoleOrigin=state.baseUrl+'/console';state.consoleDirty=false;
+  frame.dataset.consoleOrigin=state.baseUrl+'/console';state.consoleLoaded=true;state.consoleDirty=false;
 }
 const reminderManagerButton=document.createElement('button');reminderManagerButton.type='button';reminderManagerButton.textContent='提醒';reminderManagerButton.title='提醒管理';reminderManagerButton.id='open-reminder-management';reminderManagerButton.className='text-button';
 reminderManagerButton.addEventListener('click',()=>openSharedReminders());
@@ -4938,11 +5572,27 @@ function bindSettingsTabsAndPerf() {
     window.whaleLifeTerrarium?.setMemoryHibernate?.(on);
     showToast(on ? '已开启闲置贴图与画布自动休眠' : '已关闭自动休眠');
   });
+  $('low-memory-mode')?.addEventListener('change', async (e) => {
+    const on = Boolean(e.target.checked);
+    if (!state.preferences) return;
+    try {
+      const result = await window.whaleApp.savePreferences({ ...state.preferences, lowMemoryMode: on });
+      if (!result?.ok) throw new Error(result?.error || '保存失败');
+      applyPreferences(result);
+      showToast(result.lowMemoryRequiresRestart
+        ? (on ? '已开启极限省内存模式，完全退出并重开应用后生效' : '已关闭极限省内存模式，完全退出并重开应用后恢复 GPU 加速')
+        : (on ? '极限省内存模式已生效' : 'GPU 硬件加速已生效'));
+    } catch (error) {
+      e.target.checked = Boolean(state.preferences.lowMemoryMode);
+      showToast(error?.message || '切换极限省内存模式失败');
+    }
+  });
   $('memory-prune-now-btn')?.addEventListener('click', () => {
     window.whaleLifeTerrarium?.pruneTownMemory?.();
+    unloadConsoleFrame();
     const hint = $('memory-prune-hint');
-    if (hint) hint.textContent = '已释放非当前场景的高清贴图与离屏缓冲。';
-    showToast('已清理小镇闲置贴图缓存');
+    if (hint) hint.textContent = '已释放非当前场景的高清贴图、离屏缓冲与闲置控制台页面。';
+    showToast('已清理小镇贴图与闲置页面缓存');
   });
 }
 

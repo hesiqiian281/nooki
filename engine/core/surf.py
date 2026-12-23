@@ -17,6 +17,7 @@ import ipaddress
 import json
 import re
 import socket
+import ssl
 import time
 import uuid
 from typing import Any
@@ -38,8 +39,11 @@ FILE = config.DATA_DIR / "surf.json"
 MAX_ITEMS = 160
 RETENTION_DAYS = 7
 FETCH_TIMEOUT = 8.0
+SOURCE_FETCH_BUDGET_SEC = 9.0
+DNS_CHECK_TIMEOUT_SEC = 3.5
 MAX_FETCH_BYTES = 2 * 1024 * 1024
 AUTO_REFRESH_STALE_SEC = 1800
+_SHARED_SSL_CTX: ssl.SSLContext | None = None
 _LOCAL_TZ = datetime.now().astimezone().tzinfo or timezone(timedelta(hours=8))
 
 _UA = (
@@ -377,8 +381,51 @@ def _save() -> None:
 def _prune_items_locked(data: dict[str, Any], now_ts: float) -> None:
     cutoff = now_ts - RETENTION_DAYS * 86400
     kept = [it for it in data["items"] if float(it.get("published_ts") or it.get("fetched_ts") or now_ts) >= cutoff]
-    kept.sort(key=lambda it: (float(it.get("score") or 0.0), float(it.get("published_ts") or 0.0)), reverse=True)
-    data["items"] = kept[:MAX_ITEMS]
+
+    def _fresh_key(it: dict[str, Any]) -> tuple[str, float, float]:
+        return (str(it.get("published_day") or ""), float(it.get("published_ts") or 0.0), float(it.get("score") or 0.0))
+
+    def _rank_key(it: dict[str, Any]) -> tuple[str, float, float]:
+        return (str(it.get("published_day") or ""), float(it.get("score") or 0.0), float(it.get("published_ts") or 0.0))
+
+    by_src: dict[str, list[dict[str, Any]]] = {}
+    for it in kept:
+        by_src.setdefault(str(it.get("source_id") or "custom"), []).append(it)
+
+    selected: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    per_src_quota = max(6, min(14, (MAX_ITEMS * 6) // (10 * max(1, len(by_src)))))
+    for rows in by_src.values():
+        rows.sort(key=_fresh_key, reverse=True)
+        for it in rows[:per_src_quota]:
+            iid = str(it.get("id") or "")
+            if iid and iid not in seen_ids:
+                selected.append(it)
+                seen_ids.add(iid)
+
+    engaged = [
+        it for it in kept
+        if str(it.get("id") or "") not in seen_ids
+        and (bool(it.get("comments")) or bool(it.get("threads")) or bool(it.get("ai_summary")))
+    ]
+    engaged.sort(key=_rank_key, reverse=True)
+    for it in engaged[:40]:
+        if len(selected) >= MAX_ITEMS:
+            break
+        iid = str(it.get("id") or "")
+        if iid and iid not in seen_ids:
+            selected.append(it)
+            seen_ids.add(iid)
+
+    remaining = [it for it in kept if str(it.get("id") or "") not in seen_ids]
+    remaining.sort(key=_rank_key, reverse=True)
+    for it in remaining:
+        if len(selected) >= MAX_ITEMS:
+            break
+        selected.append(it)
+
+    selected.sort(key=_rank_key, reverse=True)
+    data["items"] = selected[:MAX_ITEMS]
 
 
 def _xml_text(node: Any, *names: str) -> str:
@@ -576,18 +623,24 @@ def score_item(
     matched_topics: list[str] = []
     match_label = ""
 
+    custom_hits = 0
     for kw in settings.get("custom_keywords") or []:
         k_low = str(kw).strip().lower()
         if k_low and k_low in hay:
-            score += 4.0
+            if custom_hits < 2:
+                score += 4.0
+                custom_hits += 1
             if not match_label:
                 match_label = f"关注关键词 · {kw}"
 
+    mem_hits = 0
     if settings.get("use_memory_interests", True):
         for kw in memory_keywords or ():
             k_low = str(kw).strip().lower()
             if len(k_low) >= 2 and k_low in hay:
-                score += 3.5
+                if mem_hits < 2:
+                    score += 3.5
+                    mem_hits += 1
                 if not match_label:
                     match_label = f"结合你的记忆 · {kw}"
 
@@ -621,8 +674,11 @@ def score_item(
         match_label = _TOPIC_MAP[first_src_topic]["label"] if first_src_topic else "今日热榜"
 
     age_h = max(0.0, (now - float(item.get("published_ts") or now)) / 3600.0)
-    recency_bonus = max(0.0, 2.0 - age_h / 12.0)
-    score += recency_bonus
+    if age_h <= 36.0:
+        score += max(0.0, 3.5 * (1.0 - age_h / 36.0))
+    else:
+        score -= min(5.5, (age_h - 36.0) / 16.0)
+    score = max(0.5, score)
     return round(score, 2), matched_topics, match_label
 
 
@@ -691,10 +747,15 @@ async def _check_surf_url(url: str) -> None:
 
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
-        infos = await asyncio.to_thread(
-            socket.getaddrinfo, host, port,
-            socket.AF_UNSPEC, socket.SOCK_STREAM,
+        infos = await asyncio.wait_for(
+            asyncio.to_thread(
+                socket.getaddrinfo, host, port,
+                socket.AF_UNSPEC, socket.SOCK_STREAM,
+            ),
+            timeout=DNS_CHECK_TIMEOUT_SEC,
         )
+    except asyncio.TimeoutError as exc:
+        raise ValueError("域名解析超时") from exc
     except OSError as exc:
         raise ValueError("网页地址无法解析") from exc
 
@@ -710,17 +771,31 @@ async def _check_surf_url(url: str) -> None:
             raise ValueError("拒绝访问内网地址")
 
 
-async def _default_http_get(url: str) -> tuple[int, str, bytes]:
-    current = url
-    async with httpx.AsyncClient(
-        timeout=FETCH_TIMEOUT,
+async def _get_shared_ssl_context() -> ssl.SSLContext:
+    global _SHARED_SSL_CTX
+    if _SHARED_SSL_CTX is None:
+        _SHARED_SSL_CTX = await asyncio.to_thread(ssl.create_default_context)
+    return _SHARED_SSL_CTX
+
+
+async def _create_http_client() -> httpx.AsyncClient:
+    ssl_ctx = await _get_shared_ssl_context()
+    return httpx.AsyncClient(
+        verify=ssl_ctx,
+        timeout=httpx.Timeout(connect=4.5, read=6.0, write=4.5, pool=4.5),
+        limits=httpx.Limits(max_connections=12, max_keepalive_connections=8),
         follow_redirects=False,
         trust_env=True,
         headers={"User-Agent": _UA, "Accept": "application/json, application/rss+xml, application/xml, text/xml, */*;q=0.8"},
-    ) as client:
+    )
+
+
+async def _default_http_get(url: str, *, client: httpx.AsyncClient | None = None) -> tuple[int, str, bytes]:
+    async def _run_with(active_client: httpx.AsyncClient) -> tuple[int, str, bytes]:
+        current = url
         for _ in range(4):
             await _check_surf_url(current)
-            async with client.stream("GET", current) as resp:
+            async with active_client.stream("GET", current) as resp:
                 if 300 <= resp.status_code < 400:
                     loc = resp.headers.get("location")
                     if not loc:
@@ -734,7 +809,12 @@ async def _default_http_get(url: str) -> tuple[int, str, bytes]:
                     if len(buf) > MAX_FETCH_BYTES:
                         raise ValueError("订阅响应超出大小限制")
                 return resp.status_code, str(resp.headers.get("content-type") or ""), bytes(buf)
-    raise ValueError("重定向次数过多")
+        raise ValueError("重定向次数过多")
+
+    if client is not None:
+        return await _run_with(client)
+    async with await _create_http_client() as owned_client:
+        return await _run_with(owned_client)
 
 
 _NOISE_LINE_RE = re.compile(
@@ -995,6 +1075,7 @@ async def refresh_feed(
     persona_id: str = "",
     fetcher: Any = None,
     now_ts: float | None = None,
+    source_timeout: float = SOURCE_FETCH_BUDGET_SEC,
 ) -> dict[str, Any]:
     with jsonstore.lock_for(FILE):
         data = _load()
@@ -1035,18 +1116,28 @@ async def refresh_feed(
             "is_user_subscription": True,
         })
 
-    http_get = fetcher or _default_http_get
     now = time.time() if now_ts is None else float(now_ts)
 
-    async def _fetch_one(src: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+    async def _fetch_one(src: dict[str, Any], active_fetcher: Any) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
         try:
-            _, ctype, raw_bytes = await http_get(src["url"])
+            _, ctype, raw_bytes = await asyncio.wait_for(active_fetcher(src["url"]), timeout=source_timeout)
             parsed = _parse_source_payload(src, ctype, raw_bytes, now)
             return src, parsed, ""
+        except (asyncio.TimeoutError, httpx.TimeoutException):
+            return src, [], "连接超时"
         except Exception as exc:  # noqa: BLE001
-            return src, [], str(exc)[:120] or "抓取失败"
+            return src, [], str(exc)[:120] or type(exc).__name__ or "抓取失败"
 
-    results = await asyncio.gather(*(_fetch_one(t) for t in targets)) if targets else []
+    if not targets:
+        results = []
+    elif fetcher is not None:
+        results = await asyncio.gather(*(_fetch_one(t, fetcher) for t in targets))
+    else:
+        async with await _create_http_client() as shared_client:
+            async def _shared_get(url: str) -> tuple[int, str, bytes]:
+                return await _default_http_get(url, client=shared_client)
+
+            results = await asyncio.gather(*(_fetch_one(t, _shared_get) for t in targets))
     mem_kws = extract_memory_keywords(scope, persona_id) if settings.get("use_memory_interests", True) else []
 
     with jsonstore.lock_for(FILE):
@@ -1098,6 +1189,12 @@ async def refresh_feed(
                 data["issue_number"] = int(data.get("issue_number") or 1) + 1
             data["issue_date"] = today
 
+        for it in data["items"]:
+            sc, m_topics, m_label = score_item(it, data["settings"], mem_kws, now_ts=now)
+            it["score"] = sc
+            it["matched_topics"] = m_topics
+            it["match_label"] = m_label
+
         _prune_items_locked(data, now)
         data["auto_state"]["last_refresh_ts"] = now
         data["auto_state"]["source_status"] = source_status
@@ -1116,19 +1213,37 @@ def _synthesize_thread(item: dict[str, Any], pid: str, own_comment: dict[str, An
     threads = item.get("threads") if isinstance(item.get("threads"), dict) else {}
     raw_list = threads.get(pid) if pid in threads else (threads.get("") if not pid else None)
     if isinstance(raw_list, list) and raw_list:
-        return [dict(row) for row in raw_list if isinstance(row, dict)]
+        out_rows: list[dict[str, Any]] = []
+        comment_is_auto = isinstance(own_comment, dict) and own_comment.get("origin") == "auto"
+        for row in raw_list:
+            if not isinstance(row, dict):
+                continue
+            entry = dict(row)
+            if entry.get("kind") == "comment":
+                entry_origin = str(entry.get("origin") or "").strip()
+                if entry_origin == "auto" or (not entry_origin and comment_is_auto):
+                    entry["origin"] = "auto"
+                    entry["user_text"] = ""
+                    entry["mention_target"] = str(entry.get("mention_target") or "@你")
+            out_rows.append(entry)
+        return out_rows
     out: list[dict[str, Any]] = []
     if isinstance(own_comment, dict) and own_comment.get("text"):
         pname = str(own_comment.get("persona_name") or "鲸鱼娘")
-        out.append({
+        is_auto = own_comment.get("origin") == "auto"
+        entry = {
             "id": "th_c_" + str(item.get("id") or ""),
             "kind": "comment",
-            "user_text": f"@{pname} 评价一下",
+            "origin": "auto" if is_auto else str(own_comment.get("origin") or "manual"),
+            "user_text": "" if is_auto else f"@{pname} 评价一下",
             "reply_text": str(own_comment.get("text") or ""),
             "persona_name": pname,
             "emotion": str(own_comment.get("emotion") or "neutral"),
             "created_ts": float(own_comment.get("created_ts") or 0.0),
-        })
+        }
+        if is_auto:
+            entry["mention_target"] = "@你"
+        out.append(entry)
     ai_sum = item.get("ai_summary")
     if isinstance(ai_sum, dict) and (ai_sum.get("takeaway") or ai_sum.get("bullets")):
         out.append({
@@ -1181,6 +1296,32 @@ def _project_item(item: dict[str, Any], pid: str, *, include_detail: bool = Fals
     return row
 
 
+def get_card_by_item_id(item_id: str, persona_id: str = "") -> dict[str, Any] | None:
+    """按 item_id 还原冲浪分享卡片（也用于兼容旧版被截断的 chatlog meta）。"""
+    clean_id = str(item_id or "").strip()
+    if not clean_id:
+        return None
+    pid = str(persona_id or "").strip() or "_default"
+    with jsonstore.lock_for(FILE):
+        data = _load()
+        raw = next((it for it in data.get("items") or [] if str(it.get("id") or "") == clean_id), None)
+        if not isinstance(raw, dict):
+            return None
+        proj = _project_item(raw, pid, include_detail=False)
+        own = proj.get("own_comment") if isinstance(proj.get("own_comment"), dict) else {}
+        return {
+            "item_id": proj["id"],
+            "title": proj["title"],
+            "source_name": proj["source_name"],
+            "source_badge": proj["source_badge"],
+            "source_tone": proj["source_tone"],
+            "match_label": proj["match_label"],
+            "url": proj["url"],
+            "summary": proj["summary"][:160],
+            "comment": str(own.get("text") or ""),
+        }
+
+
 def get_feed_view(
     *,
     persona_id: str = "",
@@ -1227,7 +1368,10 @@ def get_feed_view(
                 continue
         filtered.append(it)
 
-    filtered.sort(key=lambda it: (float(it.get("score") or 0.0), float(it.get("published_ts") or 0.0)), reverse=True)
+    filtered.sort(
+        key=lambda it: (str(it.get("published_day") or ""), float(it.get("score") or 0.0), float(it.get("published_ts") or 0.0)),
+        reverse=True,
+    )
 
     return {
         "ok": True,
@@ -1368,12 +1512,18 @@ async def comment_item(
     mood = life.mood_signal(persona=pid) or {}
     mood_desc = f"{mood.get('label', '平稳')}（{mood.get('emotion', 'neutral')}）"
 
+    is_auto = str(origin or "").strip().lower() == "auto"
+    opener_line = (
+        f"你现在就是「{pname}」，自己在冲浪逛帖子时刷到了这条挺有意思的热点，准备在评论区主动 @对方 分享一条简短真实的个人短评。"
+        if is_auto
+        else f"你现在就是「{pname}」，正在和对方一起逛帖子看热点。对方刚在评论区 @你「评价一下」，请你用第一人称回复一条简短真实的个人短评。"
+    )
     sys_lines = [
-        f"你现在就是「{pname}」，正在和对方一起逛帖子看热点。对方刚在评论区 @你「评价一下」，请你用第一人称回复一条简短真实的个人短评。",
+        opener_line,
         "严格要求：",
         "1. 1~2 句话、不超过 110 字，保持角色语气和此刻情绪，有观点或小吐槽，不要用「作为AI」「总结如下」或条目列表。",
         "2. 如果下面附带了原帖网友热评，也可以顺口捎带调侃一句网友反应。",
-        "3. 只输出纯文本评论内容本身，不要加引号或前缀。",
+        "3. 只输出纯文本评论内容本身，不要加引号、@前缀或解释。",
     ]
     if persona_prompt:
         sys_lines.append("【你的身份设定摘要】\n" + persona_prompt[:900])
@@ -1421,15 +1571,19 @@ async def comment_item(
         target["comments"][pid] = comment_obj
         threads = target.setdefault("threads", {})
         t_list = [row for row in (threads.get(pid) or []) if isinstance(row, dict) and row.get("kind") != "comment"]
-        t_list.append({
+        thread_entry = {
             "id": "th_c_" + item_id + "_" + str(int(now)),
             "kind": "comment",
-            "user_text": f"@{pname} 评价一下",
+            "origin": "auto" if is_auto else str(origin or "manual"),
+            "user_text": "" if is_auto else f"@{pname} 评价一下",
             "reply_text": comment_text,
             "persona_name": pname,
             "emotion": str(mood.get("emotion") or "neutral"),
             "created_ts": now,
-        })
+        }
+        if is_auto:
+            thread_entry["mention_target"] = "@你"
+        t_list.append(thread_entry)
         threads[pid] = t_list[-24:]
         _save()
         proj = _project_item(target, pid, include_detail=True)
@@ -1617,7 +1771,15 @@ async def reply_thread(
     if netizen_sample:
         context_lines.append("【原帖网友热评】\n" + "\n".join(netizen_sample))
     if prev_thread:
-        hist = [f"你: {h.get('user_text', '')}\n{pname}: {h.get('reply_text', '')}" for h in prev_thread]
+        hist = []
+        for h in prev_thread:
+            u_txt = str(h.get("user_text") or "").strip()
+            r_txt = str(h.get("reply_text") or "").strip()
+            if u_txt:
+                hist.append(f"你: {u_txt}\n{pname}: {r_txt}")
+            else:
+                m_target = str(h.get("mention_target") or "@你").strip()
+                hist.append(f"{pname}: {m_target} {r_txt}".strip())
         context_lines.append("【刚才这条下面的对话】\n" + "\n".join(hist))
     context_lines.append(f"【对方刚刚在评论区 @你】\n{prompt_text}")
 

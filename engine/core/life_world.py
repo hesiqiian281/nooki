@@ -176,6 +176,8 @@ def default_state(actor_id: str = "default") -> dict[str, Any]:
         "theater_history": [],
         "last_theater_ts": 0.0,
         "last_theater_interject": None,
+        "last_celebration": None,
+        "last_late_night_day": "",
         "teashop_drinks": [],
         "neighbor_bonds": {
             "claude": {"score": 15, "last_ts": 0.0, "memories": []},
@@ -987,11 +989,14 @@ def _apply_one_event(st: dict[str, Any], ev: dict[str, Any]) -> None:
                 "event_id": ev_id,
                 "ts": ts,
                 "scene_id": scene_id,
+                "scene": scene,
                 "location": location,
                 "trigger_kind": theater_obj["trigger_kind"],
                 "trigger_ref": trigger_ref,
                 "trigger_title": theater_obj["trigger_title"],
                 "participants": participants,
+                "user_join_hook": theater_obj["user_join_hook"],
+                "source": theater_obj["source"],
                 "log_summary": summary,
                 "beats": copy.deepcopy(beats[:6]),
             }
@@ -1022,6 +1027,52 @@ def _apply_one_event(st: dict[str, Any], ev: dict[str, Any]) -> None:
         for p_id in participants:
             if p_id in ("claude", "qwen", "grok"):
                 _record_neighbor_bond(st, p_id, 3, f"一起开了场茶话会：{summary[:64]}", ts)
+
+    elif etype == "celebration_triggered":
+        kind = str(payload.get("kind") or "dsh_success")[:32]
+        fx = str(payload.get("fx") or ("emerald_lamp" if kind == "late_night_care" else "fireworks_tea"))[:32]
+        title = str(payload.get("title") or "")[:64]
+        actor = str(payload.get("actor_id") or "deepseek")[:32]
+        message = str(payload.get("message") or ("干完这波漂亮活！来喝口热茶歇歇~" if kind == "dsh_success" else "这么晚还在忙，图书馆台灯一直亮着，早点歇着吧"))[:96]
+        raw_eggs = payload.get("egg_lines") if isinstance(payload.get("egg_lines"), list) else []
+        egg_lines = [
+            {"actor": str(e.get("actor") or "")[:24], "text": str(e.get("text") or "")[:72]}
+            for e in raw_eggs[:3]
+            if isinstance(e, dict) and e.get("actor") and e.get("text")
+        ]
+        st["last_celebration"] = {
+            "event_id": ev_id,
+            "ts": ts,
+            "kind": kind,
+            "title": title,
+            "actor_id": actor,
+            "fx": fx,
+            "message": message,
+            "egg_lines": egg_lines,
+        }
+        if kind == "late_night_care":
+            day_tag = str(payload.get("day") or "")[:16]
+            if not day_tag:
+                tz_name = str((st.get("weather") or {}).get("timezone") or "")
+                day_tag = _local_day_str(ts, tz_name)
+            st["last_late_night_day"] = day_tag
+        st["bubble"] = message[:64]
+        st["bubble_ts"] = ts
+        logs = st.setdefault("activity_log", [])
+        logs.append(
+            {
+                "event_id": ev_id,
+                "ts": ts,
+                "kind": "celebration",
+                "actor": "companion",
+                "object_id": "library:reading_desk" if kind == "late_night_care" else st.get("location", "home:desk"),
+                "action_id": kind,
+                "location": "library:reading_desk" if kind == "late_night_care" else st.get("location", "home:desk"),
+                "summary": f"点亮深夜守候台灯：{message[:44]}" if kind == "late_night_care" else f"庆祝完成「{title or '一项工作'}」并端出热茶",
+                "artifact_ref": artifact_ref,
+            }
+        )
+        st["activity_log"] = logs[-MAX_ACTIVITY_LOG:]
 
     elif etype == "theater_interjected":
         cur_th = st.get("active_theater")
@@ -2307,3 +2358,69 @@ async def run_scheduled_maintenance(
     with _SCHEDULER_LOCK:
         _SCHEDULER_STATUS["last_maintenance_ts"] = now
     return {"ok": True, "actor_id": aid, "consolidation": cons, "compaction": comp}
+
+
+def trigger_celebration(
+    actor_id: str,
+    kind: str = "dsh_success",
+    *,
+    title: str = "",
+    now_ts: float | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
+    """V2.3 100% Append-Only 现实正向庆祝与深夜守候事件（0-Token，带防打扰冷却）。"""
+    aid = _resolve_active_actor_id(actor_id)
+    now = time.time() if now_ts is None else float(now_ts)
+    st = service.get_state(aid, now_ts=now)
+    last_cel = st.get("last_celebration") if isinstance(st.get("last_celebration"), dict) else {}
+    tz_name = str((st.get("weather") or {}).get("timezone") or "")
+
+    if kind == "late_night_care":
+        day_str = _local_day_str(now, tz_name)
+        hour = _local_hour_for_ts(now, tz_name)
+        if not force and not (1 <= hour < 5):
+            return {"ok": True, "triggered": False, "reason": "not_late_night"}
+        if not force and str(st.get("last_late_night_day") or "") == day_str:
+            return {"ok": True, "triggered": False, "reason": "already_cared_today"}
+        payload = {
+            "kind": "late_night_care",
+            "title": "深夜守候",
+            "actor_id": "claude",
+            "fx": "emerald_lamp",
+            "day": day_str,
+            "message": "这么晚还在敲键盘啊，图书馆翡翠台灯亮着呢，早点歇着吧。",
+            "egg_lines": [
+                {"actor": "claude", "text": "夜深露重，绿灯留给你，收尾完记得早点睡。"},
+            ],
+        }
+    else:
+        last_ts = float(last_cel.get("ts") or 0.0)
+        if not force and last_cel.get("kind") == "dsh_success" and (now - last_ts) < 120.0:
+            return {"ok": True, "triggered": False, "reason": "cooldown"}
+        clean_title = " ".join(str(title or "").split())[:42]
+        payload = {
+            "kind": "dsh_success",
+            "title": clean_title,
+            "actor_id": "deepseek",
+            "fx": "fireworks_tea",
+            "message": f"「{clean_title[:16]}」收尾漂亮！端杯热茶歇两分钟~" if clean_title else "这波活干得漂亮！端杯热茶歇两分钟~",
+            "egg_lines": [
+                {"actor": "qwen", "text": "刚沏好一壶热桂花乌龙，趁热喝一口犒劳下自己~"},
+                {"actor": "grok", "text": "居然真跑通没写挂？行吧，算本小姐高看你一眼。"},
+            ],
+        }
+
+    ev_id = service.append_event(aid, "celebration_triggered", payload, ts=now, broadcast=True)
+    return {"ok": True, "triggered": True, "event_id": ev_id, "kind": payload["kind"], "fx": payload["fx"]}
+
+
+def maybe_trigger_late_night_care(
+    actor_id: str,
+    *,
+    locked: bool = False,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """由 companion-presence 心跳顺手触发：凌晨 1~5 点仍在活动时每日至多亮灯问候一次。"""
+    if locked:
+        return {"ok": True, "triggered": False, "reason": "screen_locked"}
+    return trigger_celebration(actor_id, "late_night_care", now_ts=now_ts, force=False)

@@ -172,9 +172,118 @@ class TestAgentNarrationEndpoint(unittest.IsolatedAsyncioTestCase):
         self.assertIn("3 份发票", body["text"])
         mock_chat.assert_awaited_once()
         call_args = mock_chat.await_args
-        self.assertEqual(call_args.args[0], [])
+        self.assertIsInstance(call_args.args[0], list)
+        self.assertLessEqual(len(call_args.args[0]), 6)
         self.assertIn("Found 3 invoice PDFs.", call_args.args[1])
         self.assertIn("后台 Agent 结果转述规则", call_args.kwargs.get("system", ""))
+
+    async def test_polish_agent_prompt_and_log_dispatch_endpoints(self):
+        import httpx
+        from fastapi import FastAPI
+        import nonebot
+
+        try:
+            nonebot.get_driver()
+        except ValueError:
+            nonebot.init()
+
+        from plugins import desktop_app
+
+        app = FastAPI()
+        app.add_api_route("/app/api/chat/polish-agent-prompt", desktop_app._polish_agent_prompt, methods=["POST"])
+        app.add_api_route("/app/api/chat/log-agent-dispatch", desktop_app._log_agent_dispatch, methods=["POST"])
+
+        with (
+            patch.object(desktop_app, "_APP_TOKEN", "test-tok"),
+            patch.object(desktop_app.config, "API_KEY", "test-key"),
+            patch.object(desktop_app.config, "CHATLOG_ENABLED", False),
+            patch.object(
+                desktop_app.deepseek,
+                "chat_with_history",
+                new=AsyncMock(return_value="1. 目标：修复 ui/app.js 中的攒批卡死问题\n2. 验收：最小化窗口后自动发送"),
+            ) as mock_chat,
+        ):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                resp = await client.post(
+                    "/app/api/chat/polish-agent-prompt",
+                    headers={"authorization": "Bearer test-tok"},
+                    json={
+                        "persona_id": "",
+                        "draft": "把刚才聊的那个攒批卡住修一下",
+                        "target_label": "qq-deepseek-desktop",
+                        "cwd": "D:\\chengku2\\codexxm\\qq-deepseek-desktop",
+                    },
+                )
+                log_resp = await client.post(
+                    "/app/api/chat/log-agent-dispatch",
+                    headers={"authorization": "Bearer test-tok"},
+                    json={
+                        "persona_id": "",
+                        "text": "@qq-deepseek-desktop 把刚才聊的那个攒批卡住修一下",
+                    },
+                )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["ok"])
+        self.assertIn("ui/app.js", body["polished"])
+        mock_chat.assert_awaited_once()
+        self.assertEqual(log_resp.status_code, 200)
+        self.assertTrue(log_resp.json()["ok"])
+        self.assertTrue(bool(log_resp.json()["message_id"]))
+
+    async def test_translate_thought_endpoint_auth_translation_and_silent_degrade(self):
+        import nonebot
+        try:
+            nonebot.get_driver()
+        except ValueError:
+            nonebot.init(driver="~fastapi")
+        from fastapi import FastAPI
+        from plugins import desktop_app
+
+        app = FastAPI()
+        app.add_api_route("/app/api/agent/translate-thought", desktop_app._translate_agent_thought, methods=["POST"])
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            with patch.object(desktop_app, "_APP_TOKEN", "test-tok"):
+                r401 = await client.post("/app/api/agent/translate-thought", json={"text": "Hello"})
+                self.assertEqual(r401.status_code, 401)
+
+                with (
+                    patch.object(desktop_app.config, "API_KEY", "test-key"),
+                    patch.object(
+                        desktop_app.deepseek,
+                        "chat_text",
+                        new=AsyncMock(return_value="我先检查一下 `manager.js` 的缓存逻辑。"),
+                    ) as mock_ct,
+                ):
+                    r_ok = await client.post(
+                        "/app/api/agent/translate-thought",
+                        headers={"authorization": "Bearer test-tok"},
+                        json={"text": "Let me inspect the cache logic in `manager.js`.", "context_hint": "Nooki"},
+                    )
+                    self.assertEqual(r_ok.status_code, 200)
+                    self.assertEqual(r_ok.json(), {"ok": True, "translated": "我先检查一下 `manager.js` 的缓存逻辑。"})
+                    self.assertEqual(mock_ct.call_args.kwargs.get("temperature"), 0.1)
+                    self.assertEqual(mock_ct.call_args.kwargs.get("disable_thinking"), True)
+                    self.assertEqual(mock_ct.call_args.kwargs.get("retry_limit"), 0)
+
+                with (
+                    patch.object(desktop_app.config, "API_KEY", "test-key"),
+                    patch.object(
+                        desktop_app.deepseek,
+                        "chat_text",
+                        new=AsyncMock(side_effect=TimeoutError("slow")),
+                    ),
+                ):
+                    r_fail = await client.post(
+                        "/app/api/agent/translate-thought",
+                        headers={"authorization": "Bearer test-tok"},
+                        json={"text": "Checking files..."},
+                    )
+                    self.assertEqual(r_fail.status_code, 200)
+                    self.assertEqual(r_fail.json()["ok"], False)
 
 
 class TestBuiltInAgentBridgeHook(unittest.IsolatedAsyncioTestCase):

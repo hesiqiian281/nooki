@@ -49,14 +49,15 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             deadline=deadline if deadline is not None else time.monotonic()+1, usage=self.usage)
 
     async def test_default_and_console_choices_do_not_enable_paid_search(self):
+        from core import runtime
         nonebot.init(_env_file=())
         feature = importlib.import_module('plugins.web_search_cmd').FEATURE
         settings = {s.key: s for s in feature.settings}
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, {}, clear=True), patch.object(runtime, 'get', side_effect=lambda k, d=None: d):
             self.assertEqual(settings['CHAT_PROVIDER'].read('web_search'), 'duckduckgo_html')
             self.assertIs(settings['DEEPSEEK_PAID_ENABLED'].read('web_search'), False)
         self.assertEqual(settings['CHAT_PROVIDER'].type, 'select')
-        self.assertEqual({p[0] for p in settings['CHAT_PROVIDER'].choices}, {'duckduckgo_html', 'deepseek'})
+        self.assertEqual({p[0] for p in settings['CHAT_PROVIDER'].choices}, {'duckduckgo_html', 'deepseek', 'tavily'})
         self.assertIn('每轮最多1次', settings['DEEPSEEK_PAID_ENABLED'].hint)
 
     async def test_cost_gate_and_provider_gate_make_zero_http_and_never_fallback(self):
@@ -251,6 +252,79 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(evidence.status, 'official_page_read')
         self.assertEqual(evidence.sources[0].published_at, '')  # Index date is not a body-date attestation.
         dns.assert_awaited_once_with(URL)
+
+    async def test_standalone_deepseek_key_works_with_non_deepseek_main_chat_model(self):
+        calls = []
+        def handler(req):
+            calls.append(req)
+            self.assertEqual(str(req.url), 'https://api.deepseek.com/v1/tools/search')
+            self.assertEqual(req.headers['authorization'], 'Bearer ds-standalone-owned-key')
+            return httpx.Response(200, json={'results': [ROW]})
+        with patch.multiple(config, PROVIDER='openai', _PROVIDER_RAW='openai',
+                            BASE_URL='https://thirdparty.invalid/v1', API_KEY='rp-main-key'), \
+             patch.object(provider, '_standalone_deepseek_key', return_value='ds-standalone-owned-key') as sk, \
+             self.client(handler):
+            rows = await self.call()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(rows[0]['url'], URL)
+        self.assertEqual(self.usage[0].outcome, 'success')
+        self.assertNotIn('ds-standalone-owned-key', repr(self.usage))
+        self.assertNotIn('rp-main-key', repr(self.usage))
+        # Mid-flight standalone key change must abort before sending.
+        with patch.multiple(config, PROVIDER='openai', _PROVIDER_RAW='openai',
+                            BASE_URL='https://thirdparty.invalid/v1', API_KEY='rp-main-key'), \
+             patch.object(provider, '_standalone_deepseek_key', return_value='ds-standalone-owned-key') as sk2, \
+             self.client(lambda req: self.fail('must not send'),
+                         on_create=lambda: setattr(sk2, 'return_value', 'ds-changed-key')):
+            with self.assertRaises(WebLookupError) as caught:
+                await self.call()
+        self.assertEqual(caught.exception.code, 'search_settings_changed')
+        self.assertEqual(self.usage[0].request_attempts, 0)
+
+    async def test_tavily_provider_parses_results_and_requires_key(self):
+        calls = []
+        def handler(req):
+            calls.append((str(req.url), json.loads(req.content)))
+            return httpx.Response(200, json={'results': [
+                {'title': 'Tavily Result', 'url': 'https://owned.invalid/tavily',
+                 'content': '合成 Tavily 摘要', 'published_date': '2026-12-20'},
+            ]})
+        def create_tavily(**kwargs):
+            self.assertIs(kwargs['follow_redirects'], False)
+            return REAL_CLIENT(transport=httpx.MockTransport(handler), **kwargs)
+        with patch.object(provider, '_selection', return_value=('tavily', False)), \
+             patch.object(provider, '_tavily_key', return_value=''), \
+             patch.object(provider.httpx, 'AsyncClient') as client:
+            with self.assertRaises(WebLookupError) as caught:
+                await self.call()
+            self.assertEqual(caught.exception.code, 'auth')
+            client.assert_not_called()
+        with patch.object(provider, '_selection', return_value=('tavily', False)), \
+             patch.object(provider, '_tavily_key', return_value='tvly-owned-key'), \
+             patch.object(provider.httpx, 'AsyncClient', side_effect=create_tavily):
+            rows = await provider.search('gpt6.3Astra', site_host=None,
+                                         deadline=time.monotonic() + 2, usage=self.usage)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], 'https://api.tavily.com/search')
+        self.assertEqual(calls[0][1]['api_key'], 'tvly-owned-key')
+        self.assertEqual(calls[0][1]['query'], 'gpt6.3Astra')
+        self.assertEqual(rows[0]['title'], 'Tavily Result')
+        self.assertEqual(rows[0]['snippet'], '合成 Tavily 摘要')
+        self.assertEqual(rows[0]['published_at'], '2026-12-20')
+        self.assertEqual((self.usage[0].provider, self.usage[0].outcome), ('tavily', 'success'))
+        self.assertNotIn('tvly-owned-key', repr(self.usage))
+
+    async def test_duckduckgo_allow_proxy_forwards_trust_env(self):
+        with patch.object(provider, '_selection', return_value=('duckduckgo_html', False)), \
+             patch.object(provider, '_allow_proxy', return_value=True), \
+             patch.object(websearch, 'search', AsyncMock(return_value=[])) as free:
+            await self.call()
+        self.assertIs(free.await_args.kwargs.get('trust_env'), True)
+        with patch.object(provider, '_selection', return_value=('duckduckgo_html', False)), \
+             patch.object(provider, '_allow_proxy', return_value=False), \
+             patch.object(websearch, 'search', AsyncMock(return_value=[])) as free:
+            await self.call()
+        self.assertNotIn('trust_env', free.await_args.kwargs)
 
 
 class PaidWireTests(wire_fixture.WebWireTests):

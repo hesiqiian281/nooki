@@ -7,7 +7,8 @@ QQ 与桌面端继续各自负责权限、路由、历史/记忆上下文和消�
 import asyncio
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from typing import Awaitable, Callable, Sequence
 
 from .natural_memory_transport import CompletionDiagnostic, NaturalMemoryPolicy, valid_policy
@@ -37,6 +38,7 @@ class ChatRequest:
     image_urls: Sequence[str] = field(default_factory=tuple)
     text_turn_limits: TextTurnLimits | None = None
     web_query: str | None = None  # Host-selected CURRENT text only, never history/attachments.
+    allow_self_web_search: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +73,7 @@ def _freeze_desktop_text_request(*, enabled=False, request=None, parameters=None
                 or type(request.mode) is not str or request.mode not in {'work', 'companion', 'hybrid'}
                 or request.text_turn_limits is not None
                 or request.web_query is not None
+                or request.allow_self_web_search is not False
                 or type(request.history) not in (tuple, list) or len(request.history) > 30
                 or type(request.image_urls) not in (tuple, list) or request.image_urls
                 or type(parameters) is not dict or any(type(k) is not str for k in parameters)
@@ -108,7 +111,7 @@ class ChatService:
 
         return chat_with_history
 
-    async def generate(self, request: ChatRequest, *, on_delta=None) -> ChatResponse:
+    async def generate(self, request: ChatRequest, *, on_delta=None, on_status=None) -> ChatResponse:
         options = {"system": request.system}
         limits = request.text_turn_limits
         remaining = None
@@ -138,6 +141,10 @@ class ChatService:
         web_evidence = None
         if request.web_query is not None:
             from . import chat_web, prompt
+            if callable(on_status) and chat_web._enabled():
+                maybe_coro = on_status("正在联网查证…")
+                if asyncio.iscoroutine(maybe_coro):
+                    await maybe_coro
             web_evidence = await chat_web.lookup(request.web_query,
                 deadline=limits.deadline if limits is not None else None)
             options['system'] = prompt.with_turn_context(request.system, chat_web.context(web_evidence))
@@ -145,25 +152,51 @@ class ChatService:
                 remaining = limits.deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError('text_turn_expired')
-        if callable(on_delta) and self._model_call is None and limits is None:
-            from core.deepseek import chat_with_history_stream
+        async def _invoke_model(call_options: dict) -> str:
+            if callable(on_delta) and self._model_call is None and limits is None:
+                from core.deepseek import chat_with_history_stream
 
-            call = chat_with_history_stream(
-                list(request.history),
-                request.text,
-                list(request.image_urls) or None,
-                on_delta=on_delta,
-                **options,
-            )
-        else:
-            model_call = self._resolve_model_call()
-            call = model_call(
-                list(request.history),
-                request.text,
-                list(request.image_urls) or None,
-                **options,
-            )
-        content = await call if remaining is None else await asyncio.wait_for(call, remaining)
+                call = chat_with_history_stream(
+                    list(request.history),
+                    request.text,
+                    list(request.image_urls) or None,
+                    on_delta=on_delta,
+                    **call_options,
+                )
+            else:
+                model_call = self._resolve_model_call()
+                call = model_call(
+                    list(request.history),
+                    request.text,
+                    list(request.image_urls) or None,
+                    **call_options,
+                )
+            return str(await (call if remaining is None else asyncio.wait_for(call, remaining)) or "")
+
+        content = await _invoke_model(options)
+        if web_evidence is None and request.allow_self_web_search and limits is None:
+            from . import chat_web, prompt
+            self_q, stripped_turn1 = chat_web.extract_self_search_query(content)
+            if self_q is not None and chat_web._enabled():
+                if callable(on_status):
+                    maybe_coro = on_status("正在顺手搜一下…")
+                    if asyncio.iscoroutine(maybe_coro):
+                        await maybe_coro
+                if chat_web._query_safe(self_q):
+                    raw_ev = await chat_web.lookup(self_q, site_restrict=False)
+                    web_evidence = replace(raw_ev, self_initiated=True)
+                else:
+                    web_evidence = chat_web.Evidence(
+                        'query_rejected',
+                        datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                        self_initiated=True,
+                    )
+                base_sys = request.system.replace(chat_web.SELF_SEARCH_INSTRUCTION, '')
+                turn2_options = dict(options)
+                turn2_options['system'] = prompt.with_turn_context(base_sys, chat_web.context(web_evidence))
+                content = chat_web.strip_web_search_tags(await _invoke_model(turn2_options))
+            elif stripped_turn1 != content:
+                content = stripped_turn1
         return ChatResponse(
             content=str(content or ""),
             channel=request.channel,

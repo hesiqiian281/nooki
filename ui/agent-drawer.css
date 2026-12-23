@@ -544,7 +544,9 @@ body.agent-drawer-resizing .agent-resize-handle::after { opacity: .65; }
 }
 .agent-tl-tool[data-status="in_progress"] .agent-step-title { color: var(--text); font-weight: 500; }
 .agent-tl-tool[data-status="failed"] .agent-step-title { color: var(--err); }
-.agent-tl-tool-dur {
+.agent-tl-tool-dur,
+.agent-tl-thought-dur,
+.agent-subagent-dur {
   flex: none;
   color: var(--text-3);
   font: var(--fs-micro) var(--font-mono);
@@ -607,6 +609,41 @@ body.agent-drawer-resizing .agent-resize-handle::after { opacity: .65; }
   word-break: break-word;
   overflow-wrap: anywhere;
 }
+.agent-tl-thought-lang {
+  flex: none;
+  padding: 0 5px;
+  height: 18px;
+  line-height: 16px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.agent-tl-thought-lang:hover {
+  border-color: var(--accent-line, var(--accent));
+  color: var(--text);
+}
+.agent-tl-thought-lang.is-manual-trigger {
+  border-style: dashed;
+  color: var(--text-3);
+}
+.agent-tl-thought-lang.is-manual-trigger:hover {
+  border-color: var(--accent-line, var(--accent));
+  color: var(--text);
+}
+.agent-tl-thought-zh {
+  color: var(--text-2);
+}
+.agent-tl-thought-raw {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  line-height: 1.55;
+}
 .agent-tl-text { padding: 6px 0 8px; font-size: var(--fs-ui); line-height: 1.65; color: var(--text); white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; max-width: 100%; }
 .agent-tl-text::before {
   content: "";
@@ -617,6 +654,15 @@ body.agent-drawer-resizing .agent-resize-handle::after { opacity: .65; }
   height: 5px;
   border-radius: 50%;
   background: var(--text-2);
+}
+.agent-tl-omitted {
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+  background: var(--surface-2);
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+  margin-bottom: 8px;
 }
 
 /* 10. Grouped Subagents Panel (No Nested Cards) */
@@ -839,16 +885,96 @@ body.agent-drawer-resizing .agent-resize-handle::after { opacity: .65; }
   background: var(--bg-side);
 }
 .agent-drawer-footer[hidden] { display: none !important; }
+.agent-drawer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agent-drawer-attachments[hidden] { display: none !important; }
+.agent-drawer-att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 6px 3px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.agent-drawer-att-thumb {
+  width: 18px;
+  height: 18px;
+  object-fit: cover;
+  border-radius: 3px;
+  flex: none;
+}
+.agent-drawer-att-icon {
+  width: 18px;
+  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 3px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  flex: none;
+}
+.agent-drawer-att-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-drawer-att-rm {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  flex: none;
+}
+.agent-drawer-att-rm:hover { background: var(--surface-2); color: var(--text); }
 .agent-interject-form {
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 6px 6px 6px 10px;
+  padding: 6px 6px 6px 8px;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--surface);
   transition: border-color .14s ease, box-shadow .14s ease;
 }
+.agent-interject-form.is-drag-over {
+  border-color: var(--accent);
+  outline: 1.5px dashed var(--accent);
+  outline-offset: 2px;
+}
+.agent-attach-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin-bottom: 2px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.agent-attach-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--line); }
 .agent-interject-form:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 .agent-interject-form textarea {
   flex: 1;

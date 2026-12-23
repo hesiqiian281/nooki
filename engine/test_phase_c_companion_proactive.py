@@ -219,6 +219,96 @@ class PhaseCCompanionProactiveTests(unittest.IsolatedAsyncioTestCase):
             cur_ts += 90 * 60
         self.assertEqual(spoke_count, 8)
 
+    async def test_agent_running_blocks_lull_and_injects_real_progress_and_narration_cooldown(self) -> None:
+        from core import agent_dispatch
+
+        pid = "p_77777777"
+        self.cp.save_settings(enabled=True, focus_mute=True, cooldown_min=30)
+        t0 = datetime(2026, 12, 22, 15, 48)
+        activity = {
+            "running": True,
+            "phase": "running",
+            "projectTitle": "12-虚拟局域网配置",
+            "prompt": "按连线方案把 21 台设备连好",
+            "stepCount": 135,
+            "elapsedMin": 20,
+            "awaitingApproval": False,
+        }
+
+        # Defense-in-depth: gentle_lull and idle_return are suppressed while Agent runs
+        for trig in ("gentle_lull", "idle_return"):
+            suppressed = self.cp.evaluate_impulse(
+                pid, trigger=trig, agent_activity=activity, dt=t0, now_ts=t0.timestamp(),
+            )
+            self.assertEqual(suppressed["action"], "suppress")
+            self.assertEqual(suppressed["reason"], "agent_running_lull_suppressed")
+
+        # quiet_checkin while Agent runs passes with real Agent progress & anti-hallucination rule
+        captured: list[tuple[str, str]] = []
+
+        async def fake_model(messages, *, model=""):
+            captured.append((messages[0]["content"], messages[1]["content"]))
+            return "后台那二十来条线还在跑着呢，先喝口水慢慢等它连完。"
+
+        spoken = await self.cp.maybe_speak(
+            pid,
+            trigger="quiet_checkin",
+            agent_activity=activity,
+            dt=t0,
+            now_ts=t0.timestamp(),
+            model_call=fake_model,
+        )
+        self.assertEqual(spoken["action"], "speak")
+        self.assertEqual(len(captured), 1)
+        sys_text, user_text = captured[0]
+        self.assertIn("严禁假设任务已经做完", sys_text)
+        self.assertIn("看你刚停下手", sys_text)
+        self.assertIn("第 135 步", user_text)
+        self.assertIn("约 20 分钟", user_text)
+        self.assertIn("12-虚拟局域网配置", user_text)
+
+        # Fallback bubble when model fails while awaiting approval reminds user cleanly
+        async def boom_model(messages, *, model=""):
+            raise RuntimeError("owned fallback")
+
+        approval_activity = {**activity, "awaitingApproval": True, "approvalSummary": "执行保存脚本"}
+        fb = await self.cp.maybe_speak(
+            pid,
+            trigger="manual_test",
+            agent_activity=approval_activity,
+            dt=t0,
+            now_ts=t0.timestamp(),
+            model_call=boom_model,
+        )
+        self.assertEqual(fb["action"], "speak")
+        self.assertIn("确认", fb["text"])
+
+        # record_assistant_spoke pushes cooldown forward without incrementing consecutive_ignores
+        pid_nar = "p_66666666"
+        self.cp.record_assistant_spoke(pid_nar, now_ts=t0.timestamp())
+        st = self.cp.status(pid_nar)
+        self.assertEqual(st["consecutive_ignores"], 0)
+        held = self.cp.evaluate_impulse(pid_nar, trigger="quiet_checkin", dt=t0, now_ts=t0.timestamp() + 300)
+        self.assertEqual(held["action"], "hold")
+        self.assertEqual(held["reason"], "cooldown")
+
+        # Normal foreground chat inventory also includes running stepCount & elapsedMin
+        inv = agent_dispatch.build_sessions_context([{
+            "id": "proj_1234",
+            "title": "12-虚拟局域网配置",
+            "cwd": "E:/work",
+            "isCurrent": True,
+            "isRunning": True,
+            "runningPrompt": "按连线方案连好拓扑",
+            "runningStepCount": 135,
+            "runningElapsedMin": 20,
+            "awaitingApproval": False,
+            "taskCount": 2,
+        }])
+        self.assertIn("第 135 步", inv)
+        self.assertIn("已运行约 20 分钟", inv)
+        self.assertIn("尚未完成", inv)
+
 
 if __name__ == "__main__":
     unittest.main()

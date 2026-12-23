@@ -17,7 +17,9 @@ PROMPT_INSTRUCTION = (
     "     - 若下方「已有 Agent 项目会话」中能明确匹配唯一项目（且未标注正在执行中）→ action 填 \"resume\"、sessionId 填该项目的精确 id、confidence 填 \"high\"；如果该会话已有历史上下文，Agent 记着之前读过的文件和改过的代码，prompt 只需写这轮新增需求或要接着做的部分，**不要**每次让 Agent 从头通读整个项目；\n"
     "     - 若用户明确要新开一个独立项目或指定了新目录 → action 填 \"new\"、填好 title/cwd、confidence 填 \"high\"；\n"
     "     - 若已有 2 个及以上持续项目且用户这句没说清是哪一个（有发错工作区风险）→ 必须设 action=\"clarify\"、confidence=\"low\"，正文里自然问一句让用户选，程序会在气泡下自动附一键选择按钮，绝不盲发！\n"
-    "  4. 正文不要解释或复述标签格式，程序会自动解析该标签。"
+    "     - 若拿不准用户只是随便聊聊还是真要立刻动手派给 Agent → 宁可设 action=\"clarify\"、confidence=\"low\" 轻声确认，不要盲目开跑。\n"
+    "  4. **严禁口头空炮（画大饼）**：绝不允许嘴上答应「我这就让 Agent 接着去跑 / 已经帮你派过去了」却不在末尾输出合法 `<agent_task>` 标签；若这轮真的要派发、续跑、插话或取消，必须在末尾附完整标签，否则就如实说明没有派发。\n"
+    "  5. 正文不要解释或复述标签格式，程序会自动解析该标签。"
 )
 
 _CODE_FENCE_RE = re.compile(r"```.*?```", re.S)
@@ -28,11 +30,11 @@ _DEFAULT_CANCEL_REPLY = "好，我已经把后台正在执行的 Agent 任务停
 _DEFAULT_CLARIFY_REPLY = "你手头有好几个进行中的项目，这句话我不太确定该发给哪一个工作区，点下面对应的按钮我就立刻帮你派过去～"
 
 
-def build_prompt_instruction(sessions: list[dict[str, Any]] | None = None) -> str:
-    """Append active multi-project workspace inventory so the chat model routes accurately."""
+def build_sessions_context(sessions: list[dict[str, Any]] | None = None) -> str:
+    """Format only the per-turn dynamic multi-project workspace inventory (Prefix-Cache friendly)."""
     if not isinstance(sessions, list) or not sessions:
-        return PROMPT_INSTRUCTION
-    lines = ["\n【当前已有的 Agent 项目会话（路由时只能填写下面真实存在的 sessionId）】"]
+        return ""
+    lines = ["【当前已有的 Agent 项目会话（路由时只能填写下面真实存在的 sessionId）】"]
     for item in sessions[:8]:
         if not isinstance(item, dict):
             continue
@@ -44,6 +46,15 @@ def build_prompt_instruction(sessions: list[dict[str, Any]] | None = None) -> st
         is_running = bool(item.get("isRunning"))
         running_prompt = str(item.get("runningPrompt") or "").strip()[:140]
         try:
+            running_steps = max(0, int(item.get("runningStepCount") or 0))
+        except (TypeError, ValueError):
+            running_steps = 0
+        try:
+            running_elapsed_min = max(0, int(item.get("runningElapsedMin") or 0))
+        except (TypeError, ValueError):
+            running_elapsed_min = 0
+        awaiting_approval = bool(item.get("awaitingApproval"))
+        try:
             task_count = max(0, int(item.get("taskCount") or 0))
         except (TypeError, ValueError):
             task_count = 0
@@ -52,7 +63,7 @@ def build_prompt_instruction(sessions: list[dict[str, Any]] | None = None) -> st
         if is_current:
             marks.append("当前激活")
         if is_running:
-            marks.append("正在执行中")
+            marks.append("等待确认审批" if awaiting_approval else "正在执行中")
         mark = f"（{' · '.join(marks)}）" if marks else ""
         if not sid:
             continue
@@ -61,12 +72,27 @@ def build_prompt_instruction(sessions: list[dict[str, Any]] | None = None) -> st
             line += f' | 正在执行的任务: "{running_prompt}"'
         elif summary:
             line += f' | 最近在做: "{summary}"'
+        if is_running and (running_steps > 0 or running_elapsed_min > 0):
+            prog = []
+            if running_steps > 0:
+                prog.append(f"第 {running_steps} 步")
+            if running_elapsed_min > 0:
+                prog.append(f"已运行约 {running_elapsed_min} 分钟")
+            line += f" | 当前进度: {' · '.join(prog)}（尚未完成）"
         if has_context:
             line += f' | 已连续执行 {task_count} 轮（保留本会话上下文，续接时只需写增量需求）'
         lines.append(line)
     if len(lines) == 1:
+        return ""
+    return "\n".join(lines)
+
+
+def build_prompt_instruction(sessions: list[dict[str, Any]] | None = None) -> str:
+    """Append active multi-project workspace inventory so the chat model routes accurately."""
+    sessions_block = build_sessions_context(sessions)
+    if not sessions_block:
         return PROMPT_INSTRUCTION
-    return PROMPT_INSTRUCTION + "\n" + "\n".join(lines)
+    return PROMPT_INSTRUCTION + "\n\n" + sessions_block
 
 
 def _code_ranges(text: str) -> list[tuple[int, int]]:
@@ -152,6 +178,64 @@ def extract_agent_task(
         else:
             cleaned = _DEFAULT_DISPATCH_REPLY
     return cleaned, found
+
+
+def build_compact_execution_receipt(
+    *,
+    status: str,
+    cwd: str = "",
+    steps: list[dict[str, Any]] | None = None,
+    output: str = "",
+    error: str = "",
+    max_chars: int = 300,
+) -> str:
+    """Build a compact <=300-char factual receipt stored in chatlog meta for follow-up Q&A."""
+    status_cn = {
+        "completed": "已完成",
+        "cancelled": "已停止",
+        "failed": "失败",
+    }.get(str(status or "").strip(), str(status or "已结束"))
+    parts = [f"[后台Agent执行回执] 状态:{status_cn}"]
+    clean_cwd = " ".join(str(cwd or "").split())
+    if clean_cwd:
+        if len(clean_cwd) > 48:
+            clean_cwd = "…" + clean_cwd[-47:]
+        parts.append(f"目录:{clean_cwd}")
+
+    step_items: list[str] = []
+    seen: set[str] = set()
+    if isinstance(steps, list):
+        for step in steps[:16]:
+            if not isinstance(step, dict):
+                continue
+            kind = str(step.get("kindLabel") or step.get("kind") or "").strip()[:14]
+            title = " ".join(str(step.get("title") or "").split())[:56]
+            st = str(step.get("status") or "").strip().lower()
+            if not title:
+                continue
+            tag = f"{kind}:{title}" if kind else title
+            if st in {"failed", "error", "denied"}:
+                tag += f"({st})"
+            key = tag.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            step_items.append(tag)
+            if len(step_items) >= 6:
+                break
+
+    if step_items:
+        parts.append(f"操作({len(steps or step_items)}): " + "; ".join(step_items))
+    elif error:
+        parts.append("错误:" + " ".join(str(error).split())[:90])
+    elif output:
+        parts.append("摘要:" + " ".join(str(output).split())[:90])
+
+    receipt = " | ".join(parts)
+    cap = max(80, int(max_chars or 300))
+    if len(receipt) > cap:
+        receipt = receipt[:cap - 1].rstrip(" ;|") + "…"
+    return receipt
 
 
 def format_steps_summary(steps: list[dict[str, Any]] | None) -> str:

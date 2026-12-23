@@ -312,6 +312,9 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
     return ipcRenderer.invoke('chat:upload-dropped-video', { filePath, uploadId: String(payload?.uploadId || ''),
       existing: Array.isArray(payload?.existing) ? payload.existing.map(item => ({ kind: String(item?.kind || ''), size: Number(item?.size) || 0 })) : [] });
   },
+  getPathForFile: (file) => {
+    try { return String(webUtils.getPathForFile(file) || ''); } catch { return ''; }
+  },
   uploadAttachment: (payload) => ipcRenderer.invoke('chat:upload-attachment', payload),
   chooseUploadVideo: (payload) => ipcRenderer.invoke('chat:choose-upload-video', {
     uploadId: String(payload?.uploadId || ''),
@@ -334,6 +337,19 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
     };
     ipcRenderer.on('chat:stream-delta', listener);
     return () => ipcRenderer.removeListener('chat:stream-delta', listener);
+  },
+  onChatStreamStatus: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, value) => {
+      if (!value || typeof value.text !== 'string' || !value.text) return;
+      callback({
+        requestId: boundedText(value.requestId, 100),
+        personaId: boundedText(value.personaId, 32),
+        text: boundedText(value.text, 80),
+      });
+    };
+    ipcRenderer.on('chat:stream-status', listener);
+    return () => ipcRenderer.removeListener('chat:stream-status', listener);
   },
   stageProfile: personaId => ipcRenderer.invoke('persona:stage-get', personaId),
   relationEvent: payload => ipcRenderer.invoke('relation:event', payload),
@@ -391,6 +407,9 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
   getCompanionProactiveStatus: (personaId) => ipcRenderer.invoke('companion:proactive-status', String(personaId || '')),
   saveCompanionProactiveSettings: (payload) => ipcRenderer.invoke('companion:proactive-settings', payload),
   testCompanionProactive: (personaId) => ipcRenderer.invoke('companion:proactive-test', String(personaId || '')),
+  getWebSearchSettings: () => ipcRenderer.invoke('web-search:settings-get'),
+  saveWebSearchSettings: (payload) => ipcRenderer.invoke('web-search:settings-save', payload && typeof payload === 'object' ? payload : {}),
+  testWebSearch: (query) => ipcRenderer.invoke('web-search:test', { query: String(query || 'OpenAI') }),
   surfFeed: (params) => ipcRenderer.invoke('surf:feed', params && typeof params === 'object' ? params : {}),
   surfRefresh: (personaId) => ipcRenderer.invoke('surf:refresh', String(personaId || '')),
   surfItem: (payload) => ipcRenderer.invoke('surf:item', payload && typeof payload === 'object' ? payload : {}),
@@ -425,6 +444,10 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
   lifeWorldMcpBindingSave: (payload) => ipcRenderer.invoke('life-world:mcp-binding-save', payload && typeof payload === 'object' ? payload : {}),
   lifeWorldMcpBindingTest: (payload) => ipcRenderer.invoke('life-world:mcp-binding-test', payload && typeof payload === 'object' ? payload : { buildingId: String(payload || '') }),
   lifeWorldOpenPluginsDir: () => ipcRenderer.invoke('life-world:open-plugins-dir'),
+  lifeWorldSkinsList: () => ipcRenderer.invoke('life-world:skins-list'),
+  lifeWorldSkinsSave: (payload) => ipcRenderer.invoke('life-world:skins-save', payload && typeof payload === 'object' ? payload : {}),
+  lifeWorldSkinsRemove: (slotKey) => ipcRenderer.invoke('life-world:skins-remove', String(slotKey || '')),
+  lifeWorldSkinsOpenDir: () => ipcRenderer.invoke('life-world:skins-open-dir'),
   lifeWorldWeatherLocation: () => ipcRenderer.invoke('life-world:weather-location'),
   lifeWorldWeatherSetLocation: (payload) => ipcRenderer.invoke('life-world:weather-set-location', payload && typeof payload === 'object' ? payload : {}),
   lifeWorldWeatherSearch: (query) => ipcRenderer.invoke('life-world:weather-search', String(query || '')),
@@ -468,6 +491,13 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('companion:proactive-message', listener);
     return () => ipcRenderer.removeListener('companion:proactive-message', listener);
+  },
+  peekScreenCapture: () => ipcRenderer.invoke('chat:peek-screen'),
+  onGameWatchStatus: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('companion:game-watch-status', listener);
+    return () => ipcRenderer.removeListener('companion:game-watch-status', listener);
   },
   onPetFocusMode: (callback) => {
     if (typeof callback !== 'function') return () => {};
@@ -570,6 +600,7 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
       personaId: String(data.personaId || ''),
       chatContext: String(data.chatContext || ''),
       images: Array.isArray(data.images) ? data.images : [],
+      attachments: Array.isArray(data.attachments) ? data.attachments : [],
     });
   },
   agentResumeWithSnapshot: (taskId) => ipcRenderer.invoke('agent:resume-with-snapshot', { taskId: String(taskId || '') }),
@@ -586,7 +617,14 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
     allowKindForTask: Boolean(options && typeof options === 'object' && options.allowKindForTask === true),
   }),
   agentListModels: (payload) => ipcRenderer.invoke('agent:list-models', payload && typeof payload === 'object' ? payload : {}),
+  agentTranslateThought: (taskId, thoughtId) => ipcRenderer.invoke('agent:translate-thought', {
+    taskId: String(taskId || ''),
+    thoughtId: String(thoughtId || ''),
+  }),
+  agentPickAttachments: () => ipcRenderer.invoke('agent:pick-attachments'),
   narrateAgentResult: (payload) => ipcRenderer.invoke('chat:narrate-agent', payload && typeof payload === 'object' ? payload : {}),
+  polishAgentPrompt: (payload) => ipcRenderer.invoke('chat:polish-agent-prompt', payload && typeof payload === 'object' ? payload : {}),
+  logAgentDispatch: (payload) => ipcRenderer.invoke('chat:log-agent-dispatch', payload && typeof payload === 'object' ? payload : {}),
   onAgentState: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, value) => callback(value);

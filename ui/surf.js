@@ -110,10 +110,13 @@
     }
     const list = [];
     if (item?.comment?.text) {
+      const isAuto = item.comment.origin === 'auto';
       list.push({
         id: `comment-${item.id}`,
         kind: 'comment',
-        user_text: `@${item.comment.persona_name || currentPersonaName} 评价一下`,
+        origin: item.comment.origin || 'manual',
+        user_text: isAuto ? '' : `@${item.comment.persona_name || currentPersonaName} 评价一下`,
+        ...(isAuto ? { mention_target: '@你' } : {}),
         reply_text: item.comment.text,
         persona_name: item.comment.persona_name || currentPersonaName,
       });
@@ -189,10 +192,24 @@
     const author = document.createElement('span');
     author.className = 'surf-thread-author';
     author.textContent = pName;
+    const mentionTarget = String(
+      entry?.mention_target || (!entry?.user_text && entry?.origin === 'auto' ? '@你' : ''),
+    ).trim();
+    let replyBody = String(entry?.reply_text || entry?.takeaway || '');
+    if (mentionTarget && replyBody.startsWith(mentionTarget)) {
+      replyBody = replyBody.slice(mentionTarget.length).trimStart();
+    }
     const replySpan = document.createElement('span');
     replySpan.className = 'surf-thread-text';
-    replySpan.textContent = entry?.reply_text || entry?.takeaway || '';
-    bubble.append(author, replySpan);
+    replySpan.textContent = replyBody;
+    if (mentionTarget) {
+      const mention = document.createElement('span');
+      mention.className = 'surf-thread-mention';
+      mention.textContent = mentionTarget;
+      bubble.append(author, mention, replySpan);
+    } else {
+      bubble.append(author, replySpan);
+    }
 
     if (Array.isArray(entry?.bullets) && entry.bullets.length) {
       const ul = document.createElement('ul');
@@ -696,10 +713,12 @@
       return;
     }
 
-    const okSources = Object.values(lastFeed?.source_status || {}).filter((s) => s && s.ok).length;
+    const statusValues = Object.values(lastFeed?.source_status || {}).filter(Boolean);
+    const totalSources = statusValues.length;
+    const okSources = statusValues.filter((s) => s.ok).length;
     if (statusLine) {
       statusLine.textContent = okSources
-        ? `当前展示 ${items.length} 条（已连通 ${okSources} 个数据源），默认仅看列表，需要点评再点击对应卡片。`
+        ? `当前展示 ${items.length} 条（已连通 ${okSources}/${totalSources} 个数据源），默认仅看列表，需要点评再点击对应卡片。`
         : `当前展示 ${items.length} 条历史缓存热点。`;
     }
 
@@ -1114,16 +1133,15 @@
       const res = await window.whaleApp.surfRefresh?.(currentPersonaId);
       await loadFeed();
       if (res?.ok && statusEl) {
-        if (Number(res.total_count || 0) === 0) {
-          const failed = Object.values(res.source_status || {}).filter((s) => s && s.ok === false);
-          if (failed.length) {
-            const sample = failed[0];
-            statusEl.textContent = `刷新未获取到内容（${failed.length} 个源失败，如 ${sample.name}：${sample.error || '网络异常'}）。`;
-          } else {
-            statusEl.textContent = `已更新完成：新增 ${res.new_count || 0} 条，共保留 ${res.total_count || 0} 条（本次未消耗大模型 Token）。`;
-          }
+        const statuses = Object.values(res.source_status || {}).filter(Boolean);
+        const okCnt = statuses.filter((s) => s.ok).length;
+        const failed = statuses.filter((s) => s.ok === false);
+        if (failed.length > 0 && okCnt > 0) {
+          statusEl.textContent = `已更新完成（连通 ${okCnt}/${statuses.length} 个源，跳过 ${failed.length} 个慢/异常源如 ${failed[0].name}）：新增 ${res.new_count || 0} 条，共保留 ${res.total_count || 0} 条（零 Token）。`;
+        } else if (failed.length > 0 && okCnt === 0) {
+          statusEl.textContent = `本次 ${failed.length} 个源均未连通（如 ${failed[0].name}：${failed[0].error || '网络异常'}），已保留现有 ${res.total_count || 0} 条缓存。`;
         } else {
-          statusEl.textContent = `已更新完成：新增 ${res.new_count || 0} 条，共保留 ${res.total_count || 0} 条（本次未消耗大模型 Token）。`;
+          statusEl.textContent = `已更新完成（连通 ${okCnt} 个源）：新增 ${res.new_count || 0} 条，共保留 ${res.total_count || 0} 条（本次未消耗大模型 Token）。`;
         }
       } else if (res && !res.ok && statusEl) {
         statusEl.textContent = res.error || '刷新失败。';

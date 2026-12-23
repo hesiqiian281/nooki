@@ -169,6 +169,62 @@ def record_user_chat(persona_id: str = "", *, now_ts: float | None = None) -> No
         _save(data)
 
 
+def record_assistant_spoke(
+    persona_id: str = "",
+    *,
+    now_ts: float | None = None,
+    cooldown_scale: float = 0.75,
+) -> None:
+    """角色刚做完主动/任务播报：顺手推后主动冒泡冷却，避免刚汇报完立刻重复搭话。"""
+    pid = life._resolve(persona_id)
+    now = time.time() if now_ts is None else float(now_ts)
+    cfg = get_settings()
+    scale = max(0.2, min(2.0, float(cooldown_scale)))
+    with jsonstore.lock_for(STATE_FILE):
+        data = _load()
+        bucket = _bucket(data, pid)
+        cooldown_sec = effective_cooldown_seconds(cfg, bucket, pid)
+        bucket["last_spoke_at"] = max(float(bucket.get("last_spoke_at") or 0.0), now)
+        bucket["next_speak_after"] = max(
+            float(bucket.get("next_speak_after") or 0.0),
+            now + cooldown_sec * scale,
+        )
+        _save(data)
+
+
+def _format_agent_activity_note(agent_activity: dict | None) -> str:
+    if not isinstance(agent_activity, dict) or not agent_activity.get("running"):
+        return ""
+    title = " ".join(
+        str(agent_activity.get("projectTitle") or agent_activity.get("prompt") or "后台任务").split()
+    )[:60]
+    try:
+        step_count = max(0, int(agent_activity.get("stepCount") or 0))
+    except (TypeError, ValueError):
+        step_count = 0
+    try:
+        elapsed_min = max(0, int(agent_activity.get("elapsedMin") or 0))
+    except (TypeError, ValueError):
+        elapsed_min = 0
+    progress_bits = []
+    if step_count > 0:
+        progress_bits.append(f"目前第 {step_count} 步")
+    if elapsed_min > 0:
+        progress_bits.append(f"已运行约 {elapsed_min} 分钟")
+    progress_text = "，".join(progress_bits) if progress_bits else "刚刚启动"
+    if agent_activity.get("awaitingApproval"):
+        approval = " ".join(str(agent_activity.get("approvalSummary") or "").split())[:50]
+        approval_tail = f"，待确认：{approval}" if approval else ""
+        return (
+            f"当前后台 Agent 实况：正在等待用户确认审批（任务「{title}」，{progress_text}{approval_tail}）。"
+            "任务尚未完成。"
+        )
+    return (
+        f"当前后台 Agent 实况：后台 Agent 正在自动执行任务「{title}」（{progress_text}，尚未完成），"
+        "电脑屏幕或键鼠可能正由 Agent 自动操作。"
+    )
+
+
 def _in_quiet_hours(quiet_spec: str, dt: datetime) -> bool:
     if not quiet_spec or "-" not in quiet_spec:
         return False
@@ -202,6 +258,7 @@ def evaluate_impulse(
     trigger: str = "gentle_lull",
     focus_active: bool = False,
     locked: bool = False,
+    agent_activity: dict | None = None,
     now_ts: float | None = None,
     dt: datetime | None = None,
     rng: Any = None,
@@ -218,6 +275,8 @@ def evaluate_impulse(
         trig = "gentle_lull"
 
     manual = trig == "manual_test"
+    if not manual and isinstance(agent_activity, dict) and agent_activity.get("running") and trig in {"gentle_lull", "idle_return"}:
+        return {"action": "suppress", "reason": "agent_running_lull_suppressed", "impulse": 0.0}
     if not manual and not cfg["enabled"]:
         return {"action": "suppress", "reason": "disabled", "impulse": 0.0}
     if not manual and locked:
@@ -309,7 +368,16 @@ def evaluate_impulse(
     }
 
 
-def _fallback_bubble(trigger: str, badge: dict, context_note: str = "") -> str:
+def _fallback_bubble(
+    trigger: str,
+    badge: dict,
+    context_note: str = "",
+    agent_activity: dict | None = None,
+) -> str:
+    if isinstance(agent_activity, dict) and agent_activity.get("running"):
+        if agent_activity.get("awaitingApproval"):
+            return "Agent 那边卡在等你点确认呢，顺手瞄一眼？"
+        return "后台那活儿还在跑着呢，先歇会儿陪本鲸聊两句？"
     if trigger == "agent_done" and context_note:
         short = " ".join(str(context_note).split())[:18]
         return f"刚一起把「{short}」收尾啦，要不要看看？"
@@ -325,6 +393,7 @@ async def maybe_speak(
     focus_active: bool = False,
     locked: bool = False,
     context_note: str = "",
+    agent_activity: dict | None = None,
     scope: str = "",
     now_ts: float | None = None,
     dt: datetime | None = None,
@@ -336,8 +405,10 @@ async def maybe_speak(
     now = time.time() if now_ts is None else float(now_ts)
     now_dt = dt or datetime.fromtimestamp(now)
     cfg_pro = get_settings()
+    agent_running = isinstance(agent_activity, dict) and bool(agent_activity.get("running"))
     if (
         cfg_pro.get("focus_mute")
+        and not agent_running
         and trigger in {"quiet_checkin", "gentle_lull"}
         and bool(system_monitor.probe_foreground_activity().get("is_gaming"))
     ):
@@ -347,6 +418,7 @@ async def maybe_speak(
         trigger=trigger,
         focus_active=focus_active,
         locked=locked,
+        agent_activity=agent_activity,
         now_ts=now,
         dt=now_dt,
         rng=rng,
@@ -376,7 +448,11 @@ async def maybe_speak(
             "idle_return": "用户离开电脑一阵子后刚刚回到屏幕前",
             "agent_done": f"刚才一起用 Agent 完成了一项任务（{context_note or '刚收尾'}）",
             "late_night": "已经深夜了，用户还在电脑前",
-            "quiet_checkin": "距离上次和用户聊天已经过去一阵子，想自然地主动找对方搭句话",
+            "quiet_checkin": (
+                "后台 Agent 正在替用户干活，你想顺口陪用户聊一句或一起等进度"
+                if agent_running
+                else "距离上次和用户聊天已经过去一阵子，想自然地主动找对方搭句话"
+            ),
             "gentle_lull": "用户忙了一会儿刚停下手",
             "manual_test": "用户刚点了一下想听你随口主动搭句话",
         }.get(trigger, "用户刚停下手")
@@ -433,14 +509,23 @@ async def maybe_speak(
             "3. 不要催促对方立刻回复，也不要重复刚才说过的话；\n"
             "4. 严格遵循当前时间与电脑客观实况，严禁凭空编造风扇声、机箱热风、用户在打游戏或悠闲摸鱼看网页等未实测场景；若已跨天或间隔较久，自然开启新话题。"
         )
+        if agent_running:
+            sys_prompt += (
+                "\n5. 当前后台 Agent 正在执行任务且尚未完成，严禁假设任务已经做完，"
+                "严禁把 Agent 正在做的事说成用户亲手在做或“看你刚停下手”；如需提及，"
+                "只能按正在进行中的进度自然陪着一起等（若在等待审批可顺嘴提醒看一眼），也可以随口聊别的话题。"
+            )
         if persona_style:
             sys_prompt += f"\n\n{persona_style}"
         reality_snap = system_monitor.brief_reality_snapshot()
+        agent_note = _format_agent_activity_note(agent_activity)
         msg_parts = [
             f"当前时间：{clock.now_text(now_dt)}",
             f"触发时机：{trigger_desc}",
             f"此刻时段与状态：{badge.get('slot_label', '')} · {badge.get('mood_label', '')} · {badge.get('now', '')}",
         ]
+        if agent_note:
+            msg_parts.append(agent_note)
         if idle_note:
             msg_parts.append(idle_note)
         if reality_snap:
@@ -473,7 +558,7 @@ async def maybe_speak(
             logger.debug("桌面主动陪伴模型生成回退直出：{}", type(exc).__name__)
 
     if not text:
-        text = _fallback_bubble(trigger, badge, context_note)
+        text = _fallback_bubble(trigger, badge, context_note, agent_activity=agent_activity)
 
     thought_id = "th_" + uuid.uuid4().hex[:10]
     cfg = get_settings()

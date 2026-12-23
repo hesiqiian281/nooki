@@ -6,16 +6,34 @@ const { spawnSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { createProfileStore } = require('./profile');
 const { createAcpClient, normalizePromptImages } = require('./acp-client');
+const {
+  createThoughtTranslator,
+  needsChineseTranslation,
+  splitLongSegment,
+} = require('./thought-translator');
 
 const READ_ONLY_KINDS = new Set(['read', 'search', 'think']);
 const MAX_HISTORY_TASKS = 40;
 const MAX_PROJECT_SESSIONS = 24;
-const MAX_STEPS_PER_TASK = 240;
-const MAX_TIMELINE_ITEMS = 400;
+const MAX_STEPS_PER_TASK = 600;
+const MAX_TIMELINE_ITEMS = 1200;
+const RECENT_FULL_HISTORY_TASKS = 6;
+const OLDER_HISTORY_TIMELINE_ITEMS = 200;
+const PERSISTED_STEPS_TAIL = 30;
 const MAX_OUTPUT_CHARS = 48000;
 
 function isAlreadyInFlightError(err) {
   return /already in flight/i.test(String(err?.message || ''));
+}
+
+function calcCacheHitPct(cacheReadTokens, promptTotalTokens) {
+  const cr = Math.max(0, Number(cacheReadTokens) || 0);
+  const total = Math.max(0, Number(promptTotalTokens) || 0);
+  if (total <= 0) return null;
+  if (cr <= 0) return 0;
+  if (cr >= total) return 100;
+  const floored = Math.floor((cr / total) * 1000) / 10;
+  return Math.min(99.9, Math.max(0, floored));
 }
 
 function emptyUsage() {
@@ -25,12 +43,35 @@ function emptyUsage() {
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     totalTokens: 0,
+    mainInputTokens: 0,
+    mainOutputTokens: 0,
+    mainCacheReadTokens: 0,
+    mainCacheWriteTokens: 0,
+    subagentInputTokens: 0,
+    subagentOutputTokens: 0,
+    subagentCacheReadTokens: 0,
+    subagentCacheWriteTokens: 0,
+    lastCacheHitPct: null,
+    lastStepPromptTokens: 0,
+    lastStepCacheReadTokens: 0,
+    lastStepUncachedInputTokens: 0,
+    mainAvgCacheHitPct: null,
+    mainStepsWithUsage: 0,
+    subagentStepsWithUsage: 0,
     decodeMs: 0,
     lastTokensPerSec: 0,
     avgTokensPerSec: 0,
     contextUsed: 0,
     contextSize: 0,
     stepsWithUsage: 0,
+  };
+}
+
+function emptyTiming() {
+  return {
+    llmMs: 0,
+    toolMs: 0,
+    approvalWaitMs: 0,
   };
 }
 
@@ -181,12 +222,22 @@ function createDshAgentManager({
   showApprovalDialog = null,
   emitEvent = () => {},
   createClient = createAcpClient,
+  translateThought = null,
+  fetchAttachment = null,
+  extractAttachmentText = null,
   log = () => {},
   stopGraceMs = 4000,
   stuckRepeatLimit = 4,
   stuckFailLimit = 3,
+  maxStepsPerTask = MAX_STEPS_PER_TASK,
+  maxTimelineItems = MAX_TIMELINE_ITEMS,
 }) {
+  const effectiveMaxSteps = Math.max(10, Math.floor(Number(maxStepsPerTask) || MAX_STEPS_PER_TASK));
+  const effectiveMaxTimeline = Math.max(10, Math.floor(Number(maxTimelineItems) || MAX_TIMELINE_ITEMS));
   const rootDir = path.join(userDataDir, 'dsh-agent');
+  const stagedFilesDir = path.join(rootDir, 'staged-files');
+  const MAX_STAGED_TASK_DIRS = 12;
+  const EXTRACTABLE_BINARY_EXTS = new Set(['.pdf', '.docx', '.pptx', '.xlsx']);
   const historyFile = path.join(rootDir, 'history.json');
   const sessionsFile = path.join(rootDir, 'sessions.json');
   const store = createProfileStore({ rootDir, safeStorage, defaultCwd });
@@ -199,18 +250,107 @@ function createDshAgentManager({
   let terminalTaskId = '';
   let terminalSteps = [];
   let seenTerminalIds = new Set();
+  let seenStepTaskId = '';
+  let seenStepIds = new Set();
   let pendingApproval = null;
   let pendingApprovalResolver = null;
   let taskApprovedKinds = new Set();
+  let toolApprovalWaits = new Map();
+  let pendingMainLlmTiming = null;
+  const manualTranslateInFlight = new Set();
   let tasks = loadHistory();
   let sessions = loadSessions();
   let currentSessionId = sessions[0]?.id || '';
 
-  function writeJsonAtomic(filePath, data) {
+  const thoughtTranslator = createThoughtTranslator({
+    translateFn: translateThought,
+    maxConcurrency: 3,
+    maxCharsPerTask: 500000,
+    onUpdate({ taskId, thoughtId, translatedText, translating }) {
+      const targetTask = (activeTask && activeTask.id === taskId)
+        ? activeTask
+        : tasks.find(t => t.id === taskId);
+      if (!targetTask || !Array.isArray(targetTask.timeline)) return;
+      const thItem = targetTask.timeline.find(it => it && it.type === 'thought' && it.id === thoughtId);
+      if (!thItem) return;
+      thItem.translatedText = String(translatedText || '');
+      delete thItem.translatedSegments;
+      thItem.translating = Boolean(translating);
+      thItem.updatedAt = Date.now();
+      if (targetTask !== activeTask && !translating) {
+        saveHistory();
+      }
+      publish('delta', {
+        taskId,
+        kind: 'thought_translation',
+        thoughtId,
+        translatedText: thItem.translatedText,
+        translating: Boolean(translating),
+      });
+    },
+  });
+
+  function clearTranslatingFlags(taskId = '', { emit = true } = {}) {
+    let changed = false;
+    const targets = taskId
+      ? [activeTask?.id === taskId ? activeTask : null, tasks.find(t => t.id === taskId) || null].filter(Boolean)
+      : [activeTask, ...tasks].filter(Boolean);
+    const seen = new Set();
+    for (const target of targets) {
+      if (seen.has(target.id)) continue;
+      seen.add(target.id);
+      if (!Array.isArray(target.timeline)) continue;
+      for (const it of target.timeline) {
+        if (it && it.type === 'thought' && it.translating) {
+          it.translating = false;
+          changed = true;
+          if (emit) {
+            publish('delta', {
+              taskId: target.id,
+              kind: 'thought_translation',
+              thoughtId: it.id,
+              translatedText: String(it.translatedText || ''),
+              translating: false,
+            });
+          }
+        }
+      }
+    }
+    if (changed) saveHistory();
+    return changed;
+  }
+
+  function stripTimelineItem(item) {
+    if (!item || typeof item !== 'object') return item;
+    if (item.type !== 'thought' || !Object.hasOwn(item, 'translatedSegments')) return item;
+    const copy = { ...item };
+    delete copy.translatedSegments;
+    return copy;
+  }
+
+  function maybeTranslateThought(task, thoughtItem, finalized) {
+    if (!task || !thoughtItem || !thoughtItem.id || !thoughtItem.text) return;
+    if (store.loadConfig().translateThought === false) return;
+    thoughtTranslator.feed(task.id, thoughtItem.id, thoughtItem.text, {
+      finalized: Boolean(finalized),
+      contextHint: task.projectTitle || '',
+    });
+  }
+
+  function finalizeOpenThoughtTranslation(task) {
+    if (!task || !Array.isArray(task.timeline) || !task.timeline.length) return;
+    const last = task.timeline[task.timeline.length - 1];
+    if (last && last.type === 'thought') {
+      maybeTranslateThought(task, last, true);
+    }
+  }
+
+  function writeJsonAtomic(filePath, data, { compact = false } = {}) {
     try {
       fs.mkdirSync(rootDir, { recursive: true });
       const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+      const payload = compact ? JSON.stringify(data) : (JSON.stringify(data, null, 2) + '\n');
+      fs.writeFileSync(tmp, payload, 'utf8');
       fs.renameSync(tmp, filePath);
     } catch { /* non-fatal */ }
   }
@@ -223,6 +363,17 @@ function createDshAgentManager({
       return list.slice(0, MAX_HISTORY_TASKS).map(row => ({
         ...row,
         status: ['starting', 'running', 'awaiting_approval'].includes(row?.status) ? 'interrupted' : (row?.status || 'completed'),
+        totalSteps: Math.max(Number(row?.totalSteps) || 0, Number(row?.stepCount) || 0, Array.isArray(row?.steps) ? row.steps.length : 0),
+        timelineSeq: Math.max(Number(row?.timelineSeq) || 0, Array.isArray(row?.timeline) ? row.timeline.length : 0),
+        timelineOmitted: Math.max(0, Number(row?.timelineOmitted) || 0),
+        timeline: Array.isArray(row?.timeline)
+          ? row.timeline.map(it => {
+            if (!it || it.type !== 'thought') return it;
+            const copy = stripTimelineItem(it);
+            if (copy.translating) copy.translating = false;
+            return copy;
+          })
+          : [],
       }));
     } catch {
       return [];
@@ -242,8 +393,167 @@ function createDshAgentManager({
     }
   }
 
+  function sanitizeFileName(rawName) {
+    const base = path.basename(String(rawName || '').replace(/\\/g, '/'));
+    const cleaned = base.replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 120);
+    return cleaned || 'attachment.bin';
+  }
+
+  function formatFileSizeCompact(bytes) {
+    const n = Math.max(0, Number(bytes) || 0);
+    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+    return `${n} B`;
+  }
+
+  function pruneStagedFilesDir() {
+    try {
+      if (!fs.existsSync(stagedFilesDir)) return;
+      const dirs = fs.readdirSync(stagedFilesDir, { withFileTypes: true })
+        .filter(d => d.isDirectory())
+        .map(d => {
+          const full = path.join(stagedFilesDir, d.name);
+          let mtime = 0;
+          try { mtime = fs.statSync(full).mtimeMs; } catch { /* ignore */ }
+          return { full, mtime };
+        })
+        .sort((a, b) => b.mtime - a.mtime);
+      for (const stale of dirs.slice(MAX_STAGED_TASK_DIRS)) {
+        try { fs.rmSync(stale.full, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+    } catch { /* non-fatal cleanup */ }
+  }
+
+  function uniquePathInDir(dir, fileName) {
+    const ext = path.extname(fileName);
+    const stem = ext ? fileName.slice(0, -ext.length) : fileName;
+    let candidate = path.join(dir, fileName);
+    let idx = 2;
+    while (fs.existsSync(candidate) && idx < 50) {
+      candidate = path.join(dir, `${stem}_${idx}${ext}`);
+      idx += 1;
+    }
+    return candidate;
+  }
+
+  async function prepareTaskAttachments(taskId, rawAttachments) {
+    if (!Array.isArray(rawAttachments) || !rawAttachments.length) return [];
+    const taskDir = path.join(stagedFilesDir, String(taskId || 'task').slice(0, 12));
+    let createdTaskDir = false;
+    const ensureTaskDir = () => {
+      if (!createdTaskDir) {
+        fs.mkdirSync(taskDir, { recursive: true });
+        createdTaskDir = true;
+      }
+      return taskDir;
+    };
+    const resolved = [];
+    for (const raw of rawAttachments.slice(0, 8)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const attachmentId = String(raw.attachmentId || raw.attachment_id || '').trim();
+      const validId = /^[A-Za-z0-9_-]{22}$/.test(attachmentId);
+      const rawLocalPath = String(raw.localPath || raw.path || '').trim();
+      const kind = String(raw.kind || 'document').trim() || 'document';
+      const size = Math.max(0, Number(raw.size) || 0);
+      const carriedOver = Boolean(raw.carriedOver);
+      const name = sanitizeFileName(raw.name || (rawLocalPath ? path.basename(rawLocalPath) : 'attachment.bin'));
+      let readablePath = '';
+      let extractedPath = '';
+
+      if (rawLocalPath && path.isAbsolute(rawLocalPath)) {
+        try {
+          if (fs.existsSync(rawLocalPath) && fs.statSync(rawLocalPath).isFile()) {
+            readablePath = path.resolve(rawLocalPath);
+          }
+        } catch { /* fallback to staged download */ }
+      }
+
+      if (!readablePath && validId && typeof fetchAttachment === 'function') {
+        try {
+          const dl = await fetchAttachment(attachmentId);
+          if (dl?.ok && dl.buffer && (Buffer.isBuffer(dl.buffer) || dl.buffer instanceof Uint8Array)) {
+            const target = uniquePathInDir(ensureTaskDir(), name);
+            fs.writeFileSync(target, dl.buffer);
+            readablePath = target;
+          }
+        } catch (err) {
+          log('Failed to stage agent attachment', name, err?.message || String(err));
+        }
+      }
+
+      const ext = path.extname(name || readablePath).toLowerCase();
+      if (EXTRACTABLE_BINARY_EXTS.has(ext) && validId && typeof extractAttachmentText === 'function') {
+        try {
+          const extRes = await extractAttachmentText(attachmentId);
+          const text = extRes?.ok && typeof extRes.text === 'string' ? extRes.text.trim() : '';
+          if (text) {
+            const target = uniquePathInDir(ensureTaskDir(), `${name}.extracted.txt`);
+            fs.writeFileSync(target, text, 'utf8');
+            extractedPath = target;
+          }
+        } catch (err) {
+          log('Failed to extract text companion for attachment', name, err?.message || String(err));
+        }
+      }
+
+      if (readablePath || extractedPath || name) {
+        resolved.push({
+          name,
+          kind,
+          size,
+          readablePath,
+          extractedPath,
+          carriedOver,
+        });
+      }
+    }
+    if (createdTaskDir) {
+      pruneStagedFilesDir();
+    }
+    return resolved;
+  }
+
+  function formatAttachmentsPromptBlock(resolvedFiles) {
+    const entries = (Array.isArray(resolvedFiles) ? resolvedFiles : [])
+      .filter(f => f && (f.kind !== 'image' || f.readablePath));
+    if (!entries.length) return '';
+    const lines = ['[用户随消息附带的本地文件 — 请直接读取以下绝对路径，切勿全盘搜索]'];
+    for (const f of entries) {
+      const meta = [];
+      if (f.size > 0) meta.push(formatFileSizeCompact(f.size));
+      if (f.carriedOver) meta.push('上一轮聊天刚发送，按需参考');
+      const metaSuffix = meta.length ? `（${meta.join(' · ')}）` : '';
+      lines.push(`- ${f.name}${metaSuffix}`);
+      if (f.readablePath) {
+        lines.push(`  可读路径：${f.readablePath}`);
+      } else {
+        lines.push('  可读路径：暂未解析到本机路径');
+      }
+      if (f.extractedPath) {
+        lines.push(`  已提取纯文本副本：${f.extractedPath}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
   function saveHistory() {
-    writeJsonAtomic(historyFile, { version: 1, tasks: tasks.slice(0, MAX_HISTORY_TASKS) });
+    const slimTasks = tasks.slice(0, MAX_HISTORY_TASKS).map((t, idx) => {
+      const cleanedTimeline = Array.isArray(t.timeline) ? t.timeline.map(stripTimelineItem) : [];
+      const maxLen = idx < RECENT_FULL_HISTORY_TASKS
+        ? effectiveMaxTimeline
+        : Math.min(effectiveMaxTimeline, OLDER_HISTORY_TIMELINE_ITEMS);
+      const trimmed = trimTimelineToLimit(cleanedTimeline, maxLen, Math.max(0, Number(t.timelineOmitted) || 0));
+      const totalSteps = Math.max(Number(t.totalSteps) || 0, Number(t.stepCount) || 0, Array.isArray(t.steps) ? t.steps.length : 0);
+      return {
+        ...t,
+        totalSteps,
+        stepCount: totalSteps,
+        steps: Array.isArray(t.steps) ? t.steps.slice(-PERSISTED_STEPS_TAIL) : [],
+        timeline: trimmed.timeline,
+        timelineOmitted: trimmed.omitted,
+      };
+    });
+    writeJsonAtomic(historyFile, { version: 1, tasks: slimTasks }, { compact: true });
   }
 
   function saveSessions() {
@@ -267,9 +577,42 @@ function createDshAgentManager({
     saveSessions();
   }
 
+  function getActivitySummary() {
+    const isRunning = Boolean(activeTask && ['starting', 'running', 'awaiting_approval'].includes(activeTask.status));
+    if (!isRunning) {
+      return {
+        running: false,
+        phase: 'idle',
+        lastFinishedAt: Number(tasks[0]?.finishedAt || 0),
+      };
+    }
+    const startedAt = Number(activeTask.startedAt || 0);
+    const elapsedMin = startedAt > 0 ? Math.max(0, Math.round((Date.now() - startedAt) / 60000)) : 0;
+    const stepCount = Math.max(Number(activeTask.totalSteps) || 0, Array.isArray(activeTask.steps) ? activeTask.steps.length : 0);
+    return {
+      running: true,
+      phase: pendingApproval ? 'awaiting_approval' : String(activeTask.status || 'running'),
+      taskId: String(activeTask.id || ''),
+      projectTitle: String(activeTask.projectTitle || '').slice(0, 48),
+      prompt: String(activeTask.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 100),
+      stepCount,
+      startedAt,
+      elapsedMin,
+      awaitingApproval: Boolean(pendingApproval),
+      approvalSummary: pendingApproval ? String(pendingApproval.summaryText || pendingApproval.title || '').slice(0, 60) : '',
+    };
+  }
+
   function listSessionsForRouting() {
     const isBusy = Boolean(activeTask && ['starting', 'running', 'awaiting_approval'].includes(activeTask.status));
     const runningPrompt = isBusy ? String(activeTask.prompt || '').replace(/\s+/g, ' ').slice(0, 140) : '';
+    const runningStepCount = isBusy
+      ? Math.max(Number(activeTask.totalSteps) || 0, Array.isArray(activeTask.steps) ? activeTask.steps.length : 0)
+      : 0;
+    const runningElapsedMin = isBusy && activeTask.startedAt
+      ? Math.max(0, Math.round((Date.now() - Number(activeTask.startedAt)) / 60000))
+      : 0;
+    const awaitingApproval = Boolean(isBusy && pendingApproval);
     return sessions.slice(0, 8).map(s => {
       const isRunning = Boolean(isBusy && activeTask.projectSessionId === s.id);
       const taskCount = Number(s.taskCount || 0);
@@ -283,6 +626,8 @@ function createDshAgentManager({
         isCurrent: s.id === currentSessionId,
         isRunning,
         runningPrompt: isRunning ? runningPrompt : '',
+        ...(isRunning ? { runningStepCount, runningElapsedMin, awaitingApproval } : {}),
+        updatedAt: Number(s.updatedAt || 0),
       };
     });
   }
@@ -314,37 +659,58 @@ function createDshAgentManager({
       routingSessions: listSessionsForRouting(),
       activeTask: activeTask ? {
         ...activeTask,
+        stepCount: Math.max(Number(activeTask.totalSteps) || 0, activeTask.steps.length),
+        totalSteps: Math.max(Number(activeTask.totalSteps) || 0, activeTask.steps.length),
+        timelineOmitted: Math.max(0, Number(activeTask.timelineOmitted) || 0),
         steps: [...activeTask.steps],
         subagents: Array.isArray(activeTask.subagents)
           ? activeTask.subagents.map(sa => ({ ...sa, steps: [...(sa.steps || [])] }))
           : [],
-        timeline: Array.isArray(activeTask.timeline) ? [...activeTask.timeline] : [],
+        timeline: Array.isArray(activeTask.timeline) ? activeTask.timeline.map(stripTimelineItem) : [],
         usage: activeTask.usage ? { ...activeTask.usage } : null,
+        timing: activeTask.timing ? { ...activeTask.timing } : null,
       } : null,
       pendingApproval: pendingApproval ? { ...pendingApproval } : null,
-      tasks: tasks.slice(0, 20).map(t => ({
-        id: t.id,
-        projectSessionId: t.projectSessionId || '',
-        projectTitle: t.projectTitle || '',
-        source: t.source,
-        prompt: t.prompt,
-        cwd: t.cwd,
-        status: t.status,
-        continuityMode: t.continuityMode || '',
-        resumeError: t.resumeError || '',
-        startedAt: t.startedAt,
-        finishedAt: t.finishedAt || null,
-        thoughtSummary: t.thoughtSummary || '',
-        stepCount: Array.isArray(t.steps) ? t.steps.length : 0,
-        steps: Array.isArray(t.steps) ? t.steps.slice(-24) : [],
-        subagents: Array.isArray(t.subagents)
-          ? t.subagents.slice(-12).map(sa => ({ ...sa, steps: [...(sa.steps || [])].slice(-20) }))
-          : [],
-        timeline: Array.isArray(t.timeline) ? t.timeline.slice(-100) : [],
-        usage: t.usage ? { ...t.usage } : null,
-        output: t.output || '',
-        error: t.error || '',
-      })),
+      tasks: tasks.slice(0, 20).map((t, idx) => {
+        const totalSteps = Math.max(Number(t.totalSteps) || 0, Number(t.stepCount) || 0, Array.isArray(t.steps) ? t.steps.length : 0);
+        const maxLen = idx < RECENT_FULL_HISTORY_TASKS
+          ? effectiveMaxTimeline
+          : Math.min(effectiveMaxTimeline, OLDER_HISTORY_TIMELINE_ITEMS);
+        const trimmed = trimTimelineToLimit(
+          (Array.isArray(t.timeline) ? t.timeline : []).map(stripTimelineItem),
+          maxLen,
+          Math.max(0, Number(t.timelineOmitted) || 0),
+        );
+        return {
+          id: t.id,
+          projectSessionId: t.projectSessionId || '',
+          projectTitle: t.projectTitle || '',
+          source: t.source,
+          prompt: t.prompt,
+          cwd: t.cwd,
+          status: t.status,
+          stopReason: t.stopReason || '',
+          continuityMode: t.continuityMode || '',
+          resumeError: t.resumeError || '',
+          startedAt: t.startedAt,
+          finishedAt: t.finishedAt || null,
+          thoughtSummary: t.thoughtSummary || '',
+          stepCount: totalSteps,
+          totalSteps,
+          fileCount: Math.max(0, Number(t.fileCount) || 0),
+          imageCount: Math.max(0, Number(t.imageCount) || 0),
+          steps: Array.isArray(t.steps) ? t.steps.slice(-24) : [],
+          subagents: Array.isArray(t.subagents)
+            ? t.subagents.slice(-12).map(sa => ({ ...sa, steps: [...(sa.steps || [])].slice(-20) }))
+            : [],
+          timeline: trimmed.timeline,
+          timelineOmitted: trimmed.omitted,
+          usage: t.usage ? { ...t.usage } : null,
+          timing: t.timing ? { ...t.timing } : null,
+          output: t.output || '',
+          error: t.error || '',
+        };
+      }),
     };
   }
 
@@ -366,28 +732,129 @@ function createDshAgentManager({
     return task.timeline;
   }
 
-  function pushTimelineThought(task, text) {
+  function nextTimelineSeq(task) {
+    const cur = Math.max(Number(task.timelineSeq) || 0, Array.isArray(task.timeline) ? task.timeline.length : 0);
+    task.timelineSeq = cur + 1;
+    return task.timelineSeq;
+  }
+
+  function trimTimelineToLimit(items, maxLen, existingOmitted = 0) {
+    if (!Array.isArray(items) || items.length <= maxLen) {
+      return { timeline: Array.isArray(items) ? items : [], omitted: Math.max(0, Number(existingOmitted) || 0) };
+    }
+    const kept = items.slice();
+    let dropped = 0;
+    while (kept.length > maxLen) {
+      const evictIdx = kept.findIndex(it => it && it.type !== 'text');
+      kept.splice(evictIdx === -1 ? 0 : evictIdx, 1);
+      dropped += 1;
+    }
+    return { timeline: kept, omitted: Math.max(0, Number(existingOmitted) || 0) + dropped };
+  }
+
+  function appendTimelineItem(task, item) {
+    const tl = ensureTimeline(task);
+    while (tl.length >= effectiveMaxTimeline) {
+      const evictIdx = tl.findIndex(it => it && it.type !== 'text');
+      tl.splice(evictIdx === -1 ? 0 : evictIdx, 1);
+      task.timelineOmitted = (Number(task.timelineOmitted) || 0) + 1;
+    }
+    tl.push(item);
+  }
+
+  function applyPendingTimingToThought(item) {
+    if (!item || !pendingMainLlmTiming) return;
+    if ((Date.now() - pendingMainLlmTiming.at) > 5000) {
+      pendingMainLlmTiming = null;
+      return;
+    }
+    if (!item.llmTotalMs) {
+      item.llmTotalMs = pendingMainLlmTiming.llmTotalMs;
+      item.ttftMs = pendingMainLlmTiming.ttftMs;
+      item.decodeMs = pendingMainLlmTiming.decodeMs;
+      pendingMainLlmTiming = null;
+    }
+  }
+
+  function attachTimingToLatestThought(task, timingEntry) {
+    if (!task || !timingEntry || !(timingEntry.llmTotalMs > 0)) return false;
+    const tl = ensureTimeline(task);
+    for (let i = tl.length - 1; i >= 0; i -= 1) {
+      const it = tl[i];
+      if (it.type === 'tool' || it.type === 'text') break;
+      if (it.type === 'thought' && !it.llmTotalMs) {
+        it.llmTotalMs = timingEntry.llmTotalMs;
+        it.ttftMs = timingEntry.ttftMs;
+        it.decodeMs = timingEntry.decodeMs;
+        it.updatedAt = Date.now();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function pushTimelineThought(task, text, opts = {}) {
     const clean = String(text || '');
     if (!clean) return null;
+    const source = opts.source === 'stream' ? 'stream' : 'acp_final';
+    const attemptId = String(opts.attemptId || '');
+    const stepId = Number(opts.stepId || 0);
     const tl = ensureTimeline(task);
     const last = tl[tl.length - 1];
-    if (last && last.type === 'thought') {
-      last.text = (last.text + clean).slice(0, 12000);
-      last.updatedAt = Date.now();
-      return last;
-    }
-    if (tl.length < MAX_TIMELINE_ITEMS) {
+
+    if (source === 'stream') {
+      if (last && last.type === 'thought' && last.source === 'stream' && (!attemptId || !last.attemptId || last.attemptId === attemptId)) {
+        last.text = (String(last.text || '') + clean).slice(0, 12000);
+        if (attemptId && !last.attemptId) last.attemptId = attemptId;
+        if (stepId && !last.stepId) last.stepId = stepId;
+        last.updatedAt = Date.now();
+        return { item: last, replace: false };
+      }
       const item = {
         type: 'thought',
-        id: `th-${tl.length + 1}`,
+        id: `th-${nextTimelineSeq(task)}`,
         text: clean.slice(0, 12000),
+        source: 'stream',
+        attemptId,
+        stepId,
         ts: Date.now(),
         updatedAt: Date.now(),
       };
-      tl.push(item);
-      return item;
+      appendTimelineItem(task, item);
+      return { item, replace: false };
     }
-    return null;
+
+    // source === 'acp_final': replace trailing streamed thought node in-place to prevent duplicate bubbles.
+    for (let i = tl.length - 1; i >= 0; i -= 1) {
+      const candidate = tl[i];
+      if (candidate.type === 'tool' || candidate.type === 'text') break;
+      if (candidate.type === 'thought' && candidate.source === 'stream') {
+        candidate.text = clean.slice(0, 12000);
+        candidate.source = 'acp_final';
+        candidate.updatedAt = Date.now();
+        applyPendingTimingToThought(candidate);
+        return { item: candidate, replace: true };
+      }
+    }
+
+    if (last && last.type === 'thought') {
+      last.text = (String(last.text || '') + clean).slice(0, 12000);
+      last.source = 'acp_final';
+      last.updatedAt = Date.now();
+      applyPendingTimingToThought(last);
+      return { item: last, replace: false };
+    }
+    const item = {
+      type: 'thought',
+      id: `th-${nextTimelineSeq(task)}`,
+      text: clean.slice(0, 12000),
+      source: 'acp_final',
+      ts: Date.now(),
+      updatedAt: Date.now(),
+    };
+    applyPendingTimingToThought(item);
+    appendTimelineItem(task, item);
+    return { item, replace: false };
   }
 
   function pushTimelineText(task, text) {
@@ -398,10 +865,10 @@ function createDshAgentManager({
     if (last && last.type === 'text') {
       last.text = (last.text + clean).slice(0, MAX_OUTPUT_CHARS);
       last.updatedAt = Date.now();
-    } else if (tl.length < MAX_TIMELINE_ITEMS) {
-      tl.push({
+    } else {
+      appendTimelineItem(task, {
         type: 'text',
-        id: `tx-${tl.length + 1}`,
+        id: `tx-${nextTimelineSeq(task)}`,
         text: clean.slice(0, MAX_OUTPUT_CHARS),
         ts: Date.now(),
         updatedAt: Date.now(),
@@ -416,6 +883,21 @@ function createDshAgentManager({
     const startedAt = prev?.startedAt || step.startedAt || now;
     const stepKind = step.toolKind || step.kind || prev?.kind || 'other';
     const isTerminal = step.status === 'completed' || step.status === 'failed';
+    const approvalWaitMs = Math.max(
+      0,
+      Number(toolApprovalWaits.get(step.toolCallId) ?? prev?.approvalWaitMs ?? 0) || 0,
+    );
+    const rawDurationMs = isTerminal
+      ? Math.max(0, now - startedAt)
+      : (prev?.rawDurationMs ?? null);
+    const execDurationMs = isTerminal
+      ? Math.max(0, rawDurationMs - approvalWaitMs)
+      : (prev?.durationMs ?? null);
+    const timingCounted = Boolean(prev?.timingCounted);
+    if (isTerminal && !timingCounted) {
+      if (!task.timing) task.timing = emptyTiming();
+      task.timing.toolMs += execDurationMs;
+    }
     const clean = {
       toolCallId: step.toolCallId,
       title: step.title || prev?.title || '工具调用',
@@ -427,19 +909,33 @@ function createDshAgentManager({
       outputText: step.outputText || prev?.outputText || '',
       startedAt,
       updatedAt: now,
-      durationMs: isTerminal ? Math.max(0, now - startedAt) : (prev?.durationMs ?? null),
+      rawDurationMs,
+      approvalWaitMs,
+      durationMs: execDurationMs,
+      timingCounted: timingCounted || isTerminal,
     };
+    if (seenStepTaskId !== task.id) {
+      seenStepTaskId = task.id;
+      seenStepIds = new Set(task.steps.map(item => item?.toolCallId).filter(Boolean));
+    }
+    const isNewUniqueStep = Boolean(clean.toolCallId) && !seenStepIds.has(clean.toolCallId);
+    if (isNewUniqueStep) {
+      seenStepIds.add(clean.toolCallId);
+      task.totalSteps = Math.max(Number(task.totalSteps) || 0, task.steps.length) + 1;
+    }
     if (idx === -1) {
-      if (task.steps.length < MAX_STEPS_PER_TASK) task.steps.push(clean);
+      if (!isNewUniqueStep && !clean.toolCallId) {
+        task.totalSteps = Math.max(Number(task.totalSteps) || 0, task.steps.length) + 1;
+      }
+      while (task.steps.length >= effectiveMaxSteps) task.steps.shift();
+      task.steps.push(clean);
     } else {
       task.steps[idx] = { ...prev, ...clean };
     }
     const tl = ensureTimeline(task);
     const tlIdx = tl.findIndex(item => item.type === 'tool' && item.toolCallId === clean.toolCallId);
     if (tlIdx === -1) {
-      if (tl.length < MAX_TIMELINE_ITEMS) {
-        tl.push({ type: 'tool', ...clean });
-      }
+      appendTimelineItem(task, { type: 'tool', ...clean });
     } else {
       tl[tlIdx] = { ...tl[tlIdx], ...clean, type: 'tool' };
     }
@@ -518,6 +1014,7 @@ function createDshAgentManager({
     }
 
     const approvalId = randomUUID();
+    const waitStartedAt = Date.now();
     pendingApproval = {
       approvalId,
       toolCallId: req.toolCallId,
@@ -527,7 +1024,7 @@ function createDshAgentManager({
       summaryText: req.summaryText || req.title || '',
       inputSummary: req.inputSummary || '',
       cwd: activeTask?.cwd || cfg.cwd,
-      createdAt: Date.now(),
+      createdAt: waitStartedAt,
     };
     if (activeTask) activeTask.status = 'awaiting_approval';
     publish('state');
@@ -536,6 +1033,19 @@ function createDshAgentManager({
       pendingApprovalResolver = answer => {
         pendingApprovalResolver = null;
         pendingApproval = null;
+        const waitMs = Math.max(0, Date.now() - waitStartedAt);
+        if (activeTask && waitMs > 0) {
+          if (!activeTask.timing) activeTask.timing = emptyTiming();
+          activeTask.timing.approvalWaitMs += waitMs;
+          if (req.toolCallId) {
+            const totalWait = (toolApprovalWaits.get(req.toolCallId) || 0) + waitMs;
+            toolApprovalWaits.set(req.toolCallId, totalWait);
+            const stepRow = activeTask.steps?.find(s => s.toolCallId === req.toolCallId);
+            if (stepRow) stepRow.approvalWaitMs = totalWait;
+            const tlRow = activeTask.timeline?.find(it => it.type === 'tool' && it.toolCallId === req.toolCallId);
+            if (tlRow) tlRow.approvalWaitMs = totalWait;
+          }
+        }
         if (activeTask && activeTask.status === 'awaiting_approval') {
           activeTask.status = 'running';
         }
@@ -606,6 +1116,7 @@ function createDshAgentManager({
       cwd: normPath(effectiveCwd),
       permissionMode: cfg.permissionMode || 'workspace-write',
       supportsImageInput: cfg.supportsImageInput !== false,
+      maxTokens: cfg.maxTokens || 0,
       dshBinPath: cfg.dshBinPath,
       hasKey: Boolean(apiKey),
     });
@@ -657,21 +1168,51 @@ function createDshAgentManager({
           activeTask.stallWarning = null;
         }
         if (event.kind === 'delta') {
+          pendingMainLlmTiming = null;
+          finalizeOpenThoughtTranslation(activeTask);
           activeTask.output = (activeTask.output + event.text).slice(0, MAX_OUTPUT_CHARS);
           pushTimelineText(activeTask, event.text);
           publish('delta', { taskId: activeTask.id, text: event.text });
-        } else if (event.kind === 'thought') {
-          const thoughtItem = pushTimelineThought(activeTask, event.text);
-          activeTask.thoughtSummary = String(thoughtItem?.text || event.text || '').slice(-240);
-          if (thoughtItem) {
+        } else if (event.kind === 'thought_delta') {
+          const res = pushTimelineThought(activeTask, event.text, {
+            source: 'stream',
+            attemptId: event.attemptId,
+            stepId: event.stepId,
+          });
+          if (res?.item) {
+            activeTask.thoughtSummary = String(res.item.text || event.text || '').slice(-240);
             publish('delta', {
               taskId: activeTask.id,
               kind: 'thought',
-              thoughtId: thoughtItem.id,
+              thoughtId: res.item.id,
               text: event.text,
+              replace: false,
+              finalized: false,
             });
+            maybeTranslateThought(activeTask, res.item, false);
+          }
+        } else if (event.kind === 'thought') {
+          const res = pushTimelineThought(activeTask, event.text, { source: 'acp_final' });
+          if (res?.item) {
+            activeTask.thoughtSummary = String(res.item.text || event.text || '').slice(-240);
+            publish('delta', {
+              taskId: activeTask.id,
+              kind: 'thought',
+              thoughtId: res.item.id,
+              text: res.replace ? res.item.text : event.text,
+              replace: Boolean(res.replace),
+              finalized: true,
+              ...(res.item.llmTotalMs ? {
+                llmTotalMs: res.item.llmTotalMs,
+                ttftMs: res.item.ttftMs || 0,
+                decodeMs: res.item.decodeMs || 0,
+              } : {}),
+            });
+            maybeTranslateThought(activeTask, res.item, true);
           }
         } else if (event.kind === 'tool') {
+          pendingMainLlmTiming = null;
+          finalizeOpenThoughtTranslation(activeTask);
           upsertStep(activeTask, event);
           if (event.status === 'completed' || event.status === 'failed') {
             if (terminalTaskId !== activeTask.id) {
@@ -713,26 +1254,71 @@ function createDshAgentManager({
           publish('state');
         } else if (event.kind === 'usage_stats') {
           if (!activeTask.usage) activeTask.usage = emptyUsage();
+          if (!activeTask.timing) activeTask.timing = emptyTiming();
           const u = activeTask.usage;
+          const isSubagent = Boolean(event.isSubagent);
           const inTok = Math.max(0, Number(event.inputTokens) || 0);
           const outTok = Math.max(0, Number(event.outputTokens) || 0);
           const crTok = Math.max(0, Number(event.cacheReadTokens) || 0);
           const cwTok = Math.max(0, Number(event.cacheWriteTokens) || 0);
           const durMs = Math.max(0, Number(event.durationMs) || 0);
+          const llmTotalMs = Math.max(0, Number(event.llmTotalMs) || durMs || 0);
+          const ttftMs = Math.max(0, Number(event.ttftMs) || 0);
+
+          // Grand totals (main + subagent) for full cost transparency
           u.inputTokens += inTok;
           u.outputTokens += outTok;
           u.cacheReadTokens += crTok;
           u.cacheWriteTokens += cwTok;
           u.totalTokens = u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens + u.outputTokens;
-          if (outTok > 0 && durMs > 0) {
-            u.decodeMs += durMs;
-            u.lastTokensPerSec = Number((outTok / (durMs / 1000)).toFixed(1));
-            u.avgTokensPerSec = u.decodeMs > 0 ? Number((u.outputTokens / (u.decodeMs / 1000)).toFixed(1)) : u.lastTokensPerSec;
-          }
-          if (Number(event.contextWindow) > 0 && !u.contextSize) {
-            u.contextSize = Number(event.contextWindow);
-          }
           u.stepsWithUsage += 1;
+
+          if (isSubagent) {
+            u.subagentInputTokens = (u.subagentInputTokens || 0) + inTok;
+            u.subagentOutputTokens = (u.subagentOutputTokens || 0) + outTok;
+            u.subagentCacheReadTokens = (u.subagentCacheReadTokens || 0) + crTok;
+            u.subagentCacheWriteTokens = (u.subagentCacheWriteTokens || 0) + cwTok;
+            u.subagentStepsWithUsage = (u.subagentStepsWithUsage || 0) + 1;
+          } else {
+            u.mainInputTokens = (u.mainInputTokens || 0) + inTok;
+            u.mainOutputTokens = (u.mainOutputTokens || 0) + outTok;
+            u.mainCacheReadTokens = (u.mainCacheReadTokens || 0) + crTok;
+            u.mainCacheWriteTokens = (u.mainCacheWriteTokens || 0) + cwTok;
+            u.mainStepsWithUsage = (u.mainStepsWithUsage || 0) + 1;
+
+            const stepPrompt = inTok + crTok + cwTok;
+            if (stepPrompt > 0) {
+              u.lastStepPromptTokens = stepPrompt;
+              u.lastStepCacheReadTokens = crTok;
+              u.lastStepUncachedInputTokens = inTok + cwTok;
+              u.lastCacheHitPct = calcCacheHitPct(crTok, stepPrompt);
+            }
+            const mainPromptTotal = u.mainInputTokens + u.mainCacheReadTokens + u.mainCacheWriteTokens;
+            if (mainPromptTotal > 0) {
+              u.mainAvgCacheHitPct = calcCacheHitPct(u.mainCacheReadTokens, mainPromptTotal);
+            }
+            if (outTok > 0 && durMs > 0) {
+              u.decodeMs += durMs;
+              u.lastTokensPerSec = Number((outTok / (durMs / 1000)).toFixed(1));
+              u.avgTokensPerSec = u.decodeMs > 0 ? Number((u.mainOutputTokens / (u.decodeMs / 1000)).toFixed(1)) : u.lastTokensPerSec;
+            }
+            if (Number(event.contextWindow) > 0 && !u.contextSize) {
+              u.contextSize = Number(event.contextWindow);
+            }
+            if (llmTotalMs > 0) {
+              activeTask.timing.llmMs += llmTotalMs;
+              const timingEntry = {
+                llmTotalMs,
+                ttftMs,
+                decodeMs: durMs || Math.max(0, llmTotalMs - ttftMs),
+                attemptId: String(event.attemptId || ''),
+                at: Date.now(),
+              };
+              if (!attachTimingToLatestThought(activeTask, timingEntry)) {
+                pendingMainLlmTiming = timingEntry;
+              }
+            }
+          }
           publish('state');
         }
       },
@@ -903,7 +1489,7 @@ function createDshAgentManager({
     return { ok: true, session: created, isNew: true };
   }
 
-  async function runTask({ prompt, cwd = '', source = 'drawer', personaId = '', chatContext = '', sessionId = '', action = '', title = '', images = [] }) {
+  async function runTask({ prompt, cwd = '', source = 'drawer', personaId = '', chatContext = '', sessionId = '', action = '', title = '', images = [], attachments = [] }) {
     const cleanPrompt = String(prompt || '').trim();
     if (!cleanPrompt) {
       return { ok: false, error: '任务内容不能为空。' };
@@ -924,6 +1510,8 @@ function createDshAgentManager({
     touchSession(targetSession);
     const promptImages = normalizePromptImages(images);
     taskApprovedKinds = new Set();
+    toolApprovalWaits = new Map();
+    pendingMainLlmTiming = null;
 
     const task = {
       id: randomUUID(),
@@ -933,26 +1521,39 @@ function createDshAgentManager({
       personaId: String(personaId || ''),
       prompt: cleanPrompt,
       imageCount: promptImages.length,
+      fileCount: 0,
+      attachments: [],
       cwd: targetSession.cwd,
       status: 'starting',
       startedAt: Date.now(),
       finishedAt: null,
       thoughtSummary: '',
       steps: [],
+      totalSteps: 0,
       subagents: [],
       timeline: [],
+      timelineSeq: 0,
+      timelineOmitted: 0,
       usage: emptyUsage(),
+      timing: emptyTiming(),
       output: '',
       error: '',
       cancelled: false,
       interjected: false,
     };
+    seenStepTaskId = task.id;
+    seenStepIds = new Set();
     activeTask = task;
+    clearTranslatingFlags('');
+    thoughtTranslator.startTask(task.id);
     upsertTask(task);
     publish('state');
 
     const runPromise = (async () => {
       try {
+        const resolvedAttachments = await prepareTaskAttachments(task.id, attachments);
+        task.attachments = resolvedAttachments;
+        task.fileCount = resolvedAttachments.filter(f => f.kind !== 'image').length;
         const ensured = await ensureClient(targetSession);
         const liveClient = ensured.client;
         task.cwd = ensured.cwd;
@@ -966,9 +1567,15 @@ function createDshAgentManager({
         task.status = 'running';
         publish('state');
 
-        const fullPrompt = chatContext
-          ? `${cleanPrompt}\n\n[上下文补充]\n${String(chatContext).slice(0, 1500)}`
-          : cleanPrompt;
+        const attachmentBlock = formatAttachmentsPromptBlock(resolvedAttachments);
+        const promptParts = [cleanPrompt];
+        if (chatContext) {
+          promptParts.push(`[上下文补充]\n${String(chatContext).slice(0, 1500)}`);
+        }
+        if (attachmentBlock) {
+          promptParts.push(attachmentBlock);
+        }
+        const fullPrompt = promptParts.join('\n\n');
         const sendPromptWithFallback = async (targetClient, imgs) => {
           try {
             return await targetClient.prompt(fullPrompt, { images: imgs });
@@ -998,16 +1605,29 @@ function createDshAgentManager({
             if (task.cancelled) {
               task.status = 'cancelled';
               task.finishedAt = Date.now();
-              return { ok: false, cancelled: true, interjected: Boolean(task.interjected), task: { ...task } };
+              return {
+                ok: false,
+                cancelled: true,
+                interjected: Boolean(task.interjected),
+                task: { ...task, stepCount: Math.max(Number(task.totalSteps) || 0, task.steps.length) },
+              };
             }
             result = await sendPromptWithFallback(reopened.client, promptImages);
           } else {
             throw firstErr;
           }
         }
+        task.stopReason = String(result?.stopReason || 'end_turn');
         if (task.cancelled || result?.stopReason === 'cancelled') {
           task.status = 'cancelled';
+          thoughtTranslator.cancelTask(task.id);
+          clearTranslatingFlags(task.id);
+        } else if (result?.stopReason === 'max_tokens') {
+          finalizeOpenThoughtTranslation(task);
+          task.status = 'interrupted';
+          task.error = '本轮输出触及模型单次长度上限（max_tokens）被截断，任务可能尚未完成；可点击下方「核对现场并续跑」继续，或在设置里调高单步最大输出 Token。';
         } else {
+          finalizeOpenThoughtTranslation(task);
           task.status = 'completed';
         }
         task.finishedAt = Date.now();
@@ -1018,9 +1638,15 @@ function createDshAgentManager({
         return {
           ok: task.status === 'completed',
           cancelled: task.status === 'cancelled',
+          truncated: task.stopReason === 'max_tokens',
           interjected: Boolean(task.interjected),
-          stopReason: result?.stopReason || 'end_turn',
-          task: { ...task, steps: [...task.steps] },
+          stopReason: task.stopReason,
+          ...(task.error ? { error: task.error } : {}),
+          task: {
+            ...task,
+            stepCount: Math.max(Number(task.totalSteps) || 0, task.steps.length),
+            steps: [...task.steps],
+          },
         };
       } catch (err) {
         if (task.stuckAborted || task.cancelled || isTimeoutError(err) || client?.inFlightPrompt === true) {
@@ -1042,7 +1668,11 @@ function createDshAgentManager({
           cancelled: task.status === 'cancelled',
           interjected: Boolean(task.interjected),
           error: task.error,
-          task: { ...task, steps: [...task.steps] },
+          task: {
+            ...task,
+            stepCount: Math.max(Number(task.totalSteps) || 0, task.steps.length),
+            steps: [...task.steps],
+          },
         };
       } finally {
         if (activeTask?.id === task.id) {
@@ -1053,7 +1683,13 @@ function createDshAgentManager({
           pendingApprovalResolver('cancelled');
         }
         saveHistory();
-        publish('completed', { task: { ...task, steps: [...task.steps] } });
+        publish('completed', {
+          task: {
+            ...task,
+            stepCount: Math.max(Number(task.totalSteps) || 0, task.steps.length),
+            steps: [...task.steps],
+          },
+        });
         publish('state');
       }
     })();
@@ -1066,6 +1702,9 @@ function createDshAgentManager({
   }
 
   async function stopCurrent() {
+    const stoppingTaskId = activeTask?.id || '';
+    thoughtTranslator.cancelTask(stoppingTaskId);
+    if (stoppingTaskId) clearTranslatingFlags(stoppingTaskId);
     if (!activeTask && !client?.inFlightPrompt) return { ok: true, stopped: false };
     if (activeTask) activeTask.cancelled = true;
     if (pendingApprovalResolver) pendingApprovalResolver('cancelled');
@@ -1105,6 +1744,7 @@ function createDshAgentManager({
       personaId: prevPersonaId,
       chatContext,
       images: Array.isArray(opts.images) ? opts.images : [],
+      attachments: Array.isArray(opts.attachments) ? opts.attachments : [],
     });
   }
 
@@ -1145,6 +1785,7 @@ function createDshAgentManager({
   }
 
   async function resetSession() {
+    thoughtTranslator.reset();
     await stopCurrent();
     await closeClientIfOpen();
     lastContinuity = null;
@@ -1156,6 +1797,9 @@ function createDshAgentManager({
 
   async function updateConfig(patch) {
     const nextCfg = store.saveConfig(patch);
+    if (nextCfg.translateThought === false) {
+      thoughtTranslator.reset();
+    }
     let keyInfo = null;
     if (patch && Object.hasOwn(patch, 'apiKey') && typeof patch.apiKey === 'string') {
       const trimmed = patch.apiKey.trim();
@@ -1196,14 +1840,120 @@ function createDshAgentManager({
   }
 
   async function shutdown() {
+    thoughtTranslator.reset();
     if (activeTask) activeTask.cancelled = true;
     if (pendingApprovalResolver) pendingApprovalResolver('cancelled');
     await closeClientIfOpen();
   }
 
+  async function translateThoughtItem(taskId, thoughtId) {
+    const tid = String(taskId || '').trim();
+    const thId = String(thoughtId || '').trim();
+    if (!tid || !thId) return { ok: false, error: 'missing_ids' };
+    if (typeof translateThought !== 'function') return { ok: false, error: 'translator_unavailable' };
+    const targetTask = (activeTask && activeTask.id === tid)
+      ? activeTask
+      : tasks.find(t => t.id === tid);
+    if (!targetTask || !Array.isArray(targetTask.timeline)) return { ok: false, error: 'task_not_found' };
+    const thItem = targetTask.timeline.find(it => it && it.type === 'thought' && it.id === thId);
+    if (!thItem) return { ok: false, error: 'thought_not_found' };
+    const raw = String(thItem.text || '').trim();
+    if (!raw) return { ok: false, error: 'empty_thought' };
+
+    const key = `${tid}:${thId}`;
+    if (manualTranslateInFlight.has(key)) return { ok: false, error: 'already_translating' };
+    manualTranslateInFlight.add(key);
+
+    thItem.translating = true;
+    delete thItem.translatedSegments;
+    publish('delta', {
+      taskId: tid,
+      kind: 'thought_translation',
+      thoughtId: thId,
+      translatedText: String(thItem.translatedText || ''),
+      translating: true,
+    });
+
+    try {
+      const segments = splitLongSegment(raw, 1600);
+      const results = new Array(segments.length).fill('');
+      const needIdx = [];
+      for (let i = 0; i < segments.length; i += 1) {
+        if (!needsChineseTranslation(segments[i])) results[i] = segments[i];
+        else needIdx.push(i);
+      }
+
+      if (!needIdx.length) {
+        thItem.translatedText = raw;
+        thItem.translating = false;
+        thItem.updatedAt = Date.now();
+        saveHistory();
+        publish('delta', {
+          taskId: tid,
+          kind: 'thought_translation',
+          thoughtId: thId,
+          translatedText: thItem.translatedText,
+          translating: false,
+        });
+        return { ok: true, translatedText: thItem.translatedText };
+      }
+
+      let cursor = 0;
+      let anyTranslated = false;
+      const contextHint = String(targetTask.projectTitle || '').slice(0, 120);
+      const workerCount = Math.min(3, needIdx.length);
+      const workers = Array.from({ length: workerCount }, async () => {
+        while (cursor < needIdx.length) {
+          const i = needIdx[cursor];
+          cursor += 1;
+          try {
+            const res = await translateThought({
+              text: segments[i],
+              contextHint,
+            });
+            const zh = res?.ok && typeof res.translated === 'string' ? res.translated.trim() : '';
+            if (zh) {
+              results[i] = zh;
+              anyTranslated = true;
+            }
+          } catch { /* leave empty so partial/fallback logic handles cleanly */ }
+        }
+      });
+      await Promise.all(workers);
+
+      if (anyTranslated) {
+        const merged = [];
+        for (let i = 0; i < segments.length; i += 1) {
+          const piece = results[i] || segments[i];
+          if (piece) merged.push(piece);
+        }
+        thItem.translatedText = merged.join('\n\n');
+      }
+      thItem.translating = false;
+      thItem.updatedAt = Date.now();
+      delete thItem.translatedSegments;
+      saveHistory();
+      publish('delta', {
+        taskId: tid,
+        kind: 'thought_translation',
+        thoughtId: thId,
+        translatedText: String(thItem.translatedText || ''),
+        translating: false,
+      });
+      return {
+        ok: anyTranslated,
+        translatedText: String(thItem.translatedText || ''),
+        ...(anyTranslated ? {} : { error: 'translation_failed' }),
+      };
+    } finally {
+      manualTranslateInFlight.delete(key);
+    }
+  }
+
   return Object.freeze({
     store,
     snapshot,
+    getActivitySummary,
     listSessionsForRouting,
     createSession,
     switchSession,
@@ -1215,6 +1965,7 @@ function createDshAgentManager({
     resumeTaskWithSnapshot,
     resetSession,
     resolveApproval,
+    translateThoughtItem,
     updateConfig,
     installPlugin,
     removePlugin,
@@ -1227,5 +1978,7 @@ module.exports = Object.freeze({
   detectStuckLoop,
   collectWorkspaceSnapshot,
   READ_ONLY_KINDS,
+  MAX_STEPS_PER_TASK,
+  MAX_TIMELINE_ITEMS,
   kindLabel,
 });

@@ -126,6 +126,7 @@ test('preferences survive atomic save, replacement, and reload', (t) => {
     computerAssistV2Enabled: false,
     computerTaskRoutingEnabled: true,
     computerAssistPolicyVersion: 1,
+    lowMemoryMode: false,
     // R37 通知偏好（默认全开、预览关、已读集合为空）
     r37Notify_reply: true,
     r37Notify_reminder: true,

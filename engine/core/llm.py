@@ -205,9 +205,11 @@ async def _post(model: str, messages: list, **kw) -> str:
             logger.warning("LLM 调用被每日 token 预算拦截：{}", usage.today()["total"])
         raise LLMError("💳 今天的模型额度已经用完了，先歇一会儿吧。"
                        "想恢复就把 DAILY_TOKEN_BUDGET 调大或设成 0。")
+    disable_thinking = bool(kw.get("disable_thinking"))
     thinking_fn = globals().get("_is_thinking_or_gemini_model")
     thinking_model = bool(
         callable(thinking_fn) and policy is None and expected_revision is None
+        and not disable_thinking
         and thinking_fn(model, config.BASE_URL)
     )
     req_max_tokens = kw.get("max_tokens", config.MAX_TOKENS)
@@ -228,7 +230,7 @@ async def _post(model: str, messages: list, **kw) -> str:
         if kw['response_format'] != {'type': 'json_object'} or type(kw['response_format']) is not dict:
             raise LLMError('不支持的结构化回复格式。')
         payload['response_format'] = {'type': 'json_object'}
-    if policy is not None:
+    if policy is not None or (disable_thinking and callable(thinking_fn) and thinking_fn(model, config.BASE_URL)):
         payload["thinking"] = {"type": "disabled"}
     # 部分 OpenAI 兼容厂商不接受采样扩展，所以保留总开关；关闭时请求体
     # 与旧版本完全一致，避免因为“去人机感”影响已有自定义端点。
@@ -247,16 +249,22 @@ async def _post(model: str, messages: list, **kw) -> str:
     url = config.BASE_URL + "/chat/completions"
     retries = max(0, min(3, int(kw.get("retry_limit", getattr(config, "LLM_RETRIES", 2)))))
     retry_base = float(getattr(config, "LLM_RETRY_BASE", 1.0) or 1.0)
+    raw_timeout = kw.get("timeout")
+    req_timeout = float(raw_timeout) if isinstance(raw_timeout, (int, float)) and raw_timeout > 0 else config.REQUEST_TIMEOUT
     try:
         async with _semaphore():
             acquire = globals().get("_acquire_client")
-            client_cm = acquire(config.REQUEST_TIMEOUT, url=url) if callable(acquire) else httpx.AsyncClient(timeout=config.REQUEST_TIMEOUT)
+            client_cm = acquire(req_timeout, url=url) if callable(acquire) else httpx.AsyncClient(timeout=req_timeout)
             async with client_cm as client:
-                post_kw = {"timeout": config.REQUEST_TIMEOUT} if callable(acquire) and httpx.AsyncClient is globals().get("_ORIG_ASYNC_CLIENT") else {}
+                post_kw = {"timeout": req_timeout} if callable(acquire) and httpx.AsyncClient is globals().get("_ORIG_ASYNC_CLIENT") else {}
                 for attempt in range(retries + 1):
                     try:
                         assert_recipient()
                         resp = await client.post(url, json=payload, headers=pinned_headers or _headers(), **post_kw)
+                        if resp.status_code == 400 and disable_thinking and "thinking" in payload:
+                            fallback = {k: v for k, v in payload.items() if k != "thinking"}
+                            assert_recipient()
+                            resp = await client.post(url, json=fallback, headers=pinned_headers or _headers(), **post_kw)
                         if resp.status_code == 400 and config.SAMPLING_EXTRAS and kw.get("retry_limit") != 0:
                             # 兼容只实现了基础 Chat Completions 的端点：采样扩展不认时
                             # 自动退回旧请求体，避免一次配置让整个机器人失去回复能力。

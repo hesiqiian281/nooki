@@ -187,6 +187,144 @@ class SystemMonitorTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("鲸鱼娘", sys_txt)
             self.assertIn("本鲸", sys_txt)
 
+    def test_four_layer_native_win32_game_detection_and_exclusions(self) -> None:
+        # Layer 1: Unity / Unreal window class catches arbitrary Steam co-op & new games without whitelist
+        unity_game = self.sm.classify_foreground_activity(
+            "MyCoopRacer.exe",
+            "Underground Garage (64-bit, DX11)",
+            window_class="UnityWndClass",
+        )
+        self.assertTrue(unity_game["is_gaming"])
+        self.assertEqual(unity_game["category"], "game")
+        self.assertEqual(unity_game["label"], "正在玩《Underground Garage》")
+
+        ue_game = self.sm.classify_foreground_activity(
+            "YiRen-Win64-Shipping.exe",
+            "异人之下 - DirectX 12",
+            window_class="UnrealWindow",
+        )
+        self.assertTrue(ue_game["is_gaming"])
+        self.assertEqual(ue_game["label"], "正在玩《异人之下》")
+
+        # Layer 2: Steam install path fallback when window title is generic ("Game")
+        steam_path_game = self.sm.classify_foreground_activity(
+            "Game.exe",
+            "Game",
+            exe_path=r"D:\SteamLibrary\steamapps\common\Drive_Beyond_Horizons\Binaries\Game.exe",
+        )
+        self.assertTrue(steam_path_game["is_gaming"])
+        self.assertEqual(steam_path_game["label"], "正在玩《Drive Beyond Horizons》")
+
+        # Layer 3: D3D fullscreen catches unknown custom-engine games
+        dx_game = self.sm.classify_foreground_activity(
+            "CustomIndie.exe",
+            "星际漂流记",
+            is_d3d_fullscreen=True,
+        )
+        self.assertTrue(dx_game["is_gaming"])
+        self.assertEqual(dx_game["label"], "正在玩《星际漂流记》")
+
+        # Layer 4: Android emulators extract game name cleanly
+        emu = self.sm.classify_foreground_activity("MuMuPlayer.exe", "异人之下 - MuMu模拟器12")
+        self.assertTrue(emu["is_gaming"])
+        self.assertEqual(emu["label"], "在用模拟器玩《异人之下》")
+
+        # Exclusions: media players, Steam utilities (Wallpaper Engine), Unity Editor, and PPT must NOT trigger gaming
+        for proc, title, kwargs in (
+            ("PotPlayerMini64.exe", "电影.mkv - PotPlayer", {"is_d3d_fullscreen": True}),
+            ("POWERPNT.EXE", "期末答辩.pptx - PowerPoint", {"is_d3d_fullscreen": True}),
+            ("wallpaper64.exe", "Wallpaper Engine", {"exe_path": r"C:\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe", "is_d3d_fullscreen": True}),
+            ("Unity.exe", "MyProject - Unity 2022.3", {"window_class": "UnityWndClass"}),
+            ("blender.exe", "Scene.blend", {"exe_path": r"C:\Steam\steamapps\common\Blender\blender.exe"}),
+        ):
+            res = self.sm.classify_foreground_activity(proc, title, **kwargs)
+            self.assertFalse(res["is_gaming"], f"{proc} should not be flagged as gaming: {res}")
+
+        # Privacy redaction still wins over everything
+        priv = self.sm.classify_foreground_activity(
+            "CustomGame.exe",
+            "账号登录验证",
+            window_class="UnityWndClass",
+            is_d3d_fullscreen=True,
+        )
+        self.assertEqual(priv["category"], "private")
+        self.assertFalse(priv["is_gaming"])
+
+    def test_steam_manifest_local_cache_and_peek_target_guards(self) -> None:
+        import json
+        from unittest.mock import patch
+
+        steamapps = self.data_dir / "SteamLibrary" / "steamapps"
+        game_dir = steamapps / "common" / "Underground_Garage"
+        game_dir.mkdir(parents=True, exist_ok=True)
+        (steamapps / "appmanifest_1452250.acf").write_text(
+            '"AppState"\n{\n\t"appid"\t\t"1452250"\n\t"name"\t\t"Underground Garage"\n\t"installdir"\t\t"Underground_Garage"\n}\n',
+            encoding="utf-8",
+        )
+        cache_file = self.data_dir / "steam_game_cache.json"
+        cache_file.write_text(
+            json.dumps({
+                "1452250": {
+                    "name_zh": "地下车库模拟",
+                    "tags": ["模拟", "竞速", "多人"],
+                    "ts": 1700000000,
+                },
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        orig_cache = self.sm.STEAM_CACHE_FILE
+        try:
+            self.sm.STEAM_CACHE_FILE = cache_file
+            self.sm._STEAM_META_CACHE = None
+            self.sm._STEAM_MANIFEST_INDEX.clear()
+            info = self.sm.classify_foreground_activity(
+                "Game.exe",
+                "Game",
+                exe_path=str(game_dir / "Game.exe"),
+            )
+            self.assertTrue(info["is_gaming"])
+            self.assertEqual(info["steam_appid"], "1452250")
+            self.assertIn("地下车库模拟", info["label"])
+            self.assertIn("多人", info["label"])
+        finally:
+            self.sm.STEAM_CACHE_FILE = orig_cache
+            self.sm._STEAM_META_CACHE = None
+            self.sm._STEAM_MANIFEST_INDEX.clear()
+
+        # get_peek_target remembers non-private external game when user switches to Nooki,
+        # and strictly blocks when require_gaming=True on non-game / WeChat windows
+        fake_game = {
+            "label": "正在玩《地下车库模拟》",
+            "category": "game",
+            "is_gaming": True,
+            "process": "Game.exe",
+            "title": "地下车库模拟",
+            "hwnd": 12345,
+            "pid": 999,
+        }
+        self.sm._remember_external_activity(fake_game, now_ts=1000.0)
+        with patch.object(
+            self.sm,
+            "probe_foreground_activity",
+            return_value={"label": "正在看栖隅", "category": "companion", "is_gaming": False, "process": "electron.exe", "hwnd": 1},
+        ):
+            mention_res = self.sm.get_peek_target(require_gaming=False, now_ts=1030.0)
+            self.assertTrue(mention_res["eligible"])
+            self.assertEqual(mention_res["target"]["hwnd"], 12345)
+
+            watch_res = self.sm.get_peek_target(require_gaming=True, now_ts=1030.0)
+            self.assertFalse(watch_res["eligible"])
+
+        # Settings round-trip preserves the 3 new peek/watch controls
+        saved = self.sm.save_settings(
+            screen_peek_on_mention=False,
+            screen_peek_hotkey="Ctrl+Alt+G",
+            game_watch_enabled=True,
+        )
+        self.assertFalse(saved["screen_peek_on_mention"])
+        self.assertEqual(saved["screen_peek_hotkey"], "Ctrl+Alt+G")
+        self.assertTrue(saved["game_watch_enabled"])
+
 
 if __name__ == "__main__":
     unittest.main()

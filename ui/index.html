@@ -57,10 +57,14 @@
       <div class="life-terrarium-card" id="life-terrarium-card" data-town-skin="walnut" role="button" tabindex="0" aria-label="进入她的像素小镇与小屋" title="点击进入全屏小镇与右侧伴随聊天">
         <div class="life-terrarium-head">
           <span class="life-terrarium-loc" id="life-terrarium-loc">小屋 · 沙发区</span>
-          <span class="life-terrarium-weather" id="life-terrarium-weather">小屋实时</span>
+          <div class="life-terrarium-head-right">
+            <span class="life-terrarium-weather" id="life-terrarium-weather">小屋实时</span>
+            <button class="life-terrarium-audio-btn" id="life-terrarium-audio-btn" type="button" title="场景白噪音开关（隔窗细雨/壁炉/海潮）" aria-label="场景白噪音开关" aria-pressed="false">🔇</button>
+          </div>
         </div>
         <div class="life-terrarium-stage">
           <canvas class="life-pixel-canvas" id="life-terrarium-canvas" width="260" height="130"></canvas>
+          <span class="life-terrarium-watch-badge" id="life-terrarium-watch-badge" hidden>🎮 围观中</span>
           <span class="life-terrarium-enter-badge">展开大世界 ↗</span>
         </div>
         <div class="life-terrarium-bubble" id="life-terrarium-bubble">安静待在小屋里…</div>
@@ -107,6 +111,21 @@
           </div>
           <div class="life-town-hud-actions">
             <button class="surf-mini-btn is-primary" id="life-town-toggle-chat" type="button" aria-expanded="false">给她发消息 📱</button>
+            <div class="life-town-audio-wrap">
+              <button class="surf-mini-btn life-town-audio-btn" id="life-town-audio-btn" type="button" aria-expanded="false" aria-controls="life-town-audio-popover" title="场景自适应白噪音（雨声 / 壁炉 / 海潮）">🔇 白噪音</button>
+              <div class="life-town-audio-popover" id="life-town-audio-popover" hidden>
+                <div class="life-town-audio-head">
+                  <strong id="life-town-audio-scene-label">隔窗细雨 · 壁炉暖音</strong>
+                  <button class="surf-mini-btn" id="life-town-audio-toggle" type="button">开启声音</button>
+                </div>
+                <label class="life-town-audio-vol-row">
+                  <span>音量</span>
+                  <input id="life-town-audio-volume" type="range" min="0" max="100" step="1" value="42">
+                  <strong id="life-town-audio-vol-val">42%</strong>
+                </label>
+                <div class="life-town-audio-foot">按当前场景与三档天气平滑切换；最小化或静音自动挂起零耗电。</div>
+              </div>
+            </div>
             <div class="life-town-toolbox-wrap">
               <button class="surf-mini-btn life-town-toolbox-btn" id="life-town-toolbox-btn" type="button" aria-expanded="false" aria-controls="life-town-toolbox-popover" title="展开小镇设施与工具收纳菜单">🎒 百宝箱 ▾</button>
               <div class="life-town-toolbox-popover" id="life-town-toolbox-popover" hidden>
@@ -114,6 +133,7 @@
                 <button class="life-town-toolbox-item" id="life-town-shop-btn" type="button"><span>🛍️ 商店与背包</span><small>杂货铺与赠礼</small></button>
                 <button class="life-town-toolbox-item" id="life-town-focus-btn" type="button" title="打开灵感温室 · 专注花房"><span>🌱 灵感花房</span><small>番茄专注种花</small></button>
                 <button class="life-town-toolbox-item" id="life-town-mod-btn" type="button"><span>🧩 Mod 工坊</span><small>自制摆件与设施</small></button>
+                <button class="life-town-toolbox-item" id="life-town-skins-btn" type="button"><span>🖼️ 皮肤工坊</span><small>自定义贴图上屏</small></button>
                 <div class="life-town-toolbox-sep" aria-hidden="true"></div>
                 <button class="life-town-toolbox-item" id="life-town-theme-btn" type="button" aria-expanded="false"><span>🎨 小镇画风包</span><small>切换图集 ▾</small></button>
               </div>
@@ -362,6 +382,7 @@
               <button class="life-mod-tab is-active" type="button" role="tab" aria-selected="true" data-mod-tab="installed">🧩 已安装 <span class="life-mod-tab-count" id="life-mod-tab-installed-count">0</span></button>
               <button class="life-mod-tab" type="button" role="tab" aria-selected="false" data-mod-tab="gallery">✨ 精选玩法</button>
               <button class="life-mod-tab" type="button" role="tab" aria-selected="false" data-mod-tab="studio">🛠️ 创作台</button>
+              <button class="life-mod-tab" type="button" role="tab" aria-selected="false" data-mod-tab="skins">🖼️ 皮肤工坊 <span class="life-mod-tab-count" id="life-mod-tab-skins-count">0</span></button>
             </div>
             <div class="life-town-modal-body">
               <div class="life-mod-pane" data-mod-pane="installed">
@@ -545,6 +566,147 @@
 
                       <button class="primary-button" id="life-mod-create-btn" type="submit">创建并立即放进小镇</button>
                     </form>
+                  </div>
+                </div>
+              </div>
+
+              <div class="life-mod-pane" data-mod-pane="skins" hidden>
+                <div class="life-world-sec-head">
+                  <span class="life-world-sec-label">拖入 PNG/JPG 替换人物、建筑或家具贴图（支持一键自动去底，升级软件永久保留）</span>
+                  <div class="life-actions-row">
+                    <button class="surf-mini-btn" id="life-skin-open-dir" type="button">打开皮肤目录</button>
+                    <button class="surf-mini-btn" id="life-skin-refresh-btn" type="button">刷新</button>
+                  </div>
+                </div>
+                <div class="life-skin-filters" id="life-skin-filters" role="tablist" aria-label="皮肤分类">
+                  <button class="life-skin-filter is-active" type="button" data-skin-group="all">全部</button>
+                  <button class="life-skin-filter" type="button" data-skin-group="actor">人物精灵</button>
+                  <button class="life-skin-filter" type="button" data-skin-group="town">溪畔建筑</button>
+                  <button class="life-skin-filter" type="button" data-skin-group="home">公寓家具</button>
+                  <button class="life-skin-filter" type="button" data-skin-group="blueprint">山谷蓝图</button>
+                </div>
+                <div class="life-skin-layout">
+                  <div class="life-skin-list" id="life-skin-list"></div>
+                  <div class="life-skin-editor" id="life-skin-editor">
+                    <div class="life-skin-editor-head">
+                      <div>
+                        <strong id="life-skin-slot-title">鲸鱼娘（主角）</strong>
+                        <small class="muted" id="life-skin-slot-hint">支持四向角色拼装（正/左/右/背 真迈步）或单张立绘速换</small>
+                      </div>
+                      <button class="surf-mini-btn" id="life-skin-goto-scene" type="button">去现场看 ↗</button>
+                    </div>
+
+                    <div class="life-skin-workflow-bar" id="life-skin-workflow-bar" role="tablist" aria-label="人物换肤模式">
+                      <button class="life-skin-workflow-btn is-active" type="button" data-skin-workflow="quad">✨ 四向角色拼装（真迈步 · 推荐）</button>
+                      <button class="life-skin-workflow-btn" type="button" data-skin-workflow="single">🖼️ 单张立绘 / 现成精灵图</button>
+                    </div>
+
+                    <div class="life-skin-dropzone" id="life-skin-dropzone">
+                      <canvas class="life-skin-preview-canvas" id="life-skin-preview-canvas" width="280" height="148"></canvas>
+                      <div class="life-skin-drop-hint" id="life-skin-drop-hint">把 GPT 画好的 2×2 四视图直接拖到这里，或点击下方「一键切分四视图」</div>
+                    </div>
+
+                    <div class="life-skin-quad-panel" id="life-skin-quad-panel">
+                      <div class="life-skin-quad-toolbar">
+                        <label class="surf-mini-btn is-primary life-mod-upload-label">
+                          ✂️ 一键切分 GPT 四视图
+                          <input id="life-skin-quad-sheet-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                        </label>
+                        <select class="life-skin-mini-select" id="life-skin-quad-layout" aria-label="四视图排布">
+                          <option value="2x2">2×2 四格（推荐）</option>
+                          <option value="1x4">1×4 横排</option>
+                        </select>
+                        <select class="life-skin-mini-select" id="life-skin-quad-order" aria-label="四视图顺序">
+                          <option value="dlru">顺序：正 / 左 / 右 / 背</option>
+                          <option value="durl">顺序：正 / 背 / 左 / 右</option>
+                          <option value="drlu">顺序：正 / 右 / 左 / 背</option>
+                        </select>
+                        <button class="surf-mini-btn" id="life-skin-quad-swap-lr" type="button" title="如果左右朝向画反了，点此一键互换">⇄ 左右互换</button>
+                      </div>
+                      <div class="life-skin-quad-grid" id="life-skin-quad-grid">
+                        <button class="life-skin-quad-cell" type="button" data-quad-dir="down" title="点击或拖入正面（向下走）图">
+                          <canvas class="life-skin-quad-thumb" data-quad-thumb="down" width="48" height="48"></canvas>
+                          <span>正面 ↓</span>
+                        </button>
+                        <button class="life-skin-quad-cell" type="button" data-quad-dir="left" title="点击或拖入左侧（向左走）图">
+                          <canvas class="life-skin-quad-thumb" data-quad-thumb="left" width="48" height="48"></canvas>
+                          <span>左侧 ←</span>
+                        </button>
+                        <button class="life-skin-quad-cell" type="button" data-quad-dir="right" title="点击或拖入右侧（向右走）图">
+                          <canvas class="life-skin-quad-thumb" data-quad-thumb="right" width="48" height="48"></canvas>
+                          <span>右侧 →</span>
+                        </button>
+                        <button class="life-skin-quad-cell" type="button" data-quad-dir="up" title="点击或拖入背面（向上走）图">
+                          <canvas class="life-skin-quad-thumb" data-quad-thumb="up" width="48" height="48"></canvas>
+                          <span>背面 ↑</span>
+                        </button>
+                      </div>
+                      <input id="life-skin-quad-cell-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                      <div class="life-skin-quad-tip muted">点击任意单格可单独替换该方向；只传了左或右一侧时，另一侧会自动水平镜像补全。</div>
+                    </div>
+
+                    <div class="life-skin-upload-bar">
+                      <label class="surf-mini-btn is-primary life-mod-upload-label" id="life-skin-single-upload-wrap">
+                        📁 选择图片
+                        <input id="life-skin-file-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                      </label>
+                      <label class="life-skin-check">
+                        <input id="life-skin-cutout" type="checkbox">
+                        <span>✨ 一键自动去底（去白底/纯色背景）</span>
+                      </label>
+                      <label class="life-skin-inline-range" id="life-skin-tol-wrap" hidden>
+                        <span>容差</span>
+                        <input id="life-skin-tol" type="range" min="10" max="85" step="1" value="34">
+                        <span id="life-skin-tol-val">34</span>
+                      </label>
+                    </div>
+
+                    <div class="life-skin-controls">
+                      <label class="life-skin-slider-row">
+                        <span>缩放比例</span>
+                        <input id="life-skin-scale" type="range" min="0.5" max="1.8" step="0.05" value="1">
+                        <strong id="life-skin-scale-val">1.00x</strong>
+                      </label>
+                      <label class="life-skin-slider-row">
+                        <span>上下微调</span>
+                        <input id="life-skin-offset-y" type="range" min="-24" max="24" step="1" value="0">
+                        <strong id="life-skin-offset-val">0 px</strong>
+                      </label>
+                      <label class="life-skin-slider-row" id="life-skin-mode-row">
+                        <span>人物贴图类型</span>
+                        <select id="life-skin-mode">
+                          <option value="auto">自动识别（推荐）</option>
+                          <option value="single">单张立绘（自动呼吸+分步小走）</option>
+                          <option value="sheet">标准 4×2 精灵图（128×64 / 256×128）</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div class="life-skin-actions">
+                      <button class="primary-button" id="life-skin-apply-btn" type="button">✨ 上屏生效</button>
+                      <button class="surf-mini-btn is-danger" id="life-skin-reset-btn" type="button" disabled>还原默认</button>
+                      <span class="muted life-skin-status" id="life-skin-status">选好图片并调好比例后点「上屏生效」即可实时替换。</span>
+                    </div>
+
+                    <details class="life-skin-prompt-box" id="life-skin-prompt-box" open>
+                      <summary class="life-skin-prompt-summary">
+                        <span>🎨 AI 绘图提示词助手（已锁好画风与视角，画面内容由你填写）</span>
+                      </summary>
+                      <div class="life-skin-prompt-body">
+                        <div class="life-skin-prompt-input-row">
+                          <input
+                            id="life-skin-prompt-subject"
+                            class="life-skin-prompt-subject"
+                            type="text"
+                            maxlength="240"
+                            placeholder="描述你想画的形象/外观（留空则会保留【在此填写】占位）"
+                          >
+                          <button class="surf-mini-btn is-primary" id="life-skin-prompt-copy" type="button">📋 复制提示词</button>
+                        </div>
+                        <textarea class="life-skin-prompt-output" id="life-skin-prompt-output" rows="5" readonly></textarea>
+                        <div class="muted life-skin-prompt-feedback" id="life-skin-prompt-feedback">直接复制发给 GPT / 绘图模型，出图后拖回上方预览区即可自动去底拼装。</div>
+                      </div>
+                    </details>
                   </div>
                 </div>
               </div>
@@ -849,7 +1011,9 @@
               <span class="agent-mention-pill-icon" aria-hidden="true">⚡</span>
               <span class="agent-mention-pill-text" id="chat-agent-mention-label">直派 Agent</span>
               <span class="agent-mention-pill-sub" id="chat-agent-mention-sub"></span>
-              <button type="button" id="clear-agent-mention" aria-label="取消直派 Agent">×</button>
+              <button type="button" class="agent-mention-action-btn" id="polish-agent-mention" title="让聊天大脑结合近期对话与记忆把草稿理顺，回填到输入框供你确认后再发">✨ 润色</button>
+              <button type="button" class="agent-mention-action-btn" id="undo-polish-agent-mention" hidden title="恢复润色前的原始草稿">↩ 原话</button>
+              <button type="button" class="agent-mention-close-btn" id="clear-agent-mention" aria-label="取消直派 Agent">×</button>
             </div>
             <button class="composer-resize-grip" id="resize-chat-input" type="button" role="separator" aria-orientation="horizontal" aria-valuemin="44" aria-valuemax="360" aria-valuenow="44" aria-label="向上拖动可加高输入框；双击恢复默认高度" title="向上拖动调整输入框高度；双击恢复默认"><span aria-hidden="true"></span></button>
             <textarea id="chat-input" rows="1" maxlength="4000" placeholder="发消息给鲸鱼娘…（输入 @ 直派 Agent，Enter 发送，Shift + Enter 换行）" aria-label="输入消息" disabled></textarea>
@@ -1306,6 +1470,55 @@
               <input id="chat-split-bubbles" class="preference-checkbox" type="checkbox" checked>
             </label>
 
+            <div class="setting-divider"><span>聊天联网搜索（独立于主聊天模型）</span></div>
+            <label class="setting-line setting-input-line" for="web-search-enabled">
+              <span><strong>开启聊天联网查证</strong><small>支持任何 RP 主聊天模型外挂独立搜索源；关闭后不发任何搜索请求</small></span>
+              <input id="web-search-enabled" class="preference-checkbox" type="checkbox" checked>
+            </label>
+            <label class="setting-line setting-input-line" for="web-search-self-trigger">
+              <span><strong>陌生新词 / 追问自动举手搜索</strong><small>遇到模型知识库里没有的新型号、新游戏、新事件或你追问「网上搜搜呢」时，自主查 1 次再以角色口吻作答</small></span>
+              <input id="web-search-self-trigger" class="preference-checkbox" type="checkbox" checked>
+            </label>
+            <label class="setting-line setting-input-line" for="web-search-provider">
+              <span><strong>搜索引擎提供方</strong><small>推荐 DeepSeek Search（国内直连稳、约 0.5 分/次，独立填 Key 即可，不影响你用别的 RP 模型）</small></span>
+              <select id="web-search-provider" class="preference-select" aria-label="搜索引擎提供方">
+                <option value="deepseek">DeepSeek Search（独立 Key · 推荐）</option>
+                <option value="tavily">Tavily Search（独立 Key · 月免 1000 次）</option>
+                <option value="duckduckgo_html">DuckDuckGo（免 Key）</option>
+              </select>
+            </label>
+            <div class="setting-line setting-key-line" id="web-search-deepseek-row">
+              <div>
+                <strong>DeepSeek Search API Key</strong>
+                <small id="web-search-deepseek-hint">单独给搜索用的 DeepSeek Key；留空不覆盖已保存密钥</small>
+              </div>
+              <div class="setting-key-controls">
+                <input id="web-search-deepseek-key" class="setting-key-input" type="password" autocomplete="off" placeholder="sk-...（仅用于搜索）">
+                <button id="web-search-deepseek-clear" type="button" class="window-button">清除</button>
+              </div>
+            </div>
+            <div class="setting-line setting-key-line" id="web-search-tavily-row" hidden>
+              <div>
+                <strong>Tavily API Key</strong>
+                <small id="web-search-tavily-hint">每月 1000 次免费额度；留空不覆盖已保存密钥</small>
+              </div>
+              <div class="setting-key-controls">
+                <input id="web-search-tavily-key" class="setting-key-input" type="password" autocomplete="off" placeholder="tvly-...（仅用于搜索）">
+                <button id="web-search-tavily-clear" type="button" class="window-button">清除</button>
+              </div>
+            </div>
+            <label class="setting-line setting-input-line" id="web-search-proxy-row" for="web-search-allow-proxy" hidden>
+              <span><strong>免 Key 搜索允许走系统代理</strong><small>DuckDuckGo 在本机开启代理时勾选；关闭则直连</small></span>
+              <input id="web-search-allow-proxy" class="preference-checkbox" type="checkbox">
+            </label>
+            <div class="setting-line">
+              <div><strong>保存并验证搜索配置</strong><small id="web-search-status" role="status">读取中…</small></div>
+              <div class="setting-key-controls">
+                <button id="web-search-save" type="button" class="window-button">保存搜索配置</button>
+                <button id="web-search-test" type="button" class="window-button">测试搜索</button>
+              </div>
+            </div>
+
             <div class="setting-divider"><span>性能与轻量省内存</span></div>
             <label class="setting-line setting-input-line" for="town-fps-mode">
               <span><strong>像素小镇渲染帧率</strong><small>默认 30fps 兼顾丝滑与低显存占用；16G 以下低配电脑推荐保持 30fps</small></span>
@@ -1321,6 +1534,10 @@
             <label class="setting-line setting-input-line" for="memory-hibernate-enabled">
               <span><strong>切换场景与退回聊天时自动释放闲置贴图</strong><small>默认开启；切走旧场景、切回纯聊天或隐藏到托盘 25 秒后自动回收大贴图与画布显存</small></span>
               <input id="memory-hibernate-enabled" class="preference-checkbox" type="checkbox" checked>
+            </label>
+            <label class="setting-line setting-input-line" for="low-memory-mode">
+              <span><strong>极限省内存模式（关闭 GPU 硬件加速）</strong><small id="low-memory-mode-hint">默认关闭；开启并重启应用后不启动 GPU 渲染进程，可再降约 120–160 MB 内存（像素小镇改由 CPU 软渲）</small></span>
+              <input id="low-memory-mode" class="preference-checkbox" type="checkbox">
             </label>
             <div class="setting-line">
               <div><strong>手动回收小镇贴图缓存</strong><small id="memory-prune-hint" role="status">立即释放非当前场景的高清底图与雪地覆盖层</small></div>
@@ -1382,8 +1599,20 @@
               <input id="sysmon-enabled" class="preference-checkbox" type="checkbox" checked>
             </label>
             <label class="setting-line setting-input-line" for="sysmon-activity-awareness">
-              <span><strong>让鲸鱼娘知道当前打开的游戏与工具</strong><small>仅本机识别当前前台应用/游戏类别（如三角洲行动、写代码、看 B 站），网银/密码/私聊标题自动脱敏绝不上传；游戏时主动搭话自动静默</small></span>
+              <span><strong>让鲸鱼娘知道当前打开的游戏与工具</strong><small>纯本机四层 Win32 识别（Steam/Epic/Unity/UE/模拟器自动认出，Steam 游戏一次性缓存官方中文类型标签）；网银/密码/私聊自动脱敏绝不上传</small></span>
               <input id="sysmon-activity-awareness" class="preference-checkbox" type="checkbox" checked>
+            </label>
+            <label class="setting-line setting-input-line" for="sysmon-peek-on-mention">
+              <span><strong>话到图到 · 聊天问到屏幕时自动无感瞄一眼</strong><small>当你说「你看我这辆车/帮我看看这个报错/瞄一眼屏幕」时，精准只抓上一个外部非隐私窗口（0 闪屏、不拍栖隅与旁侧微信），不占常驻内存</small></span>
+              <input id="sysmon-peek-on-mention" class="preference-checkbox" type="checkbox" checked>
+            </label>
+            <label class="setting-line setting-input-line" for="sysmon-peek-hotkey">
+              <span><strong>游戏内零切屏「顺手一瞄」全局快捷键</strong><small>打游戏时不用 Alt+Tab 切出来，按一下直接让鲸鱼娘悄悄看一眼当前画面并轻声吐槽（留空即禁用）</small></span>
+              <input id="sysmon-peek-hotkey" class="setting-text-input" type="text" maxlength="32" value="Alt+Shift+S" placeholder="例如 Alt+Shift+S">
+            </label>
+            <label class="setting-line setting-input-line" for="sysmon-game-watch">
+              <span><strong>🎮 打游戏时偶尔探头围观（默认关闭）</strong><small>仅在前台确认为游戏窗口时生效（切去微信/浏览器/桌面立刻物理断流）；每 3~5 分钟且画面有变化才看一眼，平时 0 消耗</small></span>
+              <input id="sysmon-game-watch" class="preference-checkbox" type="checkbox">
             </label>
             <div class="setting-line">
               <div><strong>当前电脑状态</strong><small id="sysmon-live-metrics">等待读取采样…</small></div>
@@ -1642,6 +1871,20 @@
           <label class="agent-field">单步静默超时上限（分钟，0 = 不限时；推荐做大项目保持 0）
             <input id="agent-cfg-idle-min" type="number" min="0" max="240" value="0">
           </label>
+          <label class="agent-field">单步最大输出 Token（0 = 自动放开 64K 不卡长思考；可自定义如 128000）
+            <input id="agent-cfg-max-tokens" type="number" min="0" max="524288" step="1024" value="0">
+          </label>
+          <label class="agent-toggle-row">
+            <input id="agent-cfg-translate-thought" type="checkbox" checked>
+            <span>自动将英文思考链增量翻译为中文（异步复用快模型，中文思考自动跳过、不阻塞任务）</span>
+          </label>
+          <label class="agent-field">思考链默认显示模式
+            <select id="agent-cfg-thought-mode">
+              <option value="zh">仅显示中文译文（推荐）</option>
+              <option value="bilingual">中英双语对照</option>
+              <option value="raw">仅显示原文</option>
+            </select>
+          </label>
           <div class="agent-config-actions">
             <button class="primary-button" id="agent-cfg-save" type="button">保存设置</button>
             <button class="window-button" id="agent-cfg-open-profile" type="button">打开插件目录</button>
@@ -1676,7 +1919,9 @@
           <button class="danger-button" id="agent-perm-confirm-ok" type="button">启用完全权限</button>
         </div>
       </div>
+      <div class="agent-drawer-attachments" id="agent-drawer-attachments" hidden></div>
       <form class="agent-interject-form" id="agent-interject-form">
+        <button class="agent-attach-btn" id="agent-attach-btn" type="button" title="添加本地文件或图片给 Agent（支持拖拽与粘贴图片）" aria-label="添加附件">＋</button>
         <textarea id="agent-interject-input" rows="2" placeholder="直接给 Agent 下达任务…"></textarea>
         <button class="primary-button" id="agent-interject-send" type="submit">执行</button>
       </form>
@@ -1916,6 +2161,9 @@
   <script src="agent-drawer.js"></script>
   <script src="surf.js"></script>
   <script src="life-town-renderer.js"></script>
+  <script src="town/skin-workshop.js"></script>
+  <script src="town/library-panel.js"></script>
+  <script src="town/ambient-audio.js"></script>
   <script src="life-terrarium.js"></script>
   <script src="desktop-sticker-view.js"></script>
   <script src="r29-gallery-ui.js"></script>

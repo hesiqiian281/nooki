@@ -533,7 +533,7 @@ class NapCatApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("只总结这一条", request.text)
         self.assertIn("总结一下", request.text)
         self.assertIn("不要把它扩展成总结整个聊天记录", request.system)
-        self.assertIn("这轮可以稍微轻快些", request.system)
+        self.assertIn("这轮可以稍微轻快些", request.text)
         self.assertIn("记忆：对方喜欢海边。", request.system)
         self.assertIn("样例：在呢。", request.system)
         self.assertNotIn("记忆：对方喜欢海边。", request.text)

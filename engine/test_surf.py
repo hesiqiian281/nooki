@@ -306,8 +306,12 @@ class SurfTests(unittest.TestCase):
         async def fake_fetch(url: str):
             return 200, "application/rss+xml", rss_payload
 
-        asyncio.run(self.surf.refresh_feed(scope="desktop:local-user", fetcher=fake_fetch))
-        item_id = self.surf.get_feed_view()["items"][0]["id"]
+        asyncio.run(self.surf.refresh_feed(
+            scope="desktop:local-user",
+            fetcher=fake_fetch,
+            now_ts=datetime(2026, 12, 5, 12, 0).timestamp(),
+        ))
+        item_id = self.surf.get_feed_view(now_dt=datetime(2026, 12, 5, 12, 0))["items"][0]["id"]
         calls = []
 
         async def fake_model(messages):
@@ -354,8 +358,12 @@ class SurfTests(unittest.TestCase):
         async def fake_comment_fetch(url: str):
             return 200, "text/html", comments_html
 
-        asyncio.run(self.surf.refresh_feed(scope="desktop:local-user", fetcher=fake_fetch))
-        item_id = self.surf.get_feed_view()["items"][0]["id"]
+        asyncio.run(self.surf.refresh_feed(
+            scope="desktop:local-user",
+            fetcher=fake_fetch,
+            now_ts=datetime(2026, 12, 5, 12, 0).timestamp(),
+        ))
+        item_id = self.surf.get_feed_view(now_dt=datetime(2026, 12, 5, 12, 0))["items"][0]["id"]
 
         detail = asyncio.run(
             self.surf.get_item_detail(
@@ -436,6 +444,324 @@ class SurfTests(unittest.TestCase):
             )
         )
         self.assertEqual(fell_back, text_ontime)
+
+    def test_chatlog_roundtrip_preserves_long_surf_card_and_recovers_truncated(self):
+        import nonebot
+        from core import chatlog
+
+        try:
+            nonebot.get_driver()
+        except ValueError:
+            nonebot.init()
+        from plugins import desktop_app
+
+        rss_payload = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel>
+          <item>
+            <title>HDMI HDCP Research Report With Very Long Title For Surf Card Persistence</title>
+            <link>https://www.ithome.com/0/999/888.htm</link>
+            <description>Long summary text verifying surf card JSON survives chatlog persistence without 120-char truncation.</description>
+            <pubDate>Sat, 05 Dec 2026 12:50:00 +0800</pubDate>
+          </item>
+        </channel></rss>"""
+
+        async def fake_fetch(url: str):
+            return 200, "application/rss+xml", rss_payload
+
+        now_ts = datetime(2026, 12, 5, 13, 0).timestamp()
+        asyncio.run(self.surf.refresh_feed(scope="desktop:local-user", fetcher=fake_fetch, now_ts=now_ts))
+        item = self.surf.get_feed_view()["items"][0]
+        full_card = {
+            "item_id": item["id"],
+            "title": item["title"],
+            "source_name": item["source_name"],
+            "source_badge": item["source_badge"],
+            "source_tone": item["source_tone"],
+            "match_label": item["match_label"],
+            "url": item["url"],
+            "summary": item["summary"][:160],
+            "comment": "这话题倒是能聊，厂商保密做得跟没锁门似的。",
+        }
+        card_json = json.dumps(full_card, ensure_ascii=False)
+        self.assertGreater(len(card_json), 200)
+
+        import uuid
+        scope = f"desktop:local-user:test-surf-roundtrip-{uuid.uuid4().hex[:8]}"
+        chatlog.append(
+            scope,
+            "assistant",
+            "刚刚刷到一条有意思的",
+            meta={
+                "desktop_message_id": "m_surf_roundtrip",
+                "desktop_surf_card": card_json,
+                "desktop_proactive_trigger": "surf_share",
+            },
+            defer=False,
+        )
+        msgs = desktop_app._history_messages(scope)
+        self.assertEqual(len(msgs), 1)
+        self.assertEqual(msgs[0]["surf_card"]["item_id"], item["id"])
+        self.assertEqual(msgs[0]["surf_card"]["url"], "https://www.ithome.com/0/999/888.htm")
+
+        # Legacy 120-char truncated meta should still recover via surf.get_card_by_item_id
+        truncated_rows = [{
+            "role": "assistant",
+            "content": "旧消息被截断了",
+            "ts": 1700000001.0,
+            "position": 0,
+            "meta": {
+                "desktop_message_id": "m_surf_legacy",
+                "desktop_surf_card": card_json[:120],
+            },
+        }]
+        with patch.object(chatlog, "recent", return_value=truncated_rows):
+            recovered = desktop_app._history_messages("desktop:local-user")
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(recovered[0]["surf_card"]["item_id"], item["id"])
+        self.assertEqual(recovered[0]["surf_card"]["url"], "https://www.ithome.com/0/999/888.htm")
+
+    def test_refresh_rescores_old_items_and_preserves_fresh_multi_source_items(self):
+        from datetime import timedelta
+
+        now_dt = datetime(2026, 12, 20, 15, 0)
+        now_ts = now_dt.timestamp()
+        old_dt = now_dt - timedelta(days=4)
+        old_ts = old_dt.timestamp()
+        old_day = old_dt.date().isoformat()
+        today_str = now_dt.date().isoformat()
+
+        data = self.surf._load()
+        data["items"] = [
+            {
+                "id": f"s_old_{i}",
+                "title": f"AI Agent 历史热文 {i}",
+                "url": f"https://www.ithome.com/old/{i}",
+                "summary": "旧文章",
+                "source_id": "ithome",
+                "source_name": "IT之家",
+                "source_badge": "IT",
+                "source_tone": "crimson",
+                "source_topics": ["ai", "tech"],
+                "published_ts": old_ts,
+                "published_day": old_day,
+                "fetched_ts": old_ts,
+                "score": 19.5,
+                "comments": {},
+                "threads": {},
+            }
+            for i in range(160)
+        ]
+        self.surf._save()
+        self.surf.update_settings({"sources": ["sspai", "bilibili_hot"], "topics": ["ai", "tech", "hot"]})
+
+        sspai_xml = (
+            f"""<?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"><channel>
+              <item><title>少数派今日新帖</title><link>https://sspai.com/post/999</link>
+              <description>日常效率工具</description><pubDate>Sun, 20 Dec 2026 14:30:00 +0800</pubDate></item>
+            </channel></rss>""".encode("utf-8")
+        )
+        bili_json = json.dumps({
+            "data": {"list": [{
+                "bvid": "BV1today",
+                "title": "B站今日热门视频",
+                "owner": {"name": "UP"},
+                "tname": "生活",
+                "desc": "今日新鲜事",
+                "pubdate": int(now_ts - 600),
+            }]}
+        }, ensure_ascii=False).encode("utf-8")
+
+        async def fake_fetch(url: str):
+            if "sspai.com" in url:
+                return 200, "application/rss+xml", sspai_xml
+            return 200, "application/json", bili_json
+
+        res = asyncio.run(self.surf.refresh_feed(scope="desktop:local-user", fetcher=fake_fetch, now_ts=now_ts))
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["new_count"], 2)
+
+        view = self.surf.get_feed_view(now_dt=now_dt)
+        top_days = [it["published_day"] for it in view["items"][:2]]
+        self.assertEqual(top_days, [today_str, today_str])
+        top_titles = {it["title"] for it in view["items"][:2]}
+        self.assertEqual(top_titles, {"少数派今日新帖", "B站今日热门视频"})
+        old_after = [it for it in self.surf._load()["items"] if it["id"].startswith("s_old_")]
+        self.assertTrue(old_after)
+        self.assertLess(max(it["score"] for it in old_after), 19.5)
+
+    def test_refresh_slow_source_times_out_without_blocking_fast_source(self):
+        import time
+
+        self.surf.update_settings({"sources": ["ithome", "solidot"], "topics": ["tech"]})
+        solidot_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel>
+          <item><title>Fast Solidot Item</title><link>https://www.solidot.org/story?sid=1</link>
+          <description>Fast response</description><pubDate>Sun, 20 Dec 2026 14:40:00 +0800</pubDate></item>
+        </channel></rss>"""
+
+        async def fake_fetch(url: str):
+            if "ithome.com" in url:
+                await asyncio.sleep(5.0)
+                return 200, "application/rss+xml", solidot_xml
+            return 200, "application/rss+xml", solidot_xml
+
+        t0 = time.perf_counter()
+        res = asyncio.run(self.surf.refresh_feed(
+            scope="desktop:local-user",
+            fetcher=fake_fetch,
+            now_ts=datetime(2026, 12, 20, 15, 0).timestamp(),
+            source_timeout=0.15,
+        ))
+        elapsed = time.perf_counter() - t0
+        self.assertLess(elapsed, 1.0)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["source_status"]["ithome"]["ok"], False)
+        self.assertEqual(res["source_status"]["ithome"]["error"], "连接超时")
+        self.assertEqual(res["source_status"]["solidot"]["ok"], True)
+        self.assertEqual(res["total_count"], 1)
+
+    def test_get_feed_view_orders_by_day_descending_then_score(self):
+        today_dt = datetime(2026, 12, 20, 15, 0)
+        old_dt = datetime(2026, 12, 17, 15, 0)
+        data = self.surf._load()
+        data["items"] = [
+            {
+                "id": "s_old_hi",
+                "title": "Old High Score",
+                "url": "https://example.com/old-hi",
+                "source_id": "ithome",
+                "source_name": "IT之家",
+                "published_ts": old_dt.timestamp(),
+                "published_day": old_dt.date().isoformat(),
+                "score": 25.0,
+            },
+            {
+                "id": "s_today_lo",
+                "title": "Today Low Score",
+                "url": "https://example.com/today-lo",
+                "source_id": "sspai",
+                "source_name": "少数派",
+                "published_ts": today_dt.timestamp() - 600,
+                "published_day": today_dt.date().isoformat(),
+                "score": 3.0,
+            },
+            {
+                "id": "s_today_hi",
+                "title": "Today High Score",
+                "url": "https://example.com/today-hi",
+                "source_id": "solidot",
+                "source_name": "Solidot",
+                "published_ts": today_dt.timestamp() - 1200,
+                "published_day": today_dt.date().isoformat(),
+                "score": 11.0,
+            },
+        ]
+        self.surf._save()
+        view = self.surf.get_feed_view(now_dt=today_dt)
+        self.assertEqual([it["id"] for it in view["items"]], ["s_today_hi", "s_today_lo", "s_old_hi"])
+
+    def test_auto_proactive_comment_mentions_user_instead_of_faking_user_prompt(self):
+        now_dt = datetime(2026, 12, 22, 20, 14)
+        now_ts = now_dt.timestamp()
+        pid, _, _ = self.surf._resolve_persona("", "")
+        data = self.surf._load()
+        data["items"] = [
+            {
+                "id": "s_auto_1",
+                "title": "腾讯混元发布 Hy World 3",
+                "url": "https://example.com/hy-world-3",
+                "summary": "一张图生成 3D 世界",
+                "source_id": "ithome",
+                "source_name": "IT之家",
+                "published_ts": now_ts - 300,
+                "published_day": now_dt.date().isoformat(),
+                "score": 18.0,
+                "comments": {},
+                "threads": {},
+            },
+            {
+                "id": "s_legacy_auto",
+                "title": "历史自动分享条目",
+                "url": "https://example.com/legacy",
+                "summary": "旧数据兼容检查",
+                "source_id": "ithome",
+                "source_name": "IT之家",
+                "published_ts": now_ts - 600,
+                "published_day": now_dt.date().isoformat(),
+                "score": 10.0,
+                "comments": {
+                    pid: {
+                        "text": "官方演示向来只挑最好看的放。",
+                        "persona_id": pid,
+                        "persona_name": "鲸鱼娘",
+                        "emotion": "neutral",
+                        "created_ts": now_ts - 100,
+                        "origin": "auto",
+                    }
+                },
+                "threads": {
+                    pid: [
+                        {
+                            "id": "th_c_s_legacy_auto_1",
+                            "kind": "comment",
+                            "user_text": "@鲸鱼娘 评价一下",
+                            "reply_text": "官方演示向来只挑最好看的放。",
+                            "persona_name": "鲸鱼娘",
+                            "emotion": "neutral",
+                            "created_ts": now_ts - 100,
+                        }
+                    ]
+                },
+            },
+        ]
+        self.surf._save()
+
+        seen_sys: list[str] = []
+
+        async def fake_model(messages):
+            seen_sys.append(messages[0]["content"])
+            return "一张图搓个 3D 世界听着挺唬人，等实测不穿模再夸它两句。"
+
+        auto_res = asyncio.run(self.surf.comment_item(
+            "s_auto_1", origin="auto", model_call=fake_model, now_ts=now_ts,
+        ))
+        self.assertTrue(auto_res["ok"])
+        self.assertIn("主动 @对方", seen_sys[0])
+        t0 = auto_res["item"]["thread"][0]
+        self.assertEqual(t0["origin"], "auto")
+        self.assertEqual(t0["user_text"], "")
+        self.assertEqual(t0["mention_target"], "@你")
+        self.assertIn("3D 世界", t0["reply_text"])
+
+        # Follow-up reply_thread sees her proactive @你 comment cleanly without empty "你: "
+        reply_msgs: list[str] = []
+
+        async def fake_reply(messages):
+            reply_msgs.append(messages[1]["content"])
+            return "确实，开源模型通常更值得蹲一蹲实测。"
+
+        r_res = asyncio.run(self.surf.reply_thread("s_auto_1", "你觉得实用吗", model_call=fake_reply, now_ts=now_ts + 30))
+        self.assertTrue(r_res["ok"])
+        self.assertNotIn("你: \n", reply_msgs[0])
+        self.assertIn("@你 一张图搓个", reply_msgs[0])
+
+        # Legacy persisted auto-origin thread entry is normalized on projection without re-commenting
+        view = self.surf.get_feed_view(now_dt=now_dt)
+        legacy = next(it for it in view["items"] if it["id"] == "s_legacy_auto")
+        self.assertEqual(legacy["thread"][0]["origin"], "auto")
+        self.assertEqual(legacy["thread"][0]["user_text"], "")
+        self.assertEqual(legacy["thread"][0]["mention_target"], "@你")
+
+        # Manual comment keeps user_text "@... 评价一下"
+        manual_res = asyncio.run(self.surf.comment_item(
+            "s_auto_1", origin="manual", force=True, model_call=fake_model, now_ts=now_ts + 60,
+        ))
+        self.assertTrue(manual_res["ok"])
+        manual_entry = [row for row in manual_res["item"]["thread"] if row["kind"] == "comment"][-1]
+        self.assertEqual(manual_entry["origin"], "manual")
+        self.assertIn("评价一下", manual_entry["user_text"])
+        self.assertNotIn("mention_target", manual_entry)
 
 
 if __name__ == "__main__":
