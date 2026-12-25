@@ -134,6 +134,41 @@
     ctx.restore();
   }
 
+  function drawIconEmote(ctx, anchorX, anchorY, icon, bornAt, expiresAt, nowMs, actorScale = 1.0) {
+    const clean = String(icon || '').trim();
+    if (!clean) return;
+    const total = Math.max(400, (expiresAt || 0) - (bornAt || 0));
+    const elapsed = Math.max(0, (nowMs || Date.now()) - (bornAt || 0));
+    if (elapsed > total) return;
+    const fadeIn = Math.min(1, elapsed / 200);
+    const fadeOut = Math.min(1, Math.max(0, (total - elapsed) / 360));
+    const alpha = Math.max(0, Math.min(1, fadeIn * fadeOut));
+    if (alpha <= 0.02) return;
+    const sc = Number(actorScale) > 0 ? Number(actorScale) : 1.0;
+    const lift = Math.round(Math.sin(Math.min(1, elapsed / 450) * Math.PI * 0.5) * 3);
+    const boxW = 16;
+    const boxH = 14;
+    const bx = Math.round(anchorX - boxW / 2);
+    const by = Math.round(anchorY - Math.round(31 * sc) - boxH - lift);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    px(ctx, bx - 1, by, boxW + 2, boxH, '#2c221d');
+    px(ctx, bx, by - 1, boxW, boxH + 2, '#2c221d');
+    px(ctx, bx, by, boxW, boxH, '#fffdf7');
+    px(ctx, bx, by + boxH - 2, boxW, 2, '#eadbc2');
+    const tailX = Math.round(anchorX - 1);
+    px(ctx, tailX, by + boxH, 3, 2, '#fffdf7');
+    px(ctx, tailX - 1, by + boxH, 1, 2, '#2c221d');
+    px(ctx, tailX + 3, by + boxH, 1, 2, '#2c221d');
+    ctx.font = '9px "Segoe UI Emoji", "Apple Color Emoji", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#2b211a';
+    ctx.fillText(clean, bx + boxW / 2, by + boxH / 2 + 0.5);
+    ctx.restore();
+  }
+
   function drawNametag(ctx, x, y, label, bg) {
     ctx.save();
     ctx.font = '600 6.5px "Segoe UI", "Microsoft YaHei", sans-serif';
@@ -745,6 +780,7 @@
     drawShelfGiftIcon,
     drawPixelModProp,
     drawSpeechBubble,
+    drawIconEmote,
     drawNametag,
     createActorRenderer,
   };

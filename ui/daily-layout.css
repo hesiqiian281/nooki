@@ -690,7 +690,7 @@ code, pre, .mono { font-family: var(--font-mono); }
 :is(#page-settings, #page-memory, #page-pet) input[type="checkbox"]:checked::before {
   transform: translateX(14px);
 }
-.console-page { padding: 16px 24px; }
+.console-page, .qq-console-page { padding: 16px 24px; }
 .console-toolbar { margin-bottom: 12px; }
 .console-frame { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
 .notice { background: var(--surface); border-color: var(--line); border-radius: var(--r-lg); }
@@ -1013,6 +1013,31 @@ code, pre, .mono { font-family: var(--font-mono); }
 .memory-list li.is-pinned {
   background: var(--surface-2);
   border-color: var(--accent);
+}
+.memory-quick-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.memory-filter-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.memory-filter-pill:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.memory-filter-pill.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
 }
 
 /* Decluttered 4-tab Settings bar */

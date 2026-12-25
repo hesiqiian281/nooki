@@ -64,6 +64,7 @@ def _persona_pace_factor(persona_id: str = "", style: str = "auto") -> float:
 _TRIGGER_BASE_RELEVANCE: dict[str, float] = {
     "manual_test": 0.95,
     "agent_done": 0.86,
+    "follow_up": 0.84,
     "late_night": 0.78,
     "idle_return": 0.74,
     "quiet_checkin": 0.62,
@@ -413,9 +414,19 @@ async def maybe_speak(
         and bool(system_monitor.probe_foreground_activity().get("is_gaming"))
     ):
         return {"ok": True, "action": "skip", "reason": "gaming_focus_mute"}
+
+    # Phase 4: Prioritize due Follow-up Hook on natural micro-transition windows (consumed strictly once!)
+    due_hook = None
+    if not agent_running and trigger in {"idle_return", "gentle_lull", "quiet_checkin", "follow_up", "manual_test"}:
+        try:
+            due_hook = companion_memory.peek_due_follow_up(pid, now_ts=now, dt=now_dt)
+        except Exception:  # noqa: BLE001
+            due_hook = None
+
+    effective_trigger = "follow_up" if (due_hook and trigger in {"idle_return", "gentle_lull", "quiet_checkin"}) else trigger
     decision = evaluate_impulse(
         pid,
-        trigger=trigger,
+        trigger=effective_trigger,
         focus_active=focus_active,
         locked=locked,
         agent_activity=agent_activity,
@@ -532,6 +543,10 @@ async def maybe_speak(
             msg_parts.append(reality_snap)
         if recent_chat_snip:
             msg_parts.append(f"最近刚聊过的内容：\n{recent_chat_snip}")
+        if due_hook and due_hook.get("topic"):
+            msg_parts.append(
+                f"轻伏笔提醒：对方之前提过今天有「{due_hook['topic']}」，顺嘴关心地问一句进展或怎么样了即可，语气像熟人随口想起，绝不要像查岗或催促。"
+            )
         if recent_openers:
             msg_parts.append("最近主动发过的话（避免重复）：" + " / ".join(recent_openers))
         user_msg = "\n".join(msg_parts)
@@ -558,7 +573,17 @@ async def maybe_speak(
             logger.debug("桌面主动陪伴模型生成回退直出：{}", type(exc).__name__)
 
     if not text:
-        text = _fallback_bubble(trigger, badge, context_note, agent_activity=agent_activity)
+        if due_hook and due_hook.get("topic"):
+            text = f"对了，之前提过的「{str(due_hook['topic'])[:20]}」今天怎么样啦？"
+        else:
+            text = _fallback_bubble(trigger, badge, context_note, agent_activity=agent_activity)
+
+    consumed_hook = None
+    if due_hook and due_hook.get("id"):
+        try:
+            consumed_hook = companion_memory.consume_due_follow_up(pid, due_hook["id"], now_ts=now, dt=now_dt)
+        except Exception:  # noqa: BLE001
+            consumed_hook = None
 
     thought_id = "th_" + uuid.uuid4().hex[:10]
     cfg = get_settings()
@@ -589,11 +614,12 @@ async def maybe_speak(
         "ok": True,
         "action": "speak",
         "thought_id": thought_id,
-        "trigger": trigger,
+        "trigger": effective_trigger,
         "text": text,
         "emotion": badge.get("emotion") or "neutral",
         "impulse": decision["impulse"],
         "cooldown_min": decision["cooldown_min"],
+        **({"follow_up_hook": consumed_hook} if consumed_hook else {}),
     }
 
 

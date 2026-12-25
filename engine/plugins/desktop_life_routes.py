@@ -130,6 +130,13 @@ async def _companion_memory_action(request: Request):
             "reflection": card,
             "stats": h.companion_memory.stats(scope, pid),
         })
+    if action == "consolidate":
+        res = await h.companion_memory.consolidate_l1_core(scope, pid, force=True)
+        return JSONResponse({
+            **res,
+            "action": "consolidate",
+            "stats": h.companion_memory.stats(scope, pid),
+        })
     if action == "write_diary":
         res = await h.companion_reflection.compose_desktop_diary(pid, scope)
         return JSONResponse({
@@ -138,6 +145,29 @@ async def _companion_memory_action(request: Request):
             "diaries": h.companion_reflection.recent_diaries(scope, pid, limit=7),
         })
     return h._error("不支持的操作类型", 400)
+
+
+async def _companion_memory_sensory_signal(request: Request):
+    """Phase 4 零 Token 感官偏好沉淀（累计游戏时长 / 夜间听歌歌手统计）。"""
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    body, err = await h._read_json_body(request, 8 * 1024)
+    if err is not None:
+        return err
+    persona_id = str(body.get("persona_id") or "").strip()
+    scope = h._persona_scope(persona_id)
+    if scope is None:
+        return h._error("所选人设不存在，请刷新角色列表", 404)
+    pid = h.companion_context.resolve_persona_id(scope, persona_id=persona_id)
+    res = h.companion_memory.record_sensory_signal(
+        scope,
+        pid,
+        kind=str(body.get("kind") or "").strip(),
+        label=str(body.get("label") or "").strip()[:36],
+        minutes=float(body.get("minutes") or 0.0),
+    )
+    return JSONResponse(res)
 
 
 async def _companion_proactive_status(request: Request):
@@ -1198,7 +1228,34 @@ async def _life_world_theater_trigger(request: Request):
         participants=[str(x) for x in participants] if participants else None,
         topic_title=str(body.get("topic_title") or "") if isinstance(body, dict) else "",
         topic_detail=str(body.get("topic_detail") or "") if isinstance(body, dict) else "",
+        mode=str(body.get("mode") or "standard") if isinstance(body, dict) else "standard",
+        context_hook=str(body.get("context_hook") or "") if isinstance(body, dict) else "",
         force=bool(body.get("force", True)) if isinstance(body, dict) else True,
+    )
+    return JSONResponse(res)
+
+
+async def _life_world_theater_interject_reply(request: Request):
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    body, err = await h._read_json_body(request, 24 * 1024)
+    if err is not None:
+        return err
+    persona_id = str(body.get("persona_id") or "").strip() if isinstance(body, dict) else ""
+    scope = h._persona_scope(persona_id)
+    if scope is None:
+        return h._error("所选人设不存在，请刷新角色列表", 404)
+    pid = h.companion_context.resolve_persona_id(scope, persona_id=persona_id)
+    played = body.get("played_beats") if isinstance(body, dict) and isinstance(body.get("played_beats"), list) else None
+    participants = body.get("participants") if isinstance(body, dict) and isinstance(body.get("participants"), list) else None
+    res = await h.life_world.interject_theater_continue(
+        pid,
+        scene_id=str(body.get("scene_id") or "") if isinstance(body, dict) else "",
+        user_line=str(body.get("user_line") or "") if isinstance(body, dict) else "",
+        played_beats=played,
+        location=str(body.get("location") or "") if isinstance(body, dict) else "",
+        participants=[str(x) for x in participants] if participants else None,
     )
     return JSONResponse(res)
 
@@ -1335,6 +1392,7 @@ def register_routes(app, host) -> None:
     app.add_api_route("/app/api/companion/life", _companion_life, methods=["GET"])
     app.add_api_route("/app/api/companion/memory/overview", _companion_memory_overview, methods=["GET"])
     app.add_api_route("/app/api/companion/memory/action", _companion_memory_action, methods=["POST"])
+    app.add_api_route("/app/api/companion/memory/sensory-signal", _companion_memory_sensory_signal, methods=["POST"])
     app.add_api_route("/app/api/companion/proactive/status", _companion_proactive_status, methods=["GET"])
     app.add_api_route("/app/api/companion/proactive/tick", _companion_proactive_tick, methods=["POST"])
     app.add_api_route("/app/api/companion/proactive/feedback", _companion_proactive_feedback, methods=["POST"])
@@ -1384,6 +1442,7 @@ def register_routes(app, host) -> None:
     app.add_api_route("/app/api/life-world/sandbox/op", _life_world_sandbox_op, methods=["POST"])
     app.add_api_route("/app/api/life-world/theater/trigger", _life_world_theater_trigger, methods=["POST"])
     app.add_api_route("/app/api/life-world/theater/interject", _life_world_theater_interject, methods=["POST"])
+    app.add_api_route("/app/api/life-world/theater/interject-reply", _life_world_theater_interject_reply, methods=["POST"])
     app.add_api_route("/app/api/life-world/theater/dismiss", _life_world_theater_dismiss, methods=["POST"])
     app.add_api_route("/app/api/life-world/teashop/mix", _life_world_teashop_mix, methods=["POST"])
     app.add_api_route("/app/api/life-world/shop", _life_world_shop_list, methods=["GET"])

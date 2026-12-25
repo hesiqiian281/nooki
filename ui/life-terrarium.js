@@ -208,10 +208,13 @@
   let drawerCloseTimer = null;
   let unsubStream = null;
   let unsubBackend = null;
+  let unsubDesktopReaction = null;
   let actionBusy = false;
   let hoverObj = null;
   let hoverNpc = false;
   let hoverNeighbor = null;
+  let hoverOfflineTrace = null;
+  let cursorWorld = null;
   let lastCamera = null;
   const smoothCam = { x: NaN, y: NaN, scene: '' };
   const miniSmoothCam = { x: NaN, y: NaN, scene: '' };
@@ -921,6 +924,7 @@
       hoverObj = null;
       hoverNpc = false;
       hoverNeighbor = null;
+      hoverOfflineTrace = null;
       pruneTownMemory();
       updateHudSceneButtons();
       syncViewModeUi();
@@ -1229,6 +1233,7 @@
           statusText: String(row.status_text || ''),
           holdingProp: Boolean(row.holding_prop || inCurrentInterior),
           inTheater: Boolean(row.in_theater),
+          noveltyTarget: row.novelty_target || null,
           x: targetPx.x,
           y: targetPx.y,
           facing: 'down',
@@ -1257,6 +1262,7 @@
         actor.statusText = String(row.status_text || '');
         actor.holdingProp = Boolean(row.holding_prop || inCurrentInterior);
         actor.inTheater = Boolean(row.in_theater);
+        actor.noveltyTarget = row.novelty_target || null;
         actor.location = effectiveLoc;
         actor.homeAnchorTile = targetTile;
 
@@ -1375,8 +1381,11 @@
     const th = localReplayTheater || worldState?.active_theater;
     const isReplay = Boolean(th && th.replay === true);
     const isValid = Boolean(th && th.active && Array.isArray(th.beats) && th.beats.length > 0);
+    theaterCtrl?.syncSceneBadges?.();
     if (!isValid) {
       if (bar) bar.hidden = true;
+      const row = byId('life-theater-interject-row');
+      if (row) row.hidden = true;
       if (activeTheaterBeatIdx !== -1) {
         clearTheaterBubbles();
         activeTheaterBeatIdx = -1;
@@ -1387,8 +1396,16 @@
       activeTheaterKey = String(th.scene_id || '');
       activeTheaterBeatIdx = -1;
       theaterPausedLocal = false;
+      const row = byId('life-theater-interject-row');
+      if (row) row.hidden = true;
     }
     if (theaterPausedLocal) {
+      if (bar) bar.hidden = true;
+      return;
+    }
+    // Non-intrusive ambient rule: if theater is running in ANOTHER scene, do NOT show bar on top of current room — only pulse that scene's tab!
+    const thScene = normScene(th.scene, 'town');
+    if (!isReplay && isTownMode() && thScene !== viewScene) {
       if (bar) bar.hidden = true;
       return;
     }
@@ -1443,7 +1460,7 @@
       if (spkEl) spkEl.textContent = emoBadge ? `${speakerName} · ${emoBadge.split(' ')[0]}` : speakerName;
       if (txtEl) txtEl.textContent = beatText;
       if (hookEl) hookEl.textContent = isReplay ? '馆藏剧目 0-Token 原地重演 · 可按下方「📸 拍立得」定格收藏' : String(th.user_join_hook || '随时点击右侧按钮加入她们的讨论');
-      if (interjectBtn) interjectBtn.hidden = isReplay;
+      if (interjectBtn) interjectBtn.hidden = isReplay || Boolean(th.interject_reply);
       const sideBubble = byId('life-terrarium-bubble');
       if (sideBubble) sideBubble.textContent = `${isReplay ? '📼' : '🍵'} ${speakerName}：${beatText}`;
     }
@@ -1489,18 +1506,22 @@
 
   async function triggerGroupTheater(opts = {}) {
     if (theaterBusy) return;
+    const isSilent = Boolean(opts.silent);
     theaterBusy = true;
     const btn = byId('life-town-theater-btn');
-    if (btn) {
+    if (btn && !isSilent) {
       btn.disabled = true;
       btn.textContent = '🎬 导演中…';
     }
-    showSelfFeedback('正在召唤街角茶话会微剧本（单次导演调用）…', 3000);
+    if (!isSilent) {
+      showSelfFeedback('正在召唤街角茶话会微剧本（单次导演调用）…', 3000);
+    }
     try {
       const res = await window.whaleApp.lifeWorldTheaterTrigger?.({
         personaId: currentPersonaId,
         triggerKind: opts.triggerKind || 'auto',
         location: opts.location || '',
+        mode: opts.mode || 'standard',
         participants: opts.participants,
         topicTitle: opts.topicTitle || '',
         force: true,
@@ -1511,7 +1532,7 @@
         activeTheaterBeatIdx = -1;
         applyWorldState(res.state);
         const th = res.theater || res.state?.active_theater;
-        if (th?.source === 'fallback') {
+        if (!isSilent && th?.source === 'fallback') {
           const reasonMap = {
             timeout: '模型响应超时',
             no_api_key: '未配置 API Key',
@@ -1521,7 +1542,7 @@
           const reasonTxt = reasonMap[th.fallback_reason] || th.fallback_reason || '模型暂不可用';
           showSelfFeedback(`茶话会已切至兜底剧本（原因：${reasonTxt}）`, 4200);
         }
-        if (th && isTownMode()) {
+        if (!isSilent && th && isTownMode()) {
           const thScene = normScene(th.scene, 'town');
           if (viewScene !== thScene) {
             switchScene(thScene, `街角茶话会 · ${locLabel(th.location)}`);
@@ -1535,15 +1556,82 @@
             syncViewModeUi();
           }
         }
-      } else if (res?.error) {
+      } else if (!isSilent && res?.error) {
         showSelfFeedback(res.error, 3800);
       }
     } finally {
       theaterBusy = false;
-      if (btn) {
+      if (btn && !isSilent) {
         btn.disabled = false;
         btn.textContent = '🍵 茶话会';
       }
+    }
+  }
+
+  function toggleInlineTheaterInterject() {
+    const row = byId('life-theater-interject-row');
+    const input = byId('life-theater-interject-input');
+    if (!row) {
+      void interjectCurrentTheater();
+      return;
+    }
+    row.hidden = !row.hidden;
+    if (!row.hidden && input) {
+      input.value = '';
+      input.focus();
+    }
+  }
+
+  async function submitInlineTheaterInterject() {
+    const th = worldState?.active_theater;
+    const input = byId('life-theater-interject-input');
+    const sendBtn = byId('life-theater-interject-send');
+    const row = byId('life-theater-interject-row');
+    const userLine = String(input?.value || '').trim().slice(0, 100);
+    if (!th || !userLine) {
+      input?.focus?.();
+      return;
+    }
+    const played = Array.isArray(th.beats) ? th.beats.slice(0, Math.max(1, activeTheaterBeatIdx + 1)) : [];
+    // Immediately halt remaining old script & turn participants toward the user!
+    theaterPausedLocal = true;
+    clearTheaterBubbles();
+    if (row) row.hidden = true;
+    if (sendBtn) sendBtn.disabled = true;
+    const txtEl = byId('life-theater-text');
+    const spkEl = byId('life-theater-speaker');
+    if (spkEl) spkEl.textContent = '你（中途插话）';
+    if (txtEl) txtEl.textContent = `「${userLine}」—— 大家转头看向你，正在接梗…`;
+    showSelfFeedback(`💬 ${userLine}`, 4200);
+    try {
+      const exec = theaterCtrl
+        ? theaterCtrl.runInlineInterject(userLine, {
+          sceneId: th.scene_id || '',
+          playedBeats: played,
+          location: th.location || '',
+          participants: th.participants || [],
+        })
+        : window.whaleApp.lifeWorldTheaterInterjectReply?.({
+          personaId: currentPersonaId,
+          sceneId: th.scene_id || '',
+          userLine,
+          playedBeats: played,
+          location: th.location || '',
+          participants: th.participants || [],
+        });
+      const res = await exec;
+      if (res?.ok && res.state) {
+        theaterPausedLocal = false;
+        activeTheaterKey = '';
+        activeTheaterBeatIdx = -1;
+        applyWorldState(res.state);
+      } else {
+        theaterPausedLocal = false;
+        showSelfFeedback(res?.error || '接梗响应失败，已恢复播放', 3200);
+      }
+    } finally {
+      if (sendBtn) sendBtn.disabled = false;
+      if (input) input.value = '';
     }
   }
 
@@ -2562,6 +2650,74 @@
     if (Math.abs(idealY - miniSmoothCam.y) < 0.25) miniSmoothCam.y = idealY;
   }
 
+  const autonomyCtrl = (renderer && window.WhaleTownActorAutonomy?.createAutonomyController)
+    ? window.WhaleTownActorAutonomy.createAutonomyController({
+      renderer,
+      getWorldState: () => worldState,
+      getObjectsCatalog: () => objectsCatalog,
+      getViewScene: () => viewScene,
+      getViewMode: () => viewMode,
+      getPlayer: () => player,
+      getNpc: () => npc,
+      getVisibleNeighbors: () => getVisibleNeighborsList(),
+      getCursorWorld: () => cursorWorld,
+      walkActorToTile,
+      pickFreeTileNear,
+    })
+    : null;
+
+  const theaterCtrl = (renderer && window.WhaleTownTheaterController?.createTheaterController)
+    ? window.WhaleTownTheaterController.createTheaterController({
+      renderer,
+      autonomyCtrl,
+      getWorldState: () => worldState,
+      getViewScene: () => viewScene,
+      getViewMode: () => viewMode,
+      isTownMode,
+      isTheaterBusy: () => theaterBusy,
+      getPlayer: () => player,
+      getNpc: () => npc,
+      getVisibleNeighbors: () => getVisibleNeighborsList(),
+      actorDisplayName,
+      triggerSpontaneousTheater: (opts) => triggerGroupTheater(opts),
+      submitInterjectReply: (userLine, ctx) => window.whaleApp.lifeWorldTheaterInterjectReply?.({
+        personaId: currentPersonaId,
+        sceneId: ctx.sceneId || '',
+        userLine,
+        playedBeats: ctx.playedBeats || [],
+        location: ctx.location || '',
+        participants: ctx.participants || [],
+      }),
+    })
+    : null;
+
+  const desktopReactionsCtrl = window.WhaleTownDesktopReactions?.createDesktopReactionsController
+    ? window.WhaleTownDesktopReactions.createDesktopReactionsController({
+      ambientAudioCtrl: {
+        setMediaDucking: (ducked) => ambientAudioCtrl?.setMediaDucking?.(ducked),
+      },
+      getViewScene: () => viewScene,
+      walkNpcToSpot: (sceneId, locationKey, facing) => {
+        if (!renderer || viewScene !== sceneId || !npc.visible || npc.onPhone) return;
+        const rawSpot = renderer.resolveSpotForLocation(sceneId, locationKey, objectsCatalog, worldState);
+        const dest = pickFreeTileNear(sceneId, rawSpot, npc);
+        npc.targetFacing = facing || 'down';
+        walkActorToTile(npc, sceneId, dest, null);
+      },
+      showNpcBubble: (text, durationMs) => showBubble(npc, text, durationMs),
+      showNpcEmote: (symbol, durationMs) => {
+        const ts = Date.now();
+        npc.iconEmote = String(symbol || '');
+        npc.iconEmoteBornAt = ts;
+        npc.iconEmoteExpiresAt = ts + Math.max(800, Number(durationMs) || 2200);
+      },
+      showToast: (text, durationMs) => showSelfFeedback(text, durationMs),
+      onVisualChange: () => {
+        if (!document.hidden) renderAllCanvases();
+      },
+    })
+    : null;
+
   function stepSimulation(dt = 0.05, ticked = true) {
     const now = Date.now();
     if (npc.bubbleText && now > npc.bubbleExpiresAt) npc.bubbleText = '';
@@ -2610,10 +2766,18 @@
     const focusActive = Boolean(worldState?.focus_session?.active);
     npc.emoteText = choreoActive && choreo.emote ? String(choreo.emote) : '';
 
+    const quietModeActive = Boolean(desktopReactionsCtrl?.isQuietMode?.());
+    const quietSpeedScale = desktopReactionsCtrl?.getSpeedScale?.() ?? 1.0;
+
     if (npc.visible && !npc.onPhone) {
-      if (npc.path.length > 0) {
-        const npcSpeed = 52 * (renderer?.getSpeedMultiplierAtPx?.(viewScene, npc.x, npc.y) ?? 1.0);
+      if (autonomyCtrl?.isActorPaused?.(npc, now)) {
+        npc.moving = false;
+      } else if (npc.path.length > 0) {
+        const npcSpeed = (autonomyCtrl
+          ? autonomyCtrl.getActorSpeedPx(npc, 52, viewScene)
+          : 52 * (renderer?.getSpeedMultiplierAtPx?.(viewScene, npc.x, npc.y) ?? 1.0)) * quietSpeedScale;
         stepPathActor(npc, npcSpeed, dt, () => {
+          if (autonomyCtrl?.onActorPathComplete?.(npc, viewScene, now)) return;
           if (npc.targetFacing) {
             npc.facing = npc.targetFacing;
             npc.targetFacing = '';
@@ -2633,8 +2797,10 @@
         && now >= (npc.nextPatrolAt || 0)
         && renderer
       ) {
-        npc.nextPatrolAt = now + 24000 + Math.random() * 18000;
-        if (viewScene === 'home') {
+        npc.nextPatrolAt = now + 22000 + Math.random() * 16000;
+        if (autonomyCtrl?.scheduleZonePatrol?.(npc, viewScene, now)) {
+          // Handled by InterestZone + detour + hangout autonomy controller
+        } else if (viewScene === 'home') {
           const spots = LIVING_PATROL_ANCHORS.home.npc;
           const pick = spots[Math.floor(Math.random() * spots.length)];
           const dest = pickFreeTileNear('home', pick.tile, npc);
@@ -2721,14 +2887,19 @@
           nb.nextPatrolAt = now + 16000 + Math.random() * 14000;
         }
       }
-      if (nb.path.length > 0) {
-        const nbSpeed = 48 * (renderer?.getSpeedMultiplierAtPx?.(nb.scene, nb.x, nb.y) ?? 1.0);
+      if (autonomyCtrl?.isActorPaused?.(nb, now)) {
+        nb.moving = false;
+      } else if (nb.path.length > 0) {
+        const nbSpeed = (autonomyCtrl
+          ? autonomyCtrl.getActorSpeedPx(nb, 48, nb.scene)
+          : 48 * (renderer?.getSpeedMultiplierAtPx?.(nb.scene, nb.x, nb.y) ?? 1.0)) * quietSpeedScale;
         stepPathActor(nb, nbSpeed, dt, () => {
           if (nb.onPathComplete) {
             const cb = nb.onPathComplete;
             nb.onPathComplete = null;
             cb();
           }
+          if (autonomyCtrl?.onActorPathComplete?.(nb, nb.scene, now)) return;
           nb.facing = nb.inTheater
             ? (nb.id === 'claude' ? 'right' : (nb.id === 'qwen' ? 'left' : 'up'))
             : (nb.targetFacing || 'down');
@@ -2747,7 +2918,15 @@
         ) {
           nb.nextPatrolAt = now + 15000 + Math.random() * 18000;
           const anchors = pickPatrolListForNeighbor(viewScene, nb.id);
-          if (anchors && anchors.length > 1) {
+          if (autonomyCtrl?.scheduleZonePatrol?.(nb, viewScene, now)) {
+            const pool = anchors && anchors.length
+              ? anchors[Math.floor(Math.random() * anchors.length)]?.lines
+              : (viewScene === 'home' ? HOME_DROPIN_GREETINGS[nb.id]?.lines : null);
+            if (!quietModeActive && Array.isArray(pool) && pool.length && !nb.bubbleText && Math.random() < 0.28) {
+              nb.bubbleText = pool[Math.floor(Math.random() * pool.length)];
+              nb.bubbleExpiresAt = now + 4500;
+            }
+          } else if (anchors && anchors.length > 1) {
             const nextIdx = (Number(nb.patrolIdx || 0) + 1 + Math.floor(Math.random() * (anchors.length - 1))) % anchors.length;
             nb.patrolIdx = nextIdx;
             const pick = anchors[nextIdx];
@@ -2758,7 +2937,7 @@
             const pool = Array.isArray(pick.lines) && pick.lines.length
               ? pick.lines
               : (viewScene === 'home' ? HOME_DROPIN_GREETINGS[nb.id]?.lines : null);
-            if (pool && pool.length && !nb.bubbleText && Math.random() < 0.42) {
+            if (!quietModeActive && pool && pool.length && !nb.bubbleText && Math.random() < 0.42) {
               nb.bubbleText = pool[Math.floor(Math.random() * pool.length)];
               nb.bubbleExpiresAt = now + 4500;
             }
@@ -2773,6 +2952,8 @@
         }
       }
     }
+    autonomyCtrl?.stepAutonomy?.(now, ticked);
+    theaterCtrl?.step?.(now, ticked);
     if (ticked) syncTheaterPlayback();
 
     // Live Pomodoro Focus Greenhouse countdown tick (1x per second)
@@ -2815,6 +2996,8 @@
           hoverObj,
           hoverNpc,
           hoverNeighbor,
+          hoverOfflineTrace,
+          desktopVisual: desktopReactionsCtrl?.getVisualState?.() || null,
           buildMode: viewScene === 'sandbox' && sandboxBuildMode,
           buildGhost: viewScene === 'sandbox' && sandboxBuildMode ? sandboxGhost : null,
           zoomOverride: viewScene === 'sandbox' && sandboxBuildMode ? sandboxBuildZoom : null,
@@ -2866,6 +3049,7 @@
         npc: trackerNpc,
         neighbors: getAllNeighborsList().map((nb) => ({ ...nb, visible: true })),
         smoothCam: miniSmoothCam.scene === miniScene ? miniSmoothCam : null,
+        desktopVisual: desktopReactionsCtrl?.getVisualState?.() || null,
         animTick,
       });
     }
@@ -6178,6 +6362,7 @@
     byId('life-town-scene-town')?.addEventListener('click', () => switchScene('town'));
     byId('life-town-scene-teashop')?.addEventListener('click', () => switchScene('teashop'));
     byId('life-town-scene-library')?.addEventListener('click', () => switchScene('library'));
+    byId('life-town-scene-vinyl_room')?.addEventListener('click', () => switchScene('vinyl_room'));
     byId('life-town-scene-sandbox')?.addEventListener('click', () => switchScene('sandbox'));
     byId('life-town-scene-west')?.addEventListener('click', () => switchScene('west_peninsula'));
 
@@ -6247,7 +6432,15 @@
     libraryPanelCtrl?.bindLibraryPanel?.();
     byId('life-town-visit-btn')?.addEventListener('click', () => toggleVisitMode());
     byId('life-town-theater-btn')?.addEventListener('click', () => void triggerGroupTheater({ triggerKind: 'auto' }));
-    byId('life-theater-interject-btn')?.addEventListener('click', () => void interjectCurrentTheater());
+    byId('life-theater-interject-btn')?.addEventListener('click', () => toggleInlineTheaterInterject());
+    byId('life-theater-interject-send')?.addEventListener('click', () => void submitInlineTheaterInterject());
+    byId('life-theater-interject-chat')?.addEventListener('click', () => void interjectCurrentTheater());
+    byId('life-theater-interject-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        void submitInlineTheaterInterject();
+      }
+    });
     byId('life-theater-dismiss-btn')?.addEventListener('click', () => void dismissCurrentTheater());
     byId('life-town-follow-btn')?.addEventListener('click', () => {
       const npcScene = getEffectiveNpcScene(worldState);
@@ -6961,6 +7154,7 @@
           }
         }
         const info = clientToWorld(townCanvas, e.clientX, e.clientY);
+        cursorWorld = info ? { x: info.x, y: info.y } : null;
         if (!info) {
           hoverObj = null;
           hoverNpc = false;
@@ -7009,15 +7203,26 @@
           return;
         }
         hoverNeighbor = null;
+        const hitTrace = desktopReactionsCtrl?.hitTestOfflineTrace?.(viewScene, info.x, info.y) || null;
+        if (hitTrace) {
+          hoverOfflineTrace = hitTrace;
+          hoverObj = null;
+          townCanvas.style.cursor = 'pointer';
+          positionTooltip(`✨ ${hitTrace.label} — ${hitTrace.hint}`, e.clientX, e.clientY);
+          return;
+        }
+        hoverOfflineTrace = null;
         const hit = renderer.hitTestObject(viewScene, info.x, info.y, objectsCatalog, worldState);
         hoverObj = hit;
         townCanvas.style.cursor = hit ? 'pointer' : (viewMode === 'terrarium' ? 'grab' : 'default');
         positionTooltip(formatObjectTooltip(hit), e.clientX, e.clientY);
       });
       townCanvas.addEventListener('mouseleave', () => {
+        cursorWorld = null;
         hoverObj = null;
         hoverNpc = false;
         hoverNeighbor = null;
+        hoverOfflineTrace = null;
         sandboxGhost = null;
         if (!panDragging) townCanvas.style.cursor = 'default';
         positionTooltip('', 0, 0);
@@ -7136,6 +7341,12 @@
           }
           return;
         }
+        const hitTrace = desktopReactionsCtrl?.hitTestOfflineTrace?.(viewScene, info.x, info.y) || null;
+        if (hitTrace) {
+          hoverOfflineTrace = null;
+          desktopReactionsCtrl.collectOfflineTrace(hitTrace.id);
+          return;
+        }
         const hit = renderer.hitTestObject(viewScene, info.x, info.y, objectsCatalog, worldState);
         if (hit) {
           const actionSpec = {
@@ -7179,6 +7390,9 @@
     unsubBackend = window.whaleApp.onBackendState?.((st) => {
       if (st?.ready) void refreshAndSubscribe(currentPersonaId);
     });
+    unsubDesktopReaction = window.whaleApp.onDesktopReaction?.((ev) => {
+      desktopReactionsCtrl?.handleEvent?.(ev);
+    });
     document.addEventListener('visibilitychange', syncLoop);
     window.addEventListener('beforeunload', () => {
       stopAllLoops();
@@ -7186,6 +7400,8 @@
       if (toastTimer) clearTimeout(toastTimer);
       unsubStream?.();
       unsubBackend?.();
+      unsubDesktopReaction?.();
+      desktopReactionsCtrl?.dispose?.();
       void window.whaleApp.lifeWorldUnsubscribe?.();
     });
     let assetRepaintPending = false;
@@ -7270,6 +7486,8 @@
     setMiniTerrariumHidden,
     setMemoryHibernate,
     pruneTownMemory,
+    getDesktopReactionsState: () => desktopReactionsCtrl?.getVisualState?.() || null,
+    setRapidSwitchEmoteEnabled: (enabled) => desktopReactionsCtrl?.setRapidSwitchEnabled?.(enabled),
   });
 
   if (document.readyState === 'loading') {

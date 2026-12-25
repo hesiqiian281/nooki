@@ -71,9 +71,27 @@ class QueryTests(unittest.TestCase):
                                         parameters={'model': 'fixture', 'max_tokens': 40})
 
     def test_bare_followup_search_routes_to_self_search_and_tag_extraction_respects_fences(self):
-        for bare in ('你去网上搜搜呢', '帮我上网搜一下这个吧', '去搜搜看', '网上查查它'):
+        for bare in (
+            '你去网上搜搜呢',
+            '帮我上网搜一下这个吧',
+            '去搜搜看',
+            '网上查查它',
+            '你去网上搜啊，我没链接给你看呢',
+            '你自己去网上查查看，我没有链接',
+        ):
             self.assertIsNone(web.query_for(bare, channel='desktop'), bare)
+        self.assertFalse(web.wants_sources('你去网上搜啊，我没链接给你看呢'))
+        self.assertFalse(web.wants_sources('别发链接，直接告诉我结论'))
+        self.assertTrue(web.wants_sources('帮我查一下并把链接发给我'))
         self.assertIsNotNone(web.query_for('你去网上搜搜 gpt6.3Astra 呢', channel='desktop'))
+        # Desktop compact mode with collapsible receipt omits redundant summary disclaimer in bubble
+        snippet_ev = web.Evidence('search_only', '2026-12-24T12:00:00+00:00',
+                                  (web.Source('标题', 'https://example.invalid/a', snippet='摘要'),), True)
+        clean_desktop = web.cite('搜了一圈。\n\n真没找到这个新代号。', snippet_ev, compact=True,
+                                 links_required=False, include_summary_disclaimer=False)
+        self.assertEqual(clean_desktop, '搜了一圈。\n\n真没找到这个新代号。')
+        self.assertNotIn('未核验正文', clean_desktop)
+        self.assertNotIn('https://', clean_desktop)
         q, stripped = web.extract_self_search_query('<web_search>gpt6.3Astra opus5.6</web_search>')
         self.assertEqual(q, 'gpt6.3Astra opus5.6')
         self.assertEqual(stripped, '')

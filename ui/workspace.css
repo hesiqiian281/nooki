@@ -21,7 +21,7 @@ button,input,select,textarea { font-family:var(--font-ui); }
 .status-pill { font-size:var(--size-caption); border-radius:6px; }
 .status-pill i { box-shadow:none; }
 .window-button,.text-button,.icon-button,.primary-button,.danger-button { font-size:var(--size-body); border-radius:6px; }
-.chat-page,.console-page { padding:18px 24px; }
+.chat-page,.console-page,.qq-console-page { padding:18px 24px; }
 .chat-head { gap:12px; padding-bottom:14px; }
 .chat-head strong { font-size:var(--size-heading); }
 .chat-head .muted,.mode-select { font-size:var(--size-caption); }
@@ -64,7 +64,7 @@ button,input,select,textarea { font-family:var(--font-ui); }
   .shell { grid-template-columns:188px minmax(0,1fr); }
   .sidebar { padding:16px 10px; }
   .topbar { padding:14px 18px; flex-wrap:wrap; gap:12px; }
-  .chat-page,.console-page { padding:14px 18px; }
+  .chat-page,.console-page,.qq-console-page { padding:14px 18px; }
   .settings-page,.pet-page,.memory-page,.screen-page { padding:18px; }
   .chat-head { flex-wrap:wrap; }
 }

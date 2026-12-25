@@ -215,9 +215,13 @@ main {
   text-overflow: ellipsis;
 }
 .meinfo span {
+  display: block;
   font-size: var(--t-micro);
   color: var(--fg-3);
   letter-spacing: .02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .meinfo span.red {
   color: var(--err);
@@ -1270,6 +1274,31 @@ button.btn[disabled] {
 .pcard[open]>summary:before {
   content: '▾';
 }
+details.card>summary {
+  cursor: pointer;
+  font-size: var(--t-meta);
+  font-weight: 600;
+  color: var(--fg-2);
+  list-style: none;
+  user-select: none;
+}
+details.card>summary::-webkit-details-marker {
+  display: none;
+}
+details.card>summary:before {
+  content: '▸';
+  color: var(--fg-3);
+  display: inline-block;
+  width: 14px;
+  font-size: 9px;
+}
+details.card[open]>summary {
+  margin-bottom: 12px;
+  color: var(--fg);
+}
+details.card[open]>summary:before {
+  content: '▾';
+}
 .pcard>summary .dim {
   color: var(--fg-3);
   font-weight: 400;
@@ -1727,11 +1756,20 @@ pre.log {
     gap: 10px;
   }
 }
-html.desktop-embed.qq-offline .side .me {
+html.desktop-embed.qq-offline:not(.surface-desktop) .side .me {
   display: none;
 }
 html.desktop-embed .side {
   padding-top: 12px;
+}
+html.hide-nav .side {
+  display: none;
+}
+html.hide-nav .topbar {
+  padding-top: 10px;
+}
+html.hide-nav .mainwrap {
+  padding-top: 10px;
 }
 .navgroup .ngcount {
   margin-left: auto;
@@ -2697,6 +2735,7 @@ const FIXED = [
   ['gallery','图库管理'],['commands','全部指令'],
   ['core','基础'],['profile','机器人资料'],['health','健康'],['trashbin','回收站'],
   ['tools','工具'],['logs','日志'],
+  ['qq_bind','会话人设绑定'],['qq_core','QQ 与高级参数'],
 ];
 
 // 有些**功能页**和**固定页**其实是一回事 —— 合并掉，别让导航里出现两个「人设」。
@@ -2761,43 +2800,97 @@ const KEYWORDS = {
 // 没在这里列出来的页（比如以后新加的功能）会自动落到最后的「其它」里 —— 
 // 这样加功能永远不会从导航上消失。
 const NAV_GROUPS = [
+  ['模型与角色', ['core','persona']],
+  ['她与陪伴', ['f_relation','f_diary','f_life','f_self_view','facts','f_reminder']],
+  ['声音与图库', ['f_voice','gallery']],
+  ['运行与运维', ['status','health','prompts','tools','logs']],
   ['总览', ['home','status','health']],
-  ['设置', ['core','profile','prompts','commands','f_admin','trashbin','tools','logs']],
-  ['她',   ['persona','f_life','f_self_view','f_relation','f_achieve','f_diary','f_fortune','facts']],
+  ['设置', ['core','qq_core','profile','prompts','commands','f_admin','trashbin','tools','logs']],
+  ['她',   ['persona','qq_bind','f_life','f_self_view','f_relation','f_achieve','f_diary','f_fortune','facts']],
   ['聊天', ['f_chat','f_recap','f_culture','scopes']],
   ['生活', ['f_reminder','f_todo','f_countdown','f_note','f_srs']],
   ['主动', ['f_proactive','f_daily','f_info','f_care','f_feed','f_report']],
   ['媒体', ['f_sticker','f_draw','f_meme','f_pic','f_voice','f_screen','f_memefind','f_ocr','gallery']],
   ['智能体', ['f_builtin_agent_qq','f_web_search','f_web','f_forward','f_export','f_backup_email']],
-  ['QQ 端扩展', []],
+  ['QQ 与旧版扩展', []],
 ];
 
-// 桌面工作台内嵌且 QQ 离线时，把仅用于 QQ/OneBot 的旧插件统一收拢到「QQ 端扩展」并默认折叠；
-// 所有插件原样保留，展开或搜索立即可用，连上 QQ 后自动恢复原分组。
+// 双控制台视图模式：
+// - surface=desktop：嵌入「角色与模型」的 100% 纯桌面端控制台（零 QQ 插件与旧关系）
+// - surface=qq：嵌入「QQ 与 NapCat」的 100% QQ 端专属控制台（完整保留全部 QQ/OneBot 插件）
+// - surface=full：浏览器独立打开的完整控制台
+const _URL_QS = (()=>{
+  try{ return new URLSearchParams(location.search); }catch(_){ return new URLSearchParams(); }
+})();
+const HIDE_NAV = _URL_QS.get('hide_nav') === '1';
+if(HIDE_NAV) document.documentElement.classList.add('hide-nav');
+const IS_CLASSIC_CONSOLE_MODE = _URL_QS.get('mode') === 'classic';
 const IS_DESKTOP_EMBED = (()=>{
   try{
-    return window.self !== window.top
-      || new URLSearchParams(location.search).get('embed') === 'desktop';
+    return !IS_CLASSIC_CONSOLE_MODE && (
+      window.self !== window.top
+      || _URL_QS.get('embed') === 'desktop'
+    );
   }catch(_){ return true; }
 })();
-if(IS_DESKTOP_EMBED){
+const SURFACE = (()=>{
+  const req = (_URL_QS.get('surface') || '').trim().toLowerCase();
+  if(req === 'desktop' || req === 'qq' || req === 'full') return req;
+  if(IS_CLASSIC_CONSOLE_MODE) return 'full';
+  return IS_DESKTOP_EMBED ? 'desktop' : 'full';
+})();
+document.documentElement.classList.add('surface-' + SURFACE);
+if(SURFACE === 'desktop'){
   document.documentElement.classList.add('desktop-embed', 'qq-offline');
+}else if(SURFACE === 'qq' && (IS_DESKTOP_EMBED || HIDE_NAV)){
+  document.documentElement.classList.add('desktop-embed');
 }
-const QQ_EXT_GROUP = 'QQ 端扩展';
+const QQ_EXT_GROUP = 'QQ 与旧版扩展';
+const DESKTOP_CORE_TABS = new Map([
+  ['core',        { group: '模型与角色', name: '模型与接口',     order: 1 }],
+  ['persona',     { group: '模型与角色', name: '角色人设',       order: 2 }],
+  ['f_relation',  { group: '她与陪伴',   name: '桌面羁绊与阶段', order: 11 }],
+  ['f_diary',     { group: '她与陪伴',   name: '日记本',         order: 12 }],
+  ['f_life',      { group: '她与陪伴',   name: '她的一天',       order: 13 }],
+  ['f_self_view', { group: '她与陪伴',   name: '她眼中的你',     order: 14 }],
+  ['facts',       { group: '她与陪伴',   name: '长期记忆',       order: 15 }],
+  ['f_reminder',  { group: '她与陪伴',   name: '定时提醒',       order: 16 }],
+  ['f_voice',     { group: '声音与图库', name: '语音音色',       order: 21 }],
+  ['gallery',     { group: '声音与图库', name: '表情图库',       order: 22 }],
+  ['status',      { group: '运行与运维', name: '运行概览',       order: 31 }],
+  ['health',      { group: '运行与运维', name: '健康与用量',     order: 32 }],
+  ['prompts',     { group: '运行与运维', name: '提示词透视',     order: 33 }],
+  ['tools',       { group: '运行与运维', name: '备份与维护',     order: 34 }],
+  ['logs',        { group: '运行与运维', name: '运行日志',       order: 35 }],
+]);
+const DESKTOP_ONLY_EXCLUDED_IN_QQ = new Set([
+  'core','persona','f_diary','f_life','f_self_view','facts','f_voice','gallery','status','health','prompts','logs',
+]);
 const QQ_ONLY_IDS = new Set([
-  'scopes','f_chat','f_recap','f_culture','f_achieve','f_fortune',
+  'home','profile','commands','trashbin','scopes','qq_bind','qq_core',
+  'f_web_search','f_web','f_draw','f_meme',
+  'f_builtin_agent_qq','f_export','f_backup_email',
+  'f_chat','f_recap','f_culture','f_achieve','f_fortune',
   'f_reminder','f_todo','f_countdown','f_note','f_srs','f_promise',
   'f_proactive','f_daily','f_info','f_care','f_feed','f_report',
   'f_sticker','f_pic','f_screen','f_memefind','f_ocr','f_forward','f_admin',
   'f_dsh','f_teleagent','f_codex','f_dsh_progress','f_teleagent_progress','f_dsh_cron','f_dsh_stop',
 ]);
+function isDesktopSurface(){ return SURFACE === 'desktop'; }
+function isQqSurface(){ return SURFACE === 'qq'; }
 function isDesktopOffline(){
+  if(SURFACE === 'desktop') return true;
+  if(SURFACE === 'qq' || IS_CLASSIC_CONSOLE_MODE) return false;
   const s = (ST && ST.status) || {};
   return IS_DESKTOP_EMBED && !s.online && !(s.napcat && s.napcat.is_login);
 }
 
 // 每一组**管什么**（鼠标悬停能看到）。分类逻辑写出来，省得"看着乱"。
 const NAV_HINT = {
+  '模型与角色': '主力/视觉模型接口配置与陪伴角色人设档案',
+  '她与陪伴': '桌面四维羁绊与阶段卡、日记本、她的一天、她眼中的你与长期记忆',
+  '声音与图库': '桌面语音音色与表情包图库管理',
+  '运行与运维': '本机运行概览、用量成本、提示词透视、数据备份与运行日志',
   '总览': '一眼看全部功能 / 状态 / 健康（找不到东西先来这儿搜）',
   '聊天': '她怎么说话、认谁、跟哪个群说话（接话决策 / 补课 / 群内表达 / 会话与开关）',
   '她':   '她是谁、记得什么（人设 / 她的一天 / 她眼中的你 / 关系 / 日记 / 记忆内容）',
@@ -2806,7 +2899,7 @@ const NAV_HINT = {
   '媒体': '图和声音：表情包 / 画图 / 语音 / 图库',
   '智能体': '内置 Agent 的未来 QQ 接入预留通道，以及网页搜索、网页摘要与记忆备份工具',
   '设置': '模型密钥 / 资料 / 提示词 / 指令表 / 回收站 / 日志',
-  'QQ 端扩展': '仅在连接 QQ/OneBot 后生效的扩展插件（未连 QQ 时默认折叠，完整保留随时可展开）',
+  'QQ 与旧版扩展': '仅限 QQ/OneBot 生效，或已被桌面主界面替代的旧版控制台页面（默认折叠，搜索仍可直达）',
 };
 
 // 固定页的一句话说明（功能页的说明直接用注册表里的 help）
@@ -2815,16 +2908,18 @@ const PAGE_DESC = {
   scopes:'她见过哪些群、哪些人（自动识别的，新群不用手动加）',
   home:'所有功能一览 —— 找不到就搜，或者直接点',
   status:'机器人状态、模型用量与手动费率费用估算',
-  persona:'她是谁：人设文本、按会话绑定、公开/私有',
-  facts:'她记得的事：按时间倒序，能改能删能提升层级',
+  persona:'她是谁：人设文本、结构化抗漂移人设卡与总纲',
+  facts:'她记得的事：按时间倒序，能改能删能提升层级与配置记忆策略',
   prompts:'发给她之前，模型到底收到了什么（一字不差）',
   gallery:'表情包图库：标签、预览、删除',
   commands:'她认哪些话，一条条列出来',
-  core:'厂商/模型切换、Key、总纲这些底层设置',
+  core:'厂商/模型切换、Key、接口地址与每日 Token 预算',
   profile:'她的昵称、签名、头像',
   health:'各功能健康、模型和多模态用量、费用估算',
-  tools:'备份恢复、测试发消息、重启',
+  tools:'数据备份恢复、重载配置与重启服务',
   logs:'运行日志（排查问题用）',
+  qq_bind:'为不同 QQ 群和私聊单独绑定角色人设，以及 QQ 人设切换插件开关',
+  qq_core:'管理员 QQ、纯文本格式、旧通道探活与刷新间隔等 QQ 端底层参数',
 };
 
 async function api(path, body){
@@ -2961,12 +3056,13 @@ function meBlock(){
   const s = ST.status || {};
   const connected = !!s.online;
   const loggedIn = connected || !!s.napcat?.is_login;
+  const desktopOnly = isDesktopOffline();
   if(IS_DESKTOP_EMBED){
     document.documentElement.classList.toggle('qq-offline', !loggedIn);
   }
   const ava = $('#ava'); if(!ava) return;
-  ava.classList.toggle('online', loggedIn);
-  ava.classList.toggle('offline', !loggedIn);
+  ava.classList.toggle('online', desktopOnly || loggedIn);
+  ava.classList.toggle('offline', !desktopOnly && !loggedIn);
   if(!ava.querySelector('.dot')){
     ava.appendChild(el('span',{class:'dot'}));
   }
@@ -2980,26 +3076,45 @@ function meBlock(){
       }
     };
   }
+  if(desktopOnly && img){
+    img.style.display = 'none';
+    if(!ava.querySelector('.fallback')){
+      ava.insertBefore(el('div',{class:'fallback',html:'🐳'}), img);
+    }
+  }
   const name = $('#mename'), qq = $('#meqq');
-  if(name) name.textContent = s.nickname || (connected ? '机器人' : (loggedIn ? 'QQ 已登录' : 'QQ 未登录'));
-  if(qq){
-    qq.textContent = connected ? ('QQ ' + (s.self_id || '?') + ' · 已连接机器人')
-      : (loggedIn ? 'NapCat 已登录 · 等待 OneBot 连接' : 'QQ 未登录 · 点我扫码');
-    qq.classList.toggle('red', !loggedIn);
+  if(desktopOnly){
+    if(name) name.textContent = (ST && ST.persona_active) || '栖隅 · Nooki';
+    if(qq){
+      qq.textContent = '本地直连';
+      qq.classList.remove('red');
+    }
+  }else{
+    if(name) name.textContent = s.nickname || (connected ? '机器人' : (loggedIn ? 'QQ 已登录' : 'QQ 未登录'));
+    if(qq){
+      qq.textContent = connected ? ('QQ ' + (s.self_id || '?') + ' · 已连接机器人')
+        : (loggedIn ? 'NapCat 已登录 · 等待 OneBot 连接' : 'QQ 未登录 · 点我扫码');
+      qq.classList.toggle('red', !loggedIn);
+    }
   }
   const me = $('#me');
-  if(me && !me.dataset.wired){
-    me.dataset.wired = '1';
-    me.onclick = () => {
-      const st = ST.status || {};
-      if(st.online || st.napcat?.is_login){
-        show('status');
-        return;
-      }
-      // 没登录：就地弹二维码（以前是跳 NapCat 网页，那边还要再输一次 token）
-      openQrLogin();
-      return;
-    };
+  if(me){
+    me.title = desktopOnly ? '查看本机服务与运行概览' : '未登录时点这里弹二维码，用手机 QQ 扫码登录';
+    if(!me.dataset.wired){
+      me.dataset.wired = '1';
+      me.onclick = () => {
+        if(isDesktopOffline()){
+          show('status');
+          return;
+        }
+        const st = ST.status || {};
+        if(st.online || st.napcat?.is_login){
+          show('status');
+          return;
+        }
+        openQrLogin();
+      };
+    }
   }
 }
 
@@ -3132,10 +3247,19 @@ async function openQrLogin(){
 function tabList(){
   const nameOf = {};
   const panelOf = {};
-  FIXED.forEach(([id, n]) => { nameOf[id] = n; });
+  const desktopSurface = isDesktopSurface();
+  const qqSurface = isQqSurface();
+  FIXED.forEach(([id, n]) => {
+    if(!qqSurface && (id === 'qq_bind' || id === 'qq_core')) return;
+    if(qqSurface && DESKTOP_ONLY_EXCLUDED_IN_QQ.has(id)) return;
+    if(desktopSurface && !DESKTOP_CORE_TABS.has(id)) return;
+    nameOf[id] = n;
+  });
   (ST.panels||[]).forEach(p => {
     const id = 'f_' + p.feature;
     if(MERGE[id]) return;                 // 合并掉的页不进导航（内容并到固定页里）
+    if(desktopSurface && !DESKTOP_CORE_TABS.has(id)) return;
+    if(qqSurface && DESKTOP_ONLY_EXCLUDED_IN_QQ.has(id)) return;
     nameOf[id] = p.title;
     panelOf[id] = p;
   });
@@ -3144,25 +3268,41 @@ function tabList(){
   const items = [], used = new Set();
   let fixedIndex = 0;
   const desktopOnly = isDesktopOffline();
-  const groupFor = (id, rawGroup) => (desktopOnly && QQ_ONLY_IDS.has(id)) ? QQ_EXT_GROUP : rawGroup;
+  const DESKTOP_GROUP_NAMES = new Set(['模型与角色', '她与陪伴', '声音与图库', '运行与运维']);
+  const groupFor = (id, rawGroup) => {
+    if(!desktopOnly) return rawGroup;
+    const dc = DESKTOP_CORE_TABS.get(id);
+    if(dc) return dc.group;
+    return QQ_EXT_GROUP;
+  };
+  const labelFor = (id, fallback) => {
+    if(desktopOnly && DESKTOP_CORE_TABS.has(id)) return DESKTOP_CORE_TABS.get(id).name;
+    if(qqSurface && id === 'f_relation') return 'QQ 群关系养成';
+    if(qqSurface && id === 'tools') return 'QQ 测试与工具';
+    return fallback;
+  };
+  const orderFor = (id, fallback) => (desktopOnly && DESKTOP_CORE_TABS.has(id))
+    ? DESKTOP_CORE_TABS.get(id).order : fallback;
   NAV_GROUPS.forEach(([group, ids]) => {
+    if(!desktopOnly && DESKTOP_GROUP_NAMES.has(group)) return;
+    if(desktopSurface && !DESKTOP_GROUP_NAMES.has(group)) return;
     ids.forEach(id => {
       // 功能页统一走后端元数据；这里只收固定页，避免前后端各显示一遍。
       if(panelOf[id]) return;
       if(nameOf[id] !== undefined && !used.has(id)){
         used.add(id);
-        items.push({id,name:nameOf[id],group:groupFor(id, group),order:fixedIndex++,fixed:true});
+        items.push({id, name:labelFor(id, nameOf[id]), group:groupFor(id, group), order:orderFor(id, fixedIndex++), fixed:true});
       }
     });
   });
   Object.keys(panelOf).forEach(id => {
     const p = panelOf[id];
     const group = groupFor(id, plain(p.nav_group || '其它') || '其它');
-    const order = Number.isFinite(Number(p.nav_order)) ? Number(p.nav_order) : 1000;
-    if(!used.has(id)){ used.add(id); items.push({id,name:nameOf[id],group,order,fixed:false}); }
+    const order = orderFor(id, Number.isFinite(Number(p.nav_order)) ? Number(p.nav_order) : 1000);
+    if(!used.has(id)){ used.add(id); items.push({id, name:labelFor(id, nameOf[id]), group, order, fixed:false}); }
   });
   Object.keys(nameOf).forEach(id => {
-    if(!used.has(id)) items.push({id,name:nameOf[id],group:groupFor(id, '其它'),order:1000,fixed:true});
+    if(!used.has(id)) items.push({id, name:labelFor(id, nameOf[id]), group:groupFor(id, '其它'), order:orderFor(id, 1000), fixed:true});
   });
   items.sort((a,b)=>(groupOrder[a.group] ?? 999)-(groupOrder[b.group] ?? 999)
     || a.order-b.order || String(a.name).localeCompare(String(b.name),'zh-CN'));
@@ -4091,13 +4231,20 @@ function buildRail(){
   const nc = s.napcat || {};
   const u = (ST.usage || {}).today || {};
   const budget = (ST.usage || {}).budget || 0;
+  const desktopOnly = isDesktopOffline();
 
-  // 1) 状态：机器人 / QQ / NapCat
-  const c1 = el('div',{class:'rcard'},[el('h3',{html:'状态'})]);
-   [['机器人', s.online ? '在线' : '离线', s.online],
+  // 1) 状态：桌面模式显示本机服务、当前模型与默认角色；QQ 在线时显示机器人/QQ/NapCat
+  const c1 = el('div',{class:'rcard'},[el('h3',{html:desktopOnly ? '本机概览' : '状态'})]);
+  const railRows = desktopOnly ? [
+    ['服务', '桌面直连在线', true],
+    ['当前模型', (ST.core && ST.core.values && ST.core.values.LLM_MODEL) || '-', null],
+    ['默认角色', ST.persona_active || '默认', null],
+  ] : [
+    ['机器人', s.online ? '在线' : '离线', s.online],
     ['QQ', s.self_id || '-', null],
     ['NapCat', nc.up ? (nc.is_login ? '已登录' : '未登录') : '不可访问', nc.up && nc.is_login],
-  ].forEach(([k,v,on])=>{
+  ];
+  railRows.forEach(([k,v,on])=>{
     c1.appendChild(el('div',{class:'rstate',html:
       (on===null?'':'<span class="dot '+(on?'on':'off')+'"></span>')
       + k + ' <b>' + plain(String(v)) + '</b>'}));
@@ -4134,8 +4281,8 @@ function buildRail(){
   }
   rail.appendChild(c2);
 
-  // 3) 接下来的日子：最近的 3 个倒计时，3 天内的标黄
-  const cds = (ST.countdown||[]).filter(x=>typeof x.left==='number' && x.left>=0)
+  // 3) 接下来的日子（仅 QQ 模式显示旧版倒计时）
+  const cds = desktopOnly ? [] : (ST.countdown||[]).filter(x=>typeof x.left==='number' && x.left>=0)
     .sort((a,b)=>a.left-b.left).slice(0,3);
   if(cds.length){
     const c3 = el('div',{class:'rcard'},[el('h3',{html:'接下来的日子'})]);
@@ -4147,7 +4294,7 @@ function buildRail(){
     rail.appendChild(c3);
   }
 
-  // 4) 快捷操作：最常用的几个按钮，省得翻进「工具」页
+  // 4) 快捷操作
   const c4 = el('div',{class:'rcard'},[el('h3',{html:'快捷操作'})]);
   const acts = el('div',{class:'racts'});
   const act = (label, danger, fn)=>{
@@ -4156,9 +4303,10 @@ function buildRail(){
     acts.appendChild(b);
   };
   act('刷新状态', false, ()=>refresh(true));
+  if(desktopOnly) act('备份与维护', false, ()=>show('tools'));
   act('看日志', false, ()=>show('logs'));
-  act('重启机器人', true, async ()=>{
-    if(!await uiConfirm('确定重启机器人？大约 20 秒后恢复。')) return;
+  act(desktopOnly ? '重启本机服务' : '重启机器人', true, async ()=>{
+    if(!await uiConfirm('确定重启本机服务？大约 10–20 秒后自动恢复。')) return;
     const r = await api('action',{name:'restart'}); toast(r.msg||r.error||'', r.ok);
   });
   c4.appendChild(acts);
@@ -4167,13 +4315,25 @@ function buildRail(){
 
 // ---------- 固定页 ----------
 function buildStatus(){
-  const c = el('div',{class:'card'},[el('h2',{html:'运行状态'})]);
+  const desktopOnly = isDesktopOffline();
+  const c = el('div',{class:'card'},[el('h2',{html:desktopOnly ? '本机运行概览' : '运行状态'})]);
   const s = ST.status||{};
   const nc = s.napcat||{};
   const jobs = ST.tasks||{};
   const bd = s.behavior||{};
   const lastBehavior = bd.last||null;
-  const rows = [
+  const rows = desktopOnly ? [
+    ['运行模式', '栖隅 · Nooki 桌面本机直连（无需登录 QQ）'],
+    ['当前文字模型', (ST.core && ST.core.values && ST.core.values.LLM_MODEL) || '-'],
+    ['当前视觉模型', (ST.core && ST.core.values && ST.core.values.LLM_VISION_MODEL) || '跟随主模型 / 未单独设置'],
+    ['默认角色', ST.persona_active || '默认'],
+    ['表情图库', s.memes? (s.memes.tags+' 个标签 / '+s.memes.total+' 张') : '-'],
+    ['长期记忆', (s.memory??0)+' 条'],
+    ['对话日志', s.chatlog? (s.chatlog.sessions+' 会话 / '+s.chatlog.messages+' 条 / '+s.chatlog.summaries+' 个摘要') : '-'],
+    ['今日调用', (ST.usage&&ST.usage.today ? (ST.usage.today.calls+' 次 · '+(ST.usage.today.total/1000).toFixed(1)+'k tokens') : '-')
+      + ((ST.usage&&ST.usage.budget) ? ('（上限 '+(ST.usage.budget/1000).toFixed(0)+'k）') : '')],
+    ['后台任务', (jobs.active||[]).length+' 个运行中 · 最近完成 '+(jobs.recent||[]).length+' 个'],
+  ] : [
     ['机器人', s.online?'已连上 QQ':'未连接'],
     ['登录 QQ', s.self_id||'-'], ['昵称', s.nickname||'-'],
     ['NapCat WebUI', nc.up?'可访问':'不可访问'],
@@ -4296,15 +4456,24 @@ document.addEventListener('click', ev=>{
   });
 });
 
+const DESKTOP_PRIMARY_CORE = new Set([
+  'LLM_PROVIDER', 'LLM_API_KEY', 'LLM_MODEL', 'LLM_VISION_MODEL', 'LLM_BASE_URL', 'DAILY_TOKEN_BUDGET',
+]);
+
 function buildCore(){
-  const c = el('div',{class:'card'},[el('h2',{html:'基础（机器人自身设置）'})]);
-  c.appendChild(el('div',{class:'sub',html:'各功能自己的设置，去左边对应的页签改。点下方快捷预设可一键填入常见模型地址；保存前可先点「一键测试连通」排查 Key / 额度 / 代理问题。'}));
+  const desktopOnly = isDesktopOffline();
+  const c = el('div',{class:'card'},[el('h2',{html:desktopOnly ? '模型与接口配置' : '基础（机器人自身设置）'})]);
+  c.appendChild(el('div',{class:'sub',html:desktopOnly
+    ? '管理桌面聊天的主力文字模型、视觉看图模型与接口地址。点下方预设可快速填入地址；填好 API Key 后可点「拉取模型列表」和「一键测试连通」，保存后立即生效。'
+    : '各功能自己的设置，去左边对应的页签改。点下方快捷预设可一键填入常见模型地址；保存前可先点「一键测试连通」排查 Key / 额度 / 代理问题。'}));
   const presetBar = el('div',{class:'row',style:'flex-wrap:wrap;gap:6px;margin-bottom:8px;align-items:center'});
   const presetLabel = el('span',{class:'hint',style:'margin:0 4px 0 0'});
   presetLabel.textContent = '快捷预设：';
   presetBar.appendChild(presetLabel);
   c.appendChild(presetBar);
   (ST.core.fields||[]).forEach(f=>{
+    // 纯桌面控制台只呈现桌面模型 6 项；后端 api_config 为局部更新，不传 QQ 参数绝不会覆盖旧配置。
+    if(desktopOnly && !DESKTOP_PRIMARY_CORE.has(f.key)) return;
     c.appendChild(fieldRow('core',{key:f.key,type:f.type,hint:f.hint,options:f.options,value:ST.core.values[f.key]}));
   });
   // —— 多模型：快捷预设 + 选厂商预填 + 「拉取模型列表」 + 「一键测试连通」 ——
@@ -4326,12 +4495,13 @@ function buildCore(){
   };
   [
     {label:'DeepSeek 官方', provider:'deepseek'},
+    {label:'Gemini 兼容', provider:'custom', url:'https://generativelanguage.googleapis.com/v1beta/openai/', model:'gemini-2.5-flash', vision:'gemini-2.5-flash'},
+    {label:'OpenAI 兼容中转', provider:'custom', url:'https://api.openai.com/v1', model:'gpt-4.1-mini', vision:'gpt-4.1-mini'},
     {label:'通义千问', provider:'qwen'},
     {label:'Kimi', provider:'moonshot'},
     {label:'智谱 GLM', provider:'zhipu'},
     {label:'硅基流动', provider:'siliconflow'},
-    {label:'本地 Ollama', provider:'custom', url:'http://127.0.0.1:11434/v1', model:'qwen2.5:7b', vision:''},
-    {label:'OpenAI 兼容中转', provider:'custom', url:'https://api.openai.com/v1', model:'gpt-4o-mini', vision:''},
+    {label:'本地 Ollama', provider:'custom', url:'http://127.0.0.1:11434/v1', model:'qwen3:8b', vision:''},
   ].forEach(preset=>{
     const pb = el('button',{class:'btn ghost',style:'padding:4px 10px;font-size:12px',onclick:e=>{
       applyQuickPreset(preset);
@@ -4403,7 +4573,16 @@ function buildCore(){
   return c;
 }
 
-// 结构化人设卡的字段表（顺序就是渲染顺序）。
+function buildQqCore(){
+  const c = el('div',{class:'card'},[el('h2',{html:'QQ 与高级底层参数'})]);
+  c.appendChild(el('div',{class:'sub',html:'管理员 QQ、QQ 纯文本格式、附件上限、通道探活与刷新间隔等 QQ 端底层参数；主力模型与 API Key 请在「角色与模型 → 模型与接口」统一维护。'}));
+  (ST.core.fields||[]).forEach(f=>{
+    if(DESKTOP_PRIMARY_CORE.has(f.key) || f.key === 'DEEPSEEK_SYSTEM_PROMPT') return;
+    c.appendChild(fieldRow('core',{key:f.key,type:f.type,hint:f.hint,options:f.options,value:ST.core.values[f.key]}));
+  });
+  c.appendChild(saveBar(c));
+  return c;
+}
 // 为什么值得填：自由文本里写「要冷淡」模型会漂；写成负例「绝不会说『作为一个 AI』」
 // 才有锚；「说话样例」则决定她第 200 轮还立不立得住。都留空 = 回到纯自由文本。
 const PCARD_FIELDS = [
@@ -4428,6 +4607,7 @@ function buildPersonaCard(p){
   c.appendChild(el('summary',{html:'结构化人设卡（可选 · 负例和样例是抗漂移的关键）'}));
   const card = p.card || {};
   const list = [];
+  const desktopOnly = isDesktopOffline();
   PCARD_FIELDS.forEach(([key, label, kind, hint])=>{
     let val = card[key];
     if(key === 'examples' && Array.isArray(val)) val = val.map(x=>'对方：'+(x.user||'')+' => 你：'+(x.her||'')).join('\n');
@@ -4435,7 +4615,9 @@ function buildPersonaCard(p){
     const inp = kind === 'text' ? el('input',{type:'text'}) : el('textarea',{rows:2});
     inp.value = val || '';
     inp.placeholder = hint;
-    c.appendChild(el('div',{class:'row'},[el('label',{class:'plabel',html:label}), inp]));
+    const row = el('div',{class:'row'},[el('label',{class:'plabel',html:label}), inp]);
+    if(desktopOnly && key === 'group_style') row.style.display = 'none';
+    c.appendChild(row);
     list.push([key, inp]);
   });
   // 读回：空的一律不传（后端会把全空洗成"删掉卡"）；列表类按换行拆
@@ -4458,8 +4640,16 @@ function buildPersonaCard(p){
 }
 
 function buildPersona(){
-  const c = el('div',{class:'card'},[el('h2',{html:'人设库'})]);
-  c.appendChild(el('div',{class:'sub',html:'可以建很多个人设。**人设是按会话生效的**：哪个群 / 哪个私聊用哪个角色，在下面「会话绑定」里单独设；没设过的会话跟着「全局默认」。'}));
+  const desktopOnly = isDesktopOffline();
+  const c = el('div',{class:'card'},[el('h2',{html:desktopOnly ? '角色人设库' : '人设库'})]);
+  c.appendChild(el('div',{class:'sub',html:desktopOnly
+    ? '管理桌面端的所有陪伴角色：修改角色名、人设正文与结构化抗漂移卡片，保存后立即同步到左侧角色栏。'
+    : '可以建很多个人设。**人设是按会话生效的**：哪个群 / 哪个私聊用哪个角色，在下面「会话绑定」里单独设；没设过的会话跟着「全局默认」。'}));
+  if(desktopOnly){
+    c.appendChild(el('div',{class:'bar',style:'margin:0 0 12px'},[
+      el('button',{class:'btn ghost',html:'查看桌面关系与阶段卡 →',onclick:()=>show('f_relation')}),
+    ]));
+  }
 
   // —— 已有角色列表放最上面，直接大框编辑 ——
   const list = el('div',{class:'list'});
@@ -4511,7 +4701,9 @@ function buildPersona(){
         if(r.ok){ _notifyParentPersonasChanged('delete', p.id); refresh(); }
       }}),
     ]));
-    card.appendChild(el('div',{class:'row'},[el('label',{html:'触发关键词'}),kwIn]));
+    const kwRow = el('div',{class:'row'},[el('label',{html:'触发关键词（QQ 群用）'}),kwIn]);
+    if(desktopOnly) kwRow.style.display = 'none';
+    card.appendChild(kwRow);
     card.appendChild(el('div',{class:'persona-ta-bar'},[countHint, expandBtn]));
     card.appendChild(textIn);
     card.appendChild(cardEl);
@@ -4528,8 +4720,10 @@ function buildPersona(){
   const nm = el('input',{type:'text'}); nm.placeholder='人设名字，如 猫娘';
   const kw = el('input',{type:'text'}); kw.placeholder='触发关键词（可选），如：猫娘,小猫';
   const tx = el('textarea',{rows:8}); tx.placeholder='人设内容，如：你是一只黏人的猫娘，说话带「喵」';
+  const newKwRow = el('div',{class:'row'},[el('label',{html:'触发关键词'}),kw]);
+  if(desktopOnly) newKwRow.style.display = 'none';
   box.appendChild(el('div',{class:'row'},[el('label',{html:'人设名字'}),nm]));
-  box.appendChild(el('div',{class:'row'},[el('label',{html:'触发关键词'}),kw]));
+  box.appendChild(newKwRow);
   box.appendChild(tx);
   box.appendChild(el('div',{class:'bar'},[
     el('button',{class:'btn',html:'新建并启用',onclick:async e=>{
@@ -5922,20 +6116,19 @@ function buildFacts(){
   c.appendChild(pager);
   renderFactsBody(box, all, pager);
 
-  // —— 小镇邻里羁绊记录（默认折叠，与主聊天长期记忆严格分账） ——
-  const nbSec = el('details',{class:'subcard',style:'margin-top:16px;padding:12px 14px;border:1px solid var(--line,#e2e8f0);border-radius:12px'});
-  const nbSum = el('summary',{style:'cursor:pointer;font-weight:600;user-select:none'});
-  nbSum.textContent = '🏘️ 小镇邻里羁绊记录（Claude / Qwen / Grok · 与主聊天长期记忆分账）';
-  const nbBody = el('div',{style:'margin-top:10px'});
-  const nbHint = el('div',{class:'muted',style:'font-size:12px;margin-bottom:8px'});
-  nbHint.textContent = '这里只记录你在栖隅小镇里跟 Claude / Qwen / Grok 搭话、送礼与茶话会留下的轻羁绊，不会混进鲸鱼娘的主记忆表，也不会发给主聊天模型。';
-  const nbList = el('div');
-  nbBody.appendChild(nbHint);
-  nbBody.appendChild(nbList);
-  nbSec.appendChild(nbSum);
-  nbSec.appendChild(nbBody);
-  let nbLoaded = false;
+  const nbSec = buildNeighborBondsCard(false);
+  c.appendChild(nbSec);
+
+  // 视图按钮要能重画整块（计数会变），buildBody 复用同一个 box
+  let boxRef = box;
+  function buildBody(){ renderFactsBody(boxRef, all, pager); }
+  return c;
+}
+
+function buildNeighborBondsCard(expandedByDefault = false){
   const KIND_LABELS = {chat:'顺嘴搭话',gift:'送礼',signature:'专属互动',theater:'茶话会',teashop:'奶茶试喝',bond:'邻里来往'};
+  const nbList = el('div');
+  let nbLoaded = false;
   function renderNeighborBondsList(rows){
     nbList.textContent = '';
     if(!Array.isArray(rows) || !rows.length){
@@ -5994,8 +6187,8 @@ function buildFacts(){
       nbList.appendChild(card);
     });
   }
-  nbSec.addEventListener('toggle', async () => {
-    if(!nbSec.open || nbLoaded) return;
+  async function loadNeighborBonds(){
+    if(nbLoaded) return;
     nbList.textContent = '正在读取邻里羁绊记录…';
     const r = await api('life/neighbor-bonds');
     if(!r.ok){
@@ -6004,13 +6197,29 @@ function buildFacts(){
     }
     nbLoaded = true;
     renderNeighborBondsList(r.bonds || []);
+  }
+  if(expandedByDefault){
+    const card = el('div',{class:'card'});
+    card.appendChild(el('h2',{html:'小镇邻里羁绊总览 · Claude / Qwen / Grok'}));
+    card.appendChild(el('div',{class:'sub',html:'记录在栖隅小镇里与三位邻居搭话、送礼、茶话会与奶茶试喝留下的独立羁绊，与主聊天长期记忆严格分账。'}));
+    card.appendChild(nbList);
+    void loadNeighborBonds();
+    return card;
+  }
+  const nbSec = el('details',{class:'subcard',style:'margin-top:16px;padding:12px 14px;border:1px solid var(--line,#e2e8f0);border-radius:12px'});
+  const nbSum = el('summary',{style:'cursor:pointer;font-weight:600;user-select:none'});
+  nbSum.textContent = '🏘️ 小镇邻里羁绊记录（Claude / Qwen / Grok · 与主聊天长期记忆分账）';
+  const nbBody = el('div',{style:'margin-top:10px'});
+  const nbHint = el('div',{class:'muted',style:'font-size:12px;margin-bottom:8px'});
+  nbHint.textContent = '这里只记录你在栖隅小镇里跟 Claude / Qwen / Grok 搭话、送礼与茶话会留下的轻羁绊，不会混进鲸鱼娘的主记忆表，也不会发给主聊天模型。';
+  nbBody.appendChild(nbHint);
+  nbBody.appendChild(nbList);
+  nbSec.appendChild(nbSum);
+  nbSec.appendChild(nbBody);
+  nbSec.addEventListener('toggle', () => {
+    if(nbSec.open) void loadNeighborBonds();
   });
-  c.appendChild(nbSec);
-
-  // 视图按钮要能重画整块（计数会变），buildBody 复用同一个 box
-  let boxRef = box;
-  function buildBody(){ renderFactsBody(boxRef, all, pager); }
-  return c;
+  return nbSec;
 }
 
 function renderFactsBody(box, all, pager){
@@ -6575,28 +6784,41 @@ function buildTools(){
   ]));
   c.appendChild(el('div',{class:'sub',html:'备份包也可以直接解开看 —— 里面就是 memory.json / todos.json 这些明文。'}));
 
-  c.appendChild(el('h2',{html:'工具',style:'margin-top:18px'}));
+  const desktopOnly = isDesktopOffline();
+  c.appendChild(el('h2',{html:desktopOnly ? '本机服务控制' : 'QQ 测试与工具',style:'margin-top:18px'}));
   const target = el('input',{type:'text'}); target.placeholder='private:2810690754 或 group:1101447118';
   const text = el('input',{type:'text'}); text.placeholder='要发的文字';
-  c.appendChild(el('div',{class:'row'},[el('label',{html:'发送目标<span class="hint">填 private:QQ号 或 group:群号</span>'}),target]));
-  c.appendChild(el('div',{class:'row'},[el('label',{html:'内容'}),text]));
-  c.appendChild(el('div',{class:'bar'},[
-    el('button',{class:'btn',html:'发测试消息',onclick:async e=>{
-      const r = await api('action',{name:'send_text',target:target.value,text:text.value});
+  if(desktopOnly){
+    c.appendChild(el('div',{class:'bar'},[
+      el('button',{class:'btn ghost',html:'重新读配置',onclick:async e=>{
+        const r = await api('action',{name:'reload_config'}); flash(e.target,r.msg||'',r.ok);
+      }}),
+      el('button',{class:'btn danger',html:'重启本机服务',onclick:async e=>{
+        if(!await uiConfirm('确定重启本机服务？大约 10–20 秒后恢复。')) return;
+        const r = await api('action',{name:'restart'}); flash(e.target,r.msg||'',r.ok);
+      }}),
+    ]));
+  }else{
+    c.appendChild(el('div',{class:'row'},[el('label',{html:'发送目标<span class="hint">填 private:QQ号 或 group:群号</span>'}),target]));
+    c.appendChild(el('div',{class:'row'},[el('label',{html:'内容'}),text]));
+    c.appendChild(el('div',{class:'bar'},[
+      el('button',{class:'btn',html:'发测试消息',onclick:async e=>{
+        const r = await api('action',{name:'send_text',target:target.value,text:text.value});
+        flash(e.target, r.msg||r.error||'', r.ok);
+      }}),
+      el('button',{class:'btn ghost',html:'重新读配置',onclick:async e=>{
+        const r = await api('action',{name:'reload_config'}); flash(e.target,r.msg||'',r.ok);
+      }}),
+      el('button',{class:'btn danger',html:'重启机器人',onclick:async e=>{
+        if(!await uiConfirm('确定重启机器人？大约 20 秒后恢复。')) return;
+        const r = await api('action',{name:'restart'}); flash(e.target,r.msg||'',r.ok);
+      }}),
+    ]));
+    c.appendChild(el('div',{class:'row'},[el('label',{html:'语音测试<span class="hint">生成一段语音（填了目标就发过去）</span>'}), el('button',{class:'btn ghost',html:'生成',onclick:async e=>{
+      const r = await api('action',{name:'test_tts',text:'你好，我是大肥鱼，语音测试成功。',target:target.value});
       flash(e.target, r.msg||r.error||'', r.ok);
-    }}),
-    el('button',{class:'btn ghost',html:'重新读配置',onclick:async e=>{
-      const r = await api('action',{name:'reload_config'}); flash(e.target,r.msg||'',r.ok);
-    }}),
-    el('button',{class:'btn danger',html:'重启机器人',onclick:async e=>{
-      if(!await uiConfirm('确定重启机器人？大约 20 秒后恢复。')) return;
-      const r = await api('action',{name:'restart'}); flash(e.target,r.msg||'',r.ok);
-    }}),
-  ]));
-  c.appendChild(el('div',{class:'row'},[el('label',{html:'语音测试<span class="hint">生成一段语音（填了目标就发过去）</span>'}), el('button',{class:'btn ghost',html:'生成',onclick:async e=>{
-    const r = await api('action',{name:'test_tts',text:'你好，我是大肥鱼，语音测试成功。',target:target.value});
-    flash(e.target, r.msg||r.error||'', r.ok);
-  }})]));
+    }})]));
+  }
   return c;
 }
 
@@ -6693,54 +6915,85 @@ function render(){
   sec('home', buildHome);
   sec('trashbin', buildTrash);
   sec('scopes', buildScopes);
-  $('#sec-status').appendChild(buildStatus());
+  sec('status', buildStatus);
   // 普通功能页就地渲染（合并页与关系页先跳过，见下方组装）
   (ST.panels||[]).forEach(p=>{
     if(MERGE['f_'+p.feature] || p.feature==='relation') return;
     const target = $('#sec-f_'+p.feature);
     if(target) target.appendChild(buildPanel(p));
   });
+  const desktopOnly = isDesktopOffline();
+  const qqOnly = isQqSurface();
   (ST.panels||[]).forEach(p=>{
-    if(p.feature==='voice'){
+    if(p.feature==='voice' && $('#sec-f_voice')){
       $('#sec-f_voice').appendChild(buildVoicePicker());
       $('#sec-f_voice').appendChild(buildMimoClone());
     }
-    if(p.feature==='countdown') $('#sec-f_countdown').appendChild(buildCountdownBox());
-    if(p.feature==='relation'){
-      $('#sec-f_relation').appendChild(buildDesktopBondCard());
-      const legacyWrap = el('details',{class:'card'},[
-        el('summary',{html:'底层数值护栏与 QQ 群关系（旧版加分参数 / QQ 分账管理，按需展开）'}),
-        buildPanel(p),
-        buildRelationBox(),
-      ]);
-      $('#sec-f_relation').appendChild(legacyWrap);
+    if(p.feature==='countdown' && $('#sec-f_countdown')) $('#sec-f_countdown').appendChild(buildCountdownBox());
+    if(p.feature==='relation' && $('#sec-f_relation')){
+      if(desktopOnly){
+        // 纯桌面控制台：仅展示桌面四维羁绊、阶段卡入口与小镇邻里羁绊，彻底剥离 QQ 群关系。
+        $('#sec-f_relation').appendChild(buildDesktopBondCard());
+        $('#sec-f_relation').appendChild(buildNeighborBondsCard(true));
+      }else if(qqOnly){
+        // QQ 端控制台：仅展示经典 QQ 群/私聊关系养成与群员好感表。
+        $('#sec-f_relation').appendChild(buildPanel(p));
+        $('#sec-f_relation').appendChild(buildRelationBox());
+      }else{
+        $('#sec-f_relation').appendChild(buildDesktopBondCard());
+        const legacyWrap = el('details',{class:'card'},[
+          el('summary',{html:'底层数值护栏与 QQ 群关系（旧版加分参数 / QQ 分账管理，按需展开）'}),
+          buildPanel(p),
+          buildRelationBox(),
+        ]);
+        $('#sec-f_relation').appendChild(legacyWrap);
+      }
     }
-    if(p.feature==='note') $('#sec-f_note').appendChild(buildNoteBox());
+    if(p.feature==='note' && $('#sec-f_note')) $('#sec-f_note').appendChild(buildNoteBox());
   });
-  $('#sec-core').appendChild(buildCore());
-  $('#sec-persona').appendChild(buildPersona());
-  $('#sec-persona').appendChild(buildPersonaBind());
-  $('#sec-persona').appendChild(el('div',{class:'card'},[
-    el('h2',{html:'桌面阶段与风格'}),
-    el('p',{class:'sub',html:'阶段卡仅影响桌面回复；复用本应用的人设库，不覆盖 QQ 好感。'}),
-    el('a',{href:'/console/desktop?theme='+(document.documentElement.dataset.theme||'deepsea'),html:'编辑桌面阶段与关系'})
-  ]));
-  $('#sec-prompts').appendChild(buildPrompts());
-  $('#sec-commands').appendChild(buildCommands());
-  $('#sec-profile').appendChild(buildProfile());
-  $('#sec-facts').appendChild(buildFacts());
-  $('#sec-gallery').appendChild(buildGallery());
-  $('#sec-health').appendChild(buildHealth());
-  $('#sec-tools').appendChild(buildTools());
-  $('#sec-logs').appendChild(buildLogs());
+  sec('core', buildCore);
+  sec('qq_core', buildQqCore);
+  if($('#sec-persona')){
+    $('#sec-persona').appendChild(buildPersona());
+    $('#sec-persona').appendChild(el('div',{class:'card'},[
+      el('h2',{html:'桌面阶段与风格'}),
+      el('p',{class:'sub',html:'阶段卡仅影响桌面回复；复用本应用的人设库，不覆盖 QQ 好感。'}),
+      el('a',{href:'/console/desktop?theme='+(document.documentElement.dataset.theme||'deepsea'),html:'编辑桌面阶段与关系'})
+    ]));
+    if(!desktopOnly){
+      $('#sec-persona').appendChild(buildPersonaBind());
+    }
+  }
+  if($('#sec-qq_bind')){
+    $('#sec-qq_bind').appendChild(buildPersonaBind());
+  }
+  sec('prompts', buildPrompts);
+  sec('commands', buildCommands);
+  sec('profile', buildProfile);
+  sec('facts', buildFacts);
+  sec('gallery', buildGallery);
+  sec('health', buildHealth);
+  sec('tools', buildTools);
+  sec('logs', buildLogs);
 
   // 合并页最后渲染：内容是主角（记忆列表 / 人设库），设置卡跟在后面。
-  // 反过来的话一进来先看到一排开关，得往下滚才看到真正想看的东西。
   (ST.panels||[]).forEach(p=>{
     const host = MERGE['f_'+p.feature];
     if(!host) return;
+    if(desktopOnly && host === 'persona') return;
+    if(qqOnly && host === 'persona'){
+      const qqBind = $('#sec-qq_bind');
+      if(qqBind) qqBind.appendChild(buildPanel(p));
+      return;
+    }
     const target = $('#sec-'+host);
-    if(target) target.appendChild(buildPanel(p));
+    if(!target) return;
+    const panelEl = buildPanel(p);
+    if(desktopOnly && host === 'facts'){
+      const grp = panelEl.querySelector('[data-key="GROUP_MEMORY_PER_USER"]');
+      if(grp && grp.closest('.row')) grp.closest('.row').style.display = 'none';
+    }
+    target.appendChild(panelEl);
   });
 }
 
@@ -6836,7 +7089,8 @@ async function refresh(manual=false){
     // 老书签里可能存着被合并掉的页（#tab-f_persona）—— 转到它现在所在的页，别掉回首页
     let h = hashTab();
     h = MERGE[h] || h;
-    show(h && $('#tab-'+h) ? h : 'home');
+    const defaultTab = isDesktopOffline() ? 'core' : 'home';
+    show(h && $('#tab-'+h) ? h : defaultTab);
     applyNav();
     _markFormBaseline();
   } finally {
@@ -7001,6 +7255,11 @@ applyDesktopTheme(new URLSearchParams(location.search).get('theme') || (() => { 
 window.addEventListener('message', event => {
   if (event.source !== window.parent || !['null', location.origin].includes(event.origin)) return;
   if (event.data?.type === 'whale-theme') applyDesktopTheme(event.data.theme);
+  if (event.data?.type === 'whale-console-tab' && typeof event.data.tab === 'string') {
+    const raw = event.data.tab.replace(/^#?tab-/, '');
+    const target = MERGE[raw] || raw;
+    if ($('#sec-' + target)) show(target);
+  }
 });
 boot();
 </script>

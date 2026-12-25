@@ -271,7 +271,13 @@ function setPage(name) {
     : titles[name];
   if (name === 'console') loadConsole();
   else if (previousPage === 'console' || state.consoleLoaded) scheduleConsoleUnload(15000);
-  if (name === 'qq') { void refreshPreferences(); void refreshNapcatStatus(); }
+  if (name === 'qq') {
+    void refreshPreferences();
+    void refreshNapcatStatus();
+    window.whaleQqConsole?.onEnter?.({ baseUrl: state.baseUrl, ready: state.backendReady, theme: state.preferences?.theme || 'deepsea' });
+  } else if (previousPage === 'qq') {
+    window.whaleQqConsole?.onLeave?.();
+  }
   if (name === 'settings') {
     refreshPreferences();
     void loadSystemMonitorStatus();
@@ -877,10 +883,12 @@ function updateStatus(data) {
     $('console-offline').hidden = false;
     $('console-frame').hidden = true;
     $('console-origin').textContent = '本机服务未连接';
+    window.whaleQqConsole?.onBackendState?.(false, '');
   } else if (ready) {
     $('console-offline').hidden = true;
     $('console-frame').hidden = false;
     $('console-origin').textContent = state.baseUrl;
+    window.whaleQqConsole?.onBackendState?.(true, state.baseUrl, state.preferences?.theme || 'deepsea');
     if (state.page === 'console') loadConsole();
   }
   refreshNapcatStatus();
@@ -899,6 +907,7 @@ async function refreshModelStatus() {
 }
 
 function updateNapcatStatus(data) {
+  globalThis.whaleQqConsole?.onNapcatStatus?.(data);
   const pill = $('qq-status');
   $('qq-live-facts').textContent = `本机服务：${state.baseUrl || '未就绪'} · NapCat：${data?.webui_available ? '可访问' : '未确认'} · QQ：${data?.qq_logged_in ? '已登录' : '未确认'} · OneBot：${data?.onebot_connected ? '已连接' : '未连接'} · 更新于 ${new Date().toLocaleTimeString()}`;
   if (data?.enabled === false) {
@@ -937,7 +946,7 @@ function updateNapcatStatus(data) {
   else if (data?.error) label = 'NapCat 暂不可用';
   $('napcat-state').textContent = label;
   const qqNote = $('console-qq-note');
-  qqNote.hidden = configured && state.napcatTokenConfigured === true;
+  qqNote.hidden = !configured || (state.napcatTokenConfigured === true && !state.napcatNeedsRestart);
   $('console-qq-note-text').textContent = state.napcatNeedsRestart
     ? '控制台已可使用；NapCat 已关联，但需重启机器人服务后才能读取 QQ 登录状态。'
     : configured
@@ -1327,10 +1336,13 @@ function loadConsole(forceReload = false) {
   if (forceReload && state.consoleDirty && !window.confirm('关系阶段草稿尚未保存，确认重新加载并放弃草稿吗？')) return;
   if (!state.baseUrl) return;
   const frame = $('console-frame');
-  const wanted = `${state.baseUrl}/console`;
+  const wanted = `${state.baseUrl}/console?surface=desktop`;
+  const theme = state.preferences?.theme || 'deepsea';
   if (forceReload || frame.dataset.consoleOrigin !== wanted) {
     frame.dataset.consoleOrigin = wanted;
-    frame.src = forceReload ? `${wanted}?theme=${state.preferences?.theme || 'deepsea'}&desktop_return=${Date.now()}` : `${wanted}?theme=${state.preferences?.theme || 'deepsea'}`;
+    frame.src = forceReload
+      ? `${wanted}&theme=${theme}&desktop_return=${Date.now()}`
+      : `${wanted}&theme=${theme}`;
     state.consoleLoaded = true;
     state.consoleDirty = false;
   }
@@ -1338,8 +1350,13 @@ function loadConsole(forceReload = false) {
 }
 
 function sendConsoleTheme() {
-  if (!state.baseUrl || !state.consoleLoaded) return;
-  $('console-frame').contentWindow?.postMessage({ type: 'whale-theme', theme: state.preferences?.theme || 'deepsea' }, new URL(state.baseUrl).origin);
+  if (!state.baseUrl) return;
+  const theme = state.preferences?.theme || 'deepsea';
+  const origin = new URL(state.baseUrl).origin;
+  if (state.consoleLoaded) {
+    $('console-frame').contentWindow?.postMessage({ type: 'whale-theme', theme }, origin);
+  }
+  window.whaleQqConsole?.syncTheme?.(theme, origin);
 }
 
 function openRelationshipManagement() {
@@ -1348,8 +1365,9 @@ function openRelationshipManagement() {
   if (state.consoleDirty && !window.confirm('阶段草稿尚未保存，确认放弃草稿并切换角色吗？')) return;
   setPage('console');
   const frame = $('console-frame');
-  frame.src = `${state.baseUrl}/console?${new URLSearchParams({ persona_id: state.personaId, theme: state.preferences?.theme || 'deepsea' })}#tab-f_relation`;
-  frame.dataset.consoleOrigin = `${state.baseUrl}/console`;
+  const params = new URLSearchParams({ surface: 'desktop', persona_id: state.personaId, theme: state.preferences?.theme || 'deepsea' });
+  frame.src = `${state.baseUrl}/console?${params}#tab-f_relation`;
+  frame.dataset.consoleOrigin = `${state.baseUrl}/console?surface=desktop`;
   state.consoleLoaded = true;
   state.consoleDirty = false;
 }
@@ -1358,8 +1376,10 @@ $('open-relationship').addEventListener('click', openRelationshipManagement);
 $('settings-relationship').addEventListener('click', openRelationshipManagement);
 $('console-frame').addEventListener('load', sendConsoleTheme);
 window.addEventListener('message', event => {
-  if (!state.baseUrl || event.origin !== new URL(state.baseUrl).origin
-      || event.source !== $('console-frame').contentWindow) return;
+  const qqFrame = document.getElementById('qq-console-frame');
+  const validSource = event.source === $('console-frame').contentWindow
+    || (qqFrame && event.source === qqFrame.contentWindow);
+  if (!state.baseUrl || event.origin !== new URL(state.baseUrl).origin || !validSource) return;
   if (event.data?.type === 'whale-management-dirty') state.consoleDirty = event.data.dirty === true;
   if (event.data?.type === 'whale-open-proactive') {
     setPage('settings');
@@ -2161,8 +2181,12 @@ function openOriginalGalleryManager() {
   if (!state.baseUrl) { showToast('后台还未就绪，请稍后重试。'); return; }
   if (state.consoleDirty && !window.confirm('阶段草稿尚未保存，确认放弃草稿并打开原图库管理吗？')) return;
   setPage('console');
-  const frame = $('console-frame'); frame.src = state.baseUrl + '/console#tab-gallery';
-  frame.dataset.consoleOrigin = state.baseUrl + '/console'; state.consoleLoaded = true; state.consoleDirty = false;
+  const frame = $('console-frame');
+  const theme = state.preferences?.theme || 'deepsea';
+  frame.src = `${state.baseUrl}/console?surface=desktop&theme=${theme}#tab-gallery`;
+  frame.dataset.consoleOrigin = `${state.baseUrl}/console?surface=desktop`;
+  state.consoleLoaded = true;
+  state.consoleDirty = false;
 }
 
 function readFileAsDataUrl(file) {
@@ -2753,7 +2777,12 @@ async function refreshCompanionLife(targetPersonaId = state.personaId) {
 $('open-console-life')?.addEventListener('click', () => {
   setPage('console');
   const frame = $('console-frame');
-  if (frame && state.baseUrl) frame.src = state.baseUrl + '/console/#tab-f_life';
+  if (frame && state.baseUrl) {
+    const theme = state.preferences?.theme || 'deepsea';
+    frame.src = `${state.baseUrl}/console?surface=desktop&theme=${theme}#tab-f_life`;
+    frame.dataset.consoleOrigin = `${state.baseUrl}/console?surface=desktop`;
+    state.consoleLoaded = true;
+  }
 });
 
 function renderCompanionReflection(card, stats, settings) {
@@ -4666,8 +4695,10 @@ $('chat-model-setup').addEventListener('click', () => {
   setPage('console');
   if (state.baseUrl) {
     const frame = $('console-frame');
-    frame.src = `${state.baseUrl}/console#tab-core`;
-    frame.dataset.consoleOrigin = `${state.baseUrl}/console`;
+    const theme = state.preferences?.theme || 'deepsea';
+    frame.src = `${state.baseUrl}/console?surface=desktop&theme=${theme}#tab-core`;
+    frame.dataset.consoleOrigin = `${state.baseUrl}/console?surface=desktop`;
+    state.consoleLoaded = true;
   }
 });
 $('resize-chat-input').addEventListener('pointerdown', (event) => {
@@ -5142,8 +5173,8 @@ function openSharedReminders(source='',action=''){
   if(!state.baseUrl)return showToast('后台还未就绪，请稍后核对。');
   if(state.consoleDirty&&!window.confirm('阶段草稿尚未保存，确认放弃草稿并查看提醒吗？'))return;
   setPage('console');const frame=$('console-frame');
-  frame.src=state.baseUrl+'/console?'+new URLSearchParams({theme:state.preferences?.theme||'deepsea',persona_id:state.personaId,reminder_id:source,reminder_action:action})+'#tab-f_reminder';
-  frame.dataset.consoleOrigin=state.baseUrl+'/console';state.consoleLoaded=true;state.consoleDirty=false;
+  frame.src=state.baseUrl+'/console?'+new URLSearchParams({surface:'desktop',theme:state.preferences?.theme||'deepsea',persona_id:state.personaId,reminder_id:source,reminder_action:action})+'#tab-f_reminder';
+  frame.dataset.consoleOrigin=state.baseUrl+'/console?surface=desktop';state.consoleLoaded=true;state.consoleDirty=false;
 }
 const reminderManagerButton=document.createElement('button');reminderManagerButton.type='button';reminderManagerButton.textContent='提醒';reminderManagerButton.title='提醒管理';reminderManagerButton.id='open-reminder-management';reminderManagerButton.className='text-button';
 reminderManagerButton.addEventListener('click',()=>openSharedReminders());

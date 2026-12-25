@@ -95,6 +95,7 @@ DIARY_MAX_CHARS = 2000
 # 记忆驱动行为层使用的轻量元数据。旧版 memory.json 没有这些字段，
 # 读取时会自动补默认值，不需要迁移或删除旧记忆。
 MEMORY_TYPES = ("fact", "preference", "boundary", "event", "task", "relationship", "diary")
+MEMORY_TIERS = ("L1_core", "L2_arc", "L3_milestone")
 _TYPE_WORDS = {
     "preference": ("喜欢", "爱吃", "爱看", "偏好", "习惯", "想要", "不想"),
     "boundary": ("不要", "别", "讨厌", "不能", "不喜欢", "禁忌", "避开"),
@@ -116,11 +117,42 @@ def infer_type(text: str, kind: str = "fact", tags=None) -> str:
     return "fact"
 
 
+def infer_tier(text: str = "", memory_type: str = "fact", kind: str = "fact", *,
+               arc_key: str = "", status: str = "") -> str:
+    """将条目保守归类为 L1_core（稳定画像） / L2_arc（活跃脉络） / L3_milestone（里程碑）。"""
+    if kind == "diary" or memory_type == "diary" or status == "resolved":
+        return "L3_milestone"
+    if arc_key or memory_type in {"task", "event"}:
+        return "L2_arc"
+    raw = str(text or "")
+    if any(w in raw for w in ("正在开发", "正在做", "在做", "最近在玩", "备考", "推进", "项目", "毕业设计", "这周要", "近期目标")):
+        return "L2_arc"
+    return "L1_core"
+
+
 def _ensure_meta(f: dict) -> bool:
-    """给旧记忆补行为元数据，返回是否发生变化。"""
+    """给旧记忆补行为元数据与 v0.3.0 三层字段，返回是否发生变化。"""
     changed = False
     if not f.get("memory_type"):
         f["memory_type"] = infer_type(f.get("text", ""), f.get("kind", "fact"), f.get("tags"))
+        changed = True
+    if f.get("tier") not in MEMORY_TIERS:
+        f["tier"] = infer_tier(
+            f.get("text", ""),
+            str(f.get("memory_type") or "fact"),
+            str(f.get("kind") or "fact"),
+            arc_key=str(f.get("arc_key") or ""),
+            status=str(f.get("status") or ""),
+        )
+        changed = True
+    if "arc_key" not in f or f.get("arc_key") is None:
+        f["arc_key"] = ""
+        changed = True
+    if f.get("status") not in {"active", "paused", "resolved"}:
+        f["status"] = "resolved" if f.get("tier") == "L3_milestone" else "active"
+        changed = True
+    if "follow_up_due" not in f:
+        f["follow_up_due"] = None
         changed = True
     if "confidence" not in f:
         f["confidence"] = {

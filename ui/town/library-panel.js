@@ -527,7 +527,31 @@
     }
     bondEntries.sort((a, b) => Number(b._ts || 0) - Number(a._ts || 0));
 
+    const milestoneEntries = activeFacts
+      .filter((r) => r.tier === 'L3_milestone')
+      .map((r) => ({
+        id: String(r.id || ''),
+        title: r.arc_key ? `完结脉络 · ${String(r.arc_key).replace(/^arc:/, '')}` : '高光里程碑',
+        postmark: formatShortDate(r.updated || r.created) || '里程碑',
+        body: String(r.text || ''),
+      }));
+
     const shelfChronicleBooks = [
+      {
+        id: 'chron:milestones',
+        shelf: 'chronicle',
+        tier: 0,
+        spineTitle: '高光里程',
+        title: '高光编年史 · L3 里程碑卷',
+        tone: 'gold',
+        ribbon: true,
+        perPage: 3,
+        countLabel: `${milestoneEntries.length}`,
+        guidance: `收录了 ${milestoneEntries.length} 条从完结项目、共同高光沉淀下来的 L3 长期里程碑（日常聊天 0 Token 不占上下文）。`,
+        marginalia: '每当一个重要项目、课程或游戏旅程告一段落，它会被安静地压成一句话收进这本金边卷里。',
+        entries: milestoneEntries,
+        emptyText: '还没有沉淀完成的 L3 里程碑。当你推进完一个阶段性大事或项目收尾时，它会自动收录到这里。',
+      },
       {
         id: 'chron:log',
         shelf: 'chronicle',

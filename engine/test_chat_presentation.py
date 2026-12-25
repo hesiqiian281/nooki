@@ -85,6 +85,13 @@ class ParagraphTests(unittest.TestCase):
         self.assertEqual(len(single_long), 281)
         self.assertEqual(presentation.desktop_messages(single_long, mode="hybrid"), [single_long])
 
+        # Multi-paragraph chat reply ending with an explicitly requested source URL still splits naturally
+        with_url = "搜了一圈，确实没找到什么新模型。\n\n除了早期那个旧向量模型，大厂最近压根没发这号代号。\n\nhttps://example.invalid/source"
+        self.assertEqual(
+            presentation.desktop_messages(with_url, mode="hybrid"),
+            ["搜了一圈，确实没找到什么新模型。", "除了早期那个旧向量模型，大厂最近压根没发这号代号。", "https://example.invalid/source"],
+        )
+
     def test_persisted_style_never_replaces_original_visible_text(self):
         for style in (None, "text", ["篡改", "内容"], [TEXT], [1, 2]):
             self.assertEqual(presentation.history_parts(TEXT, style), [TEXT])

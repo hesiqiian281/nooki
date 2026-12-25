@@ -2069,14 +2069,16 @@ function registerChatIpc(ipcMain, deps) {
     const participants = Array.isArray(body.participants)
       ? body.participants.map((x) => String(x || '').trim()).filter((x) => ['deepseek', 'claude', 'qwen', 'grok'].includes(x)).slice(0, 4)
       : undefined;
+    const mode = body.mode === 'duo_chat' ? 'duo_chat' : 'standard';
     try {
       return await deps.requestApi('/app/api/life-world/theater/trigger', {
         method: 'POST',
-        timeoutMs: 22000,
+        timeoutMs: 36000,
         body: JSON.stringify({
           persona_id: id,
           trigger_kind: triggerKind,
           location,
+          mode,
           ...(participants && participants.length ? { participants } : {}),
           topic_title: String(body.topicTitle || '').trim().slice(0, 72),
           topic_detail: String(body.topicDetail || '').trim().slice(0, 160),
@@ -2085,6 +2087,41 @@ function registerChatIpc(ipcMain, deps) {
       });
     } catch {
       return { ok: false, error: '发起街角茶话会失败。' };
+    }
+  });
+
+  ipcMain.handle('life-world:theater-interject-reply', async (event, payload) => {
+    if (!deps.isTrustedMainFrame(event)) return { ok: false, error: '请求来源无效。' };
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const id = String(body.personaId || currentPersonaId || '').trim();
+    if (id && !/^p_[a-f0-9]{8}$/.test(id)) return { ok: false, error: '人设标识无效。' };
+    const userLine = String(body.userLine || '').trim().slice(0, 100);
+    if (!userLine) return { ok: false, error: '先输入一句想插话的话吧~' };
+    const playedBeats = Array.isArray(body.playedBeats)
+      ? body.playedBeats.slice(0, 6).map((b) => ({
+        actor: String(b?.actor || '').trim().slice(0, 24),
+        emotion: String(b?.emotion || 'calm').trim().slice(0, 16),
+        text: String(b?.text || '').trim().slice(0, 96),
+      })).filter((b) => b.text)
+      : [];
+    const participants = Array.isArray(body.participants)
+      ? body.participants.map((x) => String(x || '').trim()).filter((x) => ['deepseek', 'claude', 'qwen', 'grok'].includes(x)).slice(0, 4)
+      : undefined;
+    try {
+      return await deps.requestApi('/app/api/life-world/theater/interject-reply', {
+        method: 'POST',
+        timeoutMs: 24000,
+        body: JSON.stringify({
+          persona_id: id,
+          scene_id: String(body.sceneId || '').trim().slice(0, 48),
+          user_line: userLine,
+          played_beats: playedBeats,
+          location: String(body.location || '').trim().slice(0, 48),
+          ...(participants && participants.length ? { participants } : {}),
+        }),
+      });
+    } catch {
+      return { ok: false, error: '茶话会现场接梗失败。' };
     }
   });
 

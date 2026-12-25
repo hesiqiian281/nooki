@@ -1165,7 +1165,8 @@ body.agent-drawer-resizing .agent-resize-handle::after { opacity: .65; }
 :root[data-daily-dsh-candidate] .agent-drawer {
   display: none !important;
 }
-body.agent-drawer-open .console-page { padding: 12px 14px; }
+body.agent-drawer-open .console-page,
+body.agent-drawer-open .qq-console-page { padding: 12px 14px; }
 body.agent-drawer-open .console-toolbar { margin-bottom: 8px; }
 #chat-gallery { bottom: calc(100% + 8px); }
 

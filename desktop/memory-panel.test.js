@@ -138,3 +138,36 @@ test('legacy and corrupt dates stay unknown; save time never becomes the origina
   assert.match(text, /相对日期未确认，不可当成今天安排/);
   assert.doesNotMatch(text, /对应 2026|09:00/);
 });
+
+test('Phase 4 quick-filter pills (recent_7d, l2_arc, l3_milestone) and 1-click archive work with zero innerHTML', async () => {
+  const { $, panel, sent, view } = fixture();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const facts = [
+    { id: 'm_recent_l2', text: '正在推进 Nooki v0.3.0', tier: 'L2_arc', arc_key: 'arc:nooki', status: 'active', memory_type: 'event', created: nowSec - 3600, updated: nowSec - 3600, persona: 'p_12345678', editable: true },
+    { id: 'm_old_l1', text: '平时喜欢喝无糖乌龙茶', tier: 'L1_core', status: 'active', memory_type: 'preference', created: nowSec - 30 * 86400, updated: nowSec - 30 * 86400, persona: 'p_12345678', editable: true },
+    { id: 'm_old_l3', text: 'Nooki v0.2.6 正式发布', tier: 'L3_milestone', status: 'resolved', memory_type: 'event', created: nowSec - 20 * 86400, updated: nowSec - 20 * 86400, persona: 'p_12345678', editable: true },
+  ];
+  panel.render({ ...view, facts });
+  assert.equal($('memory-facts').children.length, 3);
+
+  // Filter: 近 7 天新记住
+  $('memory-qf-recent7').listeners.click();
+  assert.equal($('memory-facts').children.length, 1);
+  assert.match($('memory-facts').children[0].children[0].textContent, /活跃事项 L2.*Nooki v0\.3\.0/);
+
+  // 1-click quick archive on filtered row
+  const archiveBtn = $('memory-facts').children[0].children.find(n => n.textContent === '归档');
+  assert.ok(archiveBtn, 'editable active row should expose 归档 button');
+  archiveBtn.listeners.click();
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].action, 'archive');
+  assert.equal(sent[0].id, 'm_recent_l2');
+  assert.equal(sent[0].confirmed, true);
+
+  // Filter: L3 里程碑
+  $('memory-qf-l3').listeners.click();
+  assert.equal($('memory-facts').children.length, 1);
+  assert.match($('memory-facts').children[0].children[0].textContent, /里程碑 L3.*v0\.2\.6/);
+  assert.ok($('memory-facts').children[0].children.every(n => n.innerHTML === undefined));
+});

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import re
 import time
@@ -19,6 +20,8 @@ from zoneinfo import ZoneInfo
 from nonebot.log import logger
 
 THEATER_DEFAULT_COOLDOWN_SEC = 7200.0  # 2 小时自动触发冷却门控
+SOFT_UTILITY_BUCKET_SEC = 1500.0  # 25 分钟自然切换一轮软日程权重抽签（前后端确定性一致，绝不瞬移）
+NOVELTY_MAGNET_TTL_SEC = 86400.0  # 山谷新摆建筑 24 小时好奇心磁铁窗口
 VALID_THEATER_ACTORS = ("deepseek", "claude", "qwen", "grok")
 VALID_THEATER_EMOTIONS = ("smirk", "sigh", "sweat", "sparkle", "laugh", "calm", "pout")
 _DEFAULT_SANDBOX_SIDS = frozenset({
@@ -232,16 +235,92 @@ THEATER_LOCATION_LABELS: dict[str, str] = {
     "home:sofa": "温馨公寓客厅",
     "home:window": "温馨公寓阳光花房",
     "town:cafe": "红顶咖啡奶茶店",
-    "teashop:booths": "Qwen 奶茶店室内卡座",
+    "teashop:booths": "Qwen 奶茶店卡座",
+    "teashop:counter": "Qwen 奶茶店吧台",
     "town:bookstore": "溪畔独立书店",
-    "library:reading_desk": "Claude 溪畔图书馆室内",
+    "library:reading_desk": "Claude 溪畔图书馆",
+    "library:cat_nook": "图书馆橘猫阅读角",
     "town:vinyl_kiosk": "街角黑胶电台亭",
+    "vinyl:lounge": "Grok 黑胶电台屋沙发角",
+    "vinyl:stage": "Grok 黑胶电台屋舞台",
     "town:board": "水鸟喷泉广场",
     "town:park": "曲溪篝火公园",
     "west:stargaze_deck": "河西灯塔观星露台",
     "west:picnic": "河西林间野餐草坪",
     "sandbox:free": "山谷自由领地",
 }
+
+
+def _infer_scene_for_location(location: str) -> str:
+    loc = str(location or "").strip()
+    if loc.startswith("home:"):
+        return "home"
+    if loc.startswith("teashop:"):
+        return "teashop"
+    if loc.startswith("library:"):
+        return "library"
+    if loc.startswith("vinyl:"):
+        return "vinyl_room"
+    if loc.startswith("west:"):
+        return "west_peninsula"
+    if loc.startswith("sandbox:"):
+        return "sandbox"
+    return "town"
+
+
+def build_safe_context_hook(
+    state: dict[str, Any],
+    now_ts: float,
+    *,
+    persona_id: str = "",
+    seed: str = "",
+) -> tuple[str, str]:
+    """从 4 类安全脱敏摘要中随机挑 1 条（严格 <=40 字、零隐私标题）作为茶话会当下钩子。"""
+    candidates: list[tuple[str, str]] = []
+    weather = state.get("weather") if isinstance(state.get("weather"), dict) else {}
+    hour = _local_hour(now_ts, str(weather.get("timezone") or ""))
+    period = "深夜" if (hour >= 23 or hour < 5) else ("清晨" if hour < 9 else ("午后" if hour < 17 else "傍晚"))
+    w_label = str(weather.get("label") or ("小雪" if weather.get("is_snow") else ("细雨" if weather.get("is_rain") else "晴朗")))[:12]
+    candidates.append(("weather", f"窗外此刻{w_label}，正值{period}"[:40]))
+
+    # 2. surf.py 当日热度最高的科技/游戏标题
+    try:
+        surf_topic = _latest_unused_surf_topic(state, persona_id=persona_id)
+        if surf_topic and surf_topic.get("title"):
+            candidates.append(("surf", f"热榜正在刷《{str(surf_topic['title'])[:28]}》"[:40]))
+    except Exception:
+        pass
+
+    # 3. 小镇最近 24h 变化（新建筑 / 新特调）
+    nov = _find_recent_sandbox_novelty(state, now_ts)
+    if nov and nov.get("name"):
+        candidates.append(("town_change", f"山谷刚建起新地标「{str(nov['name'])[:18]}」"[:40]))
+    else:
+        drinks = state.get("teashop_drinks") if isinstance(state.get("teashop_drinks"), list) else []
+        if drinks and isinstance(drinks[-1], dict) and abs(float(now_ts) - float(drinks[-1].get("ts") or 0.0)) < 86400.0:
+            dname = str(drinks[-1].get("drink_name") or "新特调")[:16]
+            candidates.append(("town_change", f"奶茶店刚摇了杯「{dname}」"[:40]))
+
+    # 4. 脱敏后的电脑大类状态（严格禁止读取任何原始窗口标题！）
+    try:
+        from . import system_monitor as _sm
+
+        snap = _sm.probe_foreground_activity() if hasattr(_sm, "probe_foreground_activity") else {}
+        if isinstance(snap, dict) and snap.get("ok"):
+            cat = str(snap.get("category") or "").lower()
+            if snap.get("is_gaming") or cat == "gaming":
+                candidates.append(("desktop", "屏幕外的主人好像正在打游戏放松"))
+            elif cat in ("coding", "work", "ide", "writing"):
+                candidates.append(("desktop", "屏幕外的主人正专心忙项目"))
+            elif cat in ("media", "video", "music"):
+                candidates.append(("desktop", "屏幕外的主人正在听歌或看视频"))
+    except Exception:
+        pass
+
+    idx = int(_deterministic_unit_float(f"nooki:hook:{seed}:{int(now_ts // 300)}") * len(candidates))
+    idx = max(0, min(len(candidates) - 1, idx))
+    kind, text = candidates[idx]
+    return kind, " ".join(str(text).split())[:40]
 
 TEASHOP_BASES: dict[str, dict[str, str]] = {
     "brown_sugar_milk": {"label": "黑糖珍珠鲜奶", "tag": "招牌暖甜"},
@@ -320,13 +399,340 @@ def _local_hour(now_ts: float, tz_name: str = "") -> int:
     return datetime.fromtimestamp(float(now_ts), tz=timezone(timedelta(hours=8))).hour
 
 
-def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[str, Any]]:
-    """0-Token 确定性邻里作息表：按时间、实时天气、公寓串门与茶话会现场决定 3 位首发邻里的去向。"""
+def _deterministic_unit_float(seed_key: str) -> float:
+    digest = hashlib.sha256(seed_key.encode("utf-8")).digest()
+    val = int.from_bytes(digest[:8], "big")
+    return val / float(1 << 64)
+
+
+def _find_recent_sandbox_novelty(state: dict[str, Any], now_ts: float) -> dict[str, Any] | None:
+    """找出 24 小时内用户在山谷新摆放的自定义建筑/摆件，驱动 0-Token 好奇心围观。"""
+    sb = state.get("sandbox") if isinstance(state.get("sandbox"), dict) else {}
+    structs = sb.get("structures") if isinstance(sb.get("structures"), list) else []
+    best: dict[str, Any] | None = None
+    best_ts = -1.0
+    for row in structs:
+        if not isinstance(row, dict):
+            continue
+        sid = str(row.get("sid") or "")
+        if not sid or sid in _DEFAULT_SANDBOX_SIDS:
+            continue
+        placed_at = float(row.get("placed_at") or 0.0)
+        if placed_at <= 0.0:
+            continue
+        age = float(now_ts) - placed_at
+        if 0.0 <= age <= NOVELTY_MAGNET_TTL_SEC and placed_at >= best_ts:
+            best_ts = placed_at
+            tx = int(row.get("tx") or 14)
+            ty = int(row.get("ty") or 16)
+            w = max(1, int(row.get("w") or 3))
+            h = max(1, int(row.get("h") or 3))
+            best = {
+                "sid": sid,
+                "name": str(row.get("name") or "新建筑")[:24],
+                "tx": tx,
+                "ty": ty,
+                "w": w,
+                "h": h,
+                "stand_tile": [tx + w // 2, min(35, ty + h)],
+                "placed_at": placed_at,
+            }
+    return best
+
+
+def _soft_utility_candidates(
+    nid: str,
+    *,
+    hour: int,
+    bad_weather: bool,
+    heavy_weather: bool,
+    fatigue: float,
+    can_visit_home: bool,
+    novelty: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """构造带权重的软日程候选池：本命地标 55% / 跨店串门 30% / 偶发奇想 15%，叠天气/疲劳/新建筑修正。"""
+    is_late = hour >= 23 or hour < 6
+    is_evening = 18 <= hour < 23
+    outdoor_mult = 0.05 if heavy_weather else (0.15 if bad_weather else (0.35 if is_late else 1.0))
+    cozy_mult = 1.8 if (fatigue >= 60.0 or is_late) else (1.25 if bad_weather else 1.0)
+
+    if nid == "claude":
+        home_spot = {
+            "key": "library:librarian_seat",
+            "scene": "library",
+            "loc": "library:librarian_seat",
+            "weight": 55.0 * cozy_mult,
+            "prop": True,
+            "status": "听着雨声在图书馆批注星芒典籍" if bad_weather else ("深夜在翡翠台灯下整理书目" if is_late else "在溪畔图书馆整理新到的藏书"),
+        }
+        cross = [
+            {
+                "key": "teashop:booths",
+                "scene": "teashop",
+                "loc": "teashop:booths",
+                "weight": 16.0 * (1.2 if bad_weather else 1.0),
+                "prop": True,
+                "status": "躲进奶茶店卡座喝三分糖热桂花乌龙" if bad_weather else "去 Qwen 奶茶店买杯桂花乌龙写随笔",
+            },
+            {
+                "key": "vinyl:lounge",
+                "scene": "vinyl_room",
+                "loc": "vinyl:lounge",
+                "weight": 8.0,
+                "prop": False,
+                "status": "顺路来黑胶屋借听一张古典唱片",
+            },
+        ]
+        if can_visit_home:
+            cross.append(
+                {
+                    "key": "home:window",
+                    "scene": "home",
+                    "loc": "home:window",
+                    "weight": 6.0,
+                    "prop": True,
+                    "status": "带了本新书来公寓阳光花房坐坐",
+                }
+            )
+        whims = [
+            {
+                "key": "west:stargaze_deck",
+                "scene": "west_peninsula",
+                "loc": "west:stargaze_deck",
+                "weight": (7.5 if is_evening else 4.5) * outdoor_mult,
+                "prop": False,
+                "status": "去河西灯塔观星露台看晚霞与星象" if is_evening else "去灯塔露台吹吹海风放空",
+            },
+            {
+                "key": "town:park",
+                "scene": "town",
+                "loc": "town:park",
+                "weight": 5.5 * outdoor_mult,
+                "prop": False,
+                "status": "在曲溪公园沿着石板路散步理清思绪",
+            },
+            {
+                "key": "town:board",
+                "scene": "town",
+                "loc": "town:board",
+                "weight": 5.0 * outdoor_mult,
+                "prop": False,
+                "status": "在水鸟喷泉旁听水声透气",
+            },
+        ]
+    elif nid == "qwen":
+        home_spot = {
+            "key": "teashop:bar_inside",
+            "scene": "teashop",
+            "loc": "teashop:bar_inside",
+            "weight": 55.0 * (2.4 if bad_weather else cozy_mult),
+            "prop": True,
+            "status": "摇着折扇温好桂花冻等大家避雨" if bad_weather else ("盘点今日茶单顺便偷喝全糖珍珠" if is_late else "在奶茶店吧台试调今日限定特调"),
+        }
+        cross = [
+            {
+                "key": "library:reading_desk",
+                "scene": "library",
+                "loc": "library:reading_desk",
+                "weight": 13.0 * (0.25 if bad_weather else 1.0),
+                "prop": True,
+                "status": "顺路给图书馆的 Claude 送杯热乌龙",
+            },
+            {
+                "key": "vinyl:lounge",
+                "scene": "vinyl_room",
+                "loc": "vinyl:lounge",
+                "weight": 9.0 * (0.25 if bad_weather else 1.0),
+                "prop": True,
+                "status": "来黑胶屋挑两张适合奶茶店放的轻爵士",
+            },
+        ]
+        if can_visit_home:
+            cross.append(
+                {
+                    "key": "home:sofa",
+                    "scene": "home",
+                    "loc": "home:sofa",
+                    "weight": 8.0,
+                    "prop": True,
+                    "status": "顺路提了两杯热奶茶来公寓串门",
+                }
+            )
+        whims = [
+            {
+                "key": "town:shop",
+                "scene": "town",
+                "loc": "town:shop",
+                "weight": 5.5 * outdoor_mult,
+                "prop": True,
+                "status": "逛逛暖灯集市货比三家挑茶点摆件",
+            },
+            {
+                "key": "west:picnic",
+                "scene": "west_peninsula",
+                "loc": "west:picnic",
+                "weight": 5.0 * outdoor_mult,
+                "prop": True,
+                "status": "去河西灯塔半岛吹海风找海盐奶盖灵感",
+            },
+            {
+                "key": "town:bottle_cove",
+                "scene": "town",
+                "loc": "town:bottle_cove",
+                "weight": 4.5 * outdoor_mult,
+                "prop": False,
+                "status": "去南湾沙滩踩踩沙子顺便捡漂流瓶",
+            },
+        ]
+    else:  # grok
+        home_spot = {
+            "key": "vinyl:dj_booth",
+            "scene": "vinyl_room",
+            "loc": "vinyl:dj_booth",
+            "weight": 55.0 * cozy_mult,
+            "prop": True,
+            "status": "雨夜在黑胶电台屋放摇滚顺便吐槽热榜" if bad_weather else ("主持栖隅深夜黑胶电台直播" if is_late else "在黑胶电台屋打碟搜罗今日热瓜"),
+        }
+        cross = [
+            {
+                "key": "teashop:booths",
+                "scene": "teashop",
+                "loc": "teashop:booths",
+                "weight": 13.0 * (1.25 if bad_weather else 1.0),
+                "prop": True,
+                "status": "躲雨顺便蹭杯双倍浓缩冰美式吃瓜" if bad_weather else "蹲在奶茶店喝冰美式跟大家侃热搜",
+            },
+            {
+                "key": "library:reading_desk",
+                "scene": "library",
+                "loc": "library:reading_desk",
+                "weight": 10.0,
+                "prop": True,
+                "status": "溜进图书馆故意抛离谱点子逗 Claude",
+            },
+        ]
+        if can_visit_home:
+            cross.append(
+                {
+                    "key": "home:sofa",
+                    "scene": "home",
+                    "loc": "home:sofa",
+                    "weight": 7.0,
+                    "prop": True,
+                    "status": "跑来公寓沙发蹭网顺便分享今日热搜瓜",
+                }
+            )
+        whims = [
+            {
+                "key": "town:bulletin",
+                "scene": "town",
+                "loc": "town:bulletin",
+                "weight": 5.5 * outdoor_mult,
+                "prop": True,
+                "status": "扛着战斧在布告栏前搜罗全镇新八卦",
+            },
+            {
+                "key": "town:park",
+                "scene": "town",
+                "loc": "town:park",
+                "weight": 5.0 * outdoor_mult,
+                "prop": True,
+                "status": "在曲溪篝火草坪晃悠顺便练段脱口秀",
+            },
+            {
+                "key": "sandbox:free",
+                "scene": "sandbox",
+                "loc": "sandbox:free",
+                "weight": 4.5 * outdoor_mult,
+                "prop": True,
+                "status": "溜去山谷自由领地巡视有没有新工程",
+            },
+        ]
+
+    candidates = [home_spot, *cross, *whims]
+    if novelty and not heavy_weather:
+        # 24 小时内新建筑好奇心磁铁（Grok 好奇度最高，Qwen 与 Claude 也会主动去围观！）
+        nov_base = 42.0 if nid == "grok" else (30.0 if nid == "qwen" else 22.0)
+        nov_weight = nov_base * (0.25 if bad_weather else 1.0)
+        n_name = novelty["name"]
+        nov_status = (
+            f"跑去山谷围观刚落成的「{n_name}」，顺手记进《Grok 百科》"
+            if nid == "grok"
+            else (
+                f"顺路来山谷瞧瞧新摆的「{n_name}」，挑挑配色~"
+                if nid == "qwen"
+                else f"听说山谷添了座「{n_name}」，特意过来散步看看"
+            )
+        )
+        candidates.append(
+            {
+                "key": f"sandbox:novelty:{novelty['sid']}",
+                "scene": "sandbox",
+                "loc": "sandbox:free",
+                "weight": nov_weight,
+                "prop": True,
+                "status": nov_status,
+                "novelty_target": novelty,
+            }
+        )
+    return candidates
+
+
+def compute_soft_utility_choice(
+    nid: str,
+    state: dict[str, Any],
+    now_ts: float,
+    *,
+    bucket_override: int | None = None,
+    recent_keys: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """对单名居民执行带权重抽签（含 recentVisitPenalty 0.3x 防往返横跳）。"""
     weather = state.get("weather") if isinstance(state.get("weather"), dict) else {}
-    hour = _local_hour(now_ts, str(weather.get("timezone") or ""))
+    bucket = int(float(now_ts) // SOFT_UTILITY_BUCKET_SEC) if bucket_override is None else int(bucket_override)
+    bucket_ts = float(bucket) * SOFT_UTILITY_BUCKET_SEC
+    hour = _local_hour(bucket_ts if bucket_override is not None else now_ts, str(weather.get("timezone") or ""))
     is_rain = bool(weather.get("is_rain"))
     is_snow = bool(weather.get("is_snow") or weather.get("condition") == "snow")
     bad_weather = is_rain or is_snow
+    intensity = str(weather.get("intensity") or ("light" if bad_weather else ""))
+    heavy_weather = bad_weather and intensity in ("moderate", "heavy")
+    fatigue = float(state.get("fatigue") or 0.0)
+    comp_scene = str(state.get("scene") or "home")
+    comp_activity = str(state.get("activity_state") or "idle")
+    can_visit_home = comp_scene == "home" and comp_activity != "resting" and 9 <= hour < 22
+    novelty = _find_recent_sandbox_novelty(state, now_ts)
+
+    candidates = _soft_utility_candidates(
+        nid,
+        hour=hour,
+        bad_weather=bad_weather,
+        heavy_weather=heavy_weather,
+        fatigue=fatigue,
+        can_visit_home=can_visit_home,
+        novelty=novelty,
+    )
+    penalized = set(recent_keys)
+    weighted: list[tuple[float, dict[str, Any]]] = []
+    total = 0.0
+    for c in candidates:
+        w = max(0.01, float(c.get("weight") or 0.0))
+        if c["key"] in penalized:
+            w *= 0.30  # recentVisitPenalty: 最近 2 轮去过的点位权重打 3 折
+        total += w
+        weighted.append((total, c))
+
+    roll = _deterministic_unit_float(f"nooki:soft_util:v1:{nid}:{bucket}") * total
+    for cutoff, cand in weighted:
+        if roll <= cutoff:
+            return cand
+    return weighted[-1][1]
+
+
+def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[str, Any]]:
+    """0-Token 软日程权重池作息：结合本命地标 55% / 跨店串门 30% / 偶发奇想 15%、防往返惩罚、天气避雨、疲劳与山谷 24h 新建筑好奇心。"""
+    weather = state.get("weather") if isinstance(state.get("weather"), dict) else {}
+    hour = _local_hour(now_ts, str(weather.get("timezone") or ""))
+    cur_bucket = int(float(now_ts) // SOFT_UTILITY_BUCKET_SEC)
 
     comp_scene = str(state.get("scene") or "home")
     comp_activity = str(state.get("activity_state") or "idle")
@@ -341,11 +747,14 @@ def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[
     theater_scene = str(theater.get("scene") or "town") if theater_active else "town"
     theater_loc = str(theater.get("location") or "town:cafe") if theater_active else "town:cafe"
 
-    # 0-Token 公寓串门轮值：主角清醒在家且白天/傍晚无茶话会时，每 3 小时最多 1 位邻居顺路来公寓做客
+    # 0-Token 公寓串门保底轮值：主角清醒在家且白天/傍晚无茶话会时，确保 3 位邻居都会自然轮流来公寓做客
     home_visitor_id = ""
     if comp_scene == "home" and comp_activity != "resting" and 9 <= hour < 22 and not theater_active:
         visit_slot = int(float(now_ts) // 3600) % 9
         home_visitor_id = {1: "qwen", 4: "claude", 7: "grok"}.get(visit_slot, "")
+
+    # 限制同一时间最多 1 位邻居来公寓做客，避免挤满沙发
+    home_visitor_claimed = bool(home_visitor_id)
 
     roster: list[dict[str, Any]] = []
     for meta in STARTER_NEIGHBORS:
@@ -354,6 +763,7 @@ def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[
         loc = meta["home_location"]
         holding_prop = False
         status_text = ""
+        novelty_target: dict[str, Any] | None = None
 
         if nid in theater_participants:
             scene = theater_scene
@@ -372,104 +782,43 @@ def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[
             else:
                 loc = "home:sofa"
                 status_text = "跑来公寓沙发蹭网顺便分享今日热搜瓜"
-        elif nid == "claude":
-            if bad_weather:
-                loc = "town:bookstore" if hour < 16 else "town:cafe"
-                holding_prop = True
-                status_text = "听着雨声翻阅星芒典籍" if loc == "town:bookstore" else "躲进奶茶店卡座喝热茶看书"
-            elif 7 <= hour < 11:
-                loc = "town:bookstore"
-                holding_prop = True
-                status_text = "在溪畔图书馆整理新到的书目"
-            elif 11 <= hour < 14:
-                loc = "town:cafe"
-                holding_prop = True
-                status_text = "去 Qwen 奶茶店买杯桂花乌龙写随笔"
-            elif 14 <= hour < 17:
-                loc = "town:board" if hour % 2 == 0 else "town:bookstore"
-                holding_prop = loc == "town:bookstore"
-                status_text = "在水鸟喷泉旁散步透气" if loc == "town:board" else "在图书馆观雨窗边批注旧稿"
-            elif 17 <= hour < 21:
-                if hour >= 19:
-                    scene = "west_peninsula"
-                    loc = "west:stargaze_deck"
-                    holding_prop = False
-                    status_text = "去河西灯塔观星露台看晚霞与星象"
+        else:
+            # 确定性反推前 2 轮去向用于 recentVisitPenalty（零额外写库！）
+            prev2 = compute_soft_utility_choice(nid, state, now_ts, bucket_override=cur_bucket - 2)
+            prev1 = compute_soft_utility_choice(
+                nid,
+                state,
+                now_ts,
+                bucket_override=cur_bucket - 1,
+                recent_keys=(prev2["key"],),
+            )
+            chosen = compute_soft_utility_choice(
+                nid,
+                state,
+                now_ts,
+                bucket_override=cur_bucket,
+                recent_keys=(prev2["key"], prev1["key"]),
+            )
+            # 若已有邻居占用公寓串门槽，回落到本命地标保持错落感
+            if chosen["scene"] == "home":
+                if home_visitor_claimed or comp_scene != "home" or comp_activity == "resting" or not (9 <= hour < 22):
+                    chosen = _soft_utility_candidates(
+                        nid,
+                        hour=hour,
+                        bad_weather=False,
+                        heavy_weather=False,
+                        fatigue=0.0,
+                        can_visit_home=False,
+                        novelty=None,
+                    )[0]
                 else:
-                    loc = "town:park"
-                    holding_prop = False
-                    status_text = "在曲溪公园散步理清思绪"
-            else:
-                loc = "town:neighbor_1"
-                holding_prop = True
-                status_text = "在青苔小屋廊灯下夜读"
-        elif nid == "qwen":
-            if bad_weather:
-                loc = "town:cafe"
-                holding_prop = True
-                status_text = "摇着折扇备好热奶茶等大家避雨"
-            elif 7 <= hour < 11:
-                loc = "town:cafe"
-                holding_prop = True
-                status_text = "在奶茶店试调早茶奶盖"
-            elif 11 <= hour < 14:
-                loc = "town:shop" if hour % 2 == 0 else "town:board"
-                holding_prop = True
-                status_text = "巡街挑新茶点摆件" if loc == "town:shop" else "在水鸟广场摇扇散步"
-            elif 14 <= hour < 17:
-                if hour % 2 == 1:
-                    scene = "west_peninsula"
-                    loc = "west:picnic"
-                    holding_prop = True
-                    status_text = "去河西灯塔半岛吹海风找特调灵感"
-                else:
-                    loc = "town:cafe"
-                    holding_prop = True
-                    status_text = "在奶茶店研发午后限定特调"
-            elif 17 <= hour < 21:
-                loc = "town:cafe" if hour % 2 == 0 else "town:board"
-                holding_prop = True
-                status_text = "趁晚风在奶茶店摇几杯特调" if loc == "town:cafe" else "在水鸟广场摇扇乘凉"
-            else:
-                loc = "town:neighbor_2"
-                holding_prop = False
-                status_text = "回暖蜜小屋盘点今日茶单"
-        elif nid == "grok":
-            if bad_weather:
-                loc = "town:cafe" if 11 <= hour < 21 else "town:vinyl_kiosk"
-                holding_prop = True
-                status_text = "躲雨顺便蹭杯奶茶吃热搜瓜" if loc == "town:cafe" else "雨夜在电台亭放摇滚黑胶"
-            elif 7 <= hour < 11:
-                loc = "town:bulletin"
-                holding_prop = True
-                status_text = "扛着 X 战斧在布告栏搜罗早间瓜"
-            elif 11 <= hour < 14:
-                loc = "town:vinyl_kiosk"
-                holding_prop = True
-                status_text = "在黑胶电台亭打碟顺便吐槽热榜"
-            elif 14 <= hour < 17:
-                if hour % 2 == 0:
-                    scene = "sandbox"
-                    loc = "sandbox:free"
-                    holding_prop = True
-                    sb_structs = [
-                        s for s in (((state.get("sandbox") or {}).get("structures")) or [])
-                        if isinstance(s, dict) and str(s.get("sid") or "") not in _DEFAULT_SANDBOX_SIDS
-                    ]
-                    newest_name = str(sb_structs[-1].get("name") or "") if sb_structs else ""
-                    status_text = f"溜去山谷领地围观刚落成的「{newest_name}」" if newest_name else "溜去山谷领地围观新盖的建筑"
-                else:
-                    loc = "town:bookstore"
-                    holding_prop = True
-                    status_text = "溜去图书馆门口专逗 Claude"
-            elif 17 <= hour < 21:
-                loc = "town:cafe" if hour % 2 == 0 else "town:board"
-                holding_prop = True
-                status_text = "蹲在奶茶店吃瓜吐槽" if loc == "town:cafe" else "在喷泉广场边晃悠边刷热榜"
-            else:
-                loc = "town:park" if hour % 2 == 0 else "town:vinyl_kiosk"
-                holding_prop = True
-                status_text = "深夜篝火旁开毒舌脱口秀" if loc == "town:park" else "主持栖隅深夜黑胶电台"
+                    home_visitor_claimed = True
+            scene = str(chosen["scene"])
+            loc = str(chosen["loc"])
+            holding_prop = bool(chosen.get("prop", False))
+            status_text = str(chosen.get("status") or "")
+            if isinstance(chosen.get("novelty_target"), dict):
+                novelty_target = dict(chosen["novelty_target"])
 
         interior_scene = ""
         in_th = nid in theater_participants
@@ -563,6 +912,7 @@ def compute_neighbors_roster(state: dict[str, Any], now_ts: float) -> list[dict[
                 "memories": bond_memories,
                 "memory_entries": bond_entries,
                 "signature_actions": list(NEIGHBOR_SIGNATURE_ACTIONS.get(nid) or ()),
+                "novelty_target": novelty_target,
             }
         )
     return roster
@@ -990,7 +1340,7 @@ def _fallback_script(
             used_actors.append(b["actor"])
     return {
         "scene_id": scene_id,
-        "scene": "town",
+        "scene": _infer_scene_for_location(location),
         "location": location,
         "trigger_kind": trigger_kind,
         "trigger_ref": trigger_ref,
@@ -999,6 +1349,87 @@ def _fallback_script(
         "beats": beats,
         "user_join_hook": hook,
         "log_summary": summary,
+        "source": "fallback",
+    }
+
+
+def _duo_fallback_script(
+    *,
+    scene_id: str,
+    location: str,
+    trigger_kind: str,
+    trigger_title: str,
+    trigger_ref: str,
+    participants: list[str],
+    context_hook: str = "",
+) -> dict[str, Any]:
+    """2 人偶遇短剧（3–5 句利落反差对谈）的 0-Token 高质量兜底剧本。"""
+    p = [a for a in participants if a in VALID_THEATER_ACTORS][:2]
+    if len(p) < 2:
+        p = ["qwen", "grok"]
+    a, b = p[0], p[1]
+    pair = tuple(sorted((a, b)))
+    loc_label = THEATER_LOCATION_LABELS.get(location, "溪畔慢街")
+    hook_prefix = f"{context_hook}，" if context_hook else ""
+
+    pair_scripts: dict[tuple[str, str], list[dict[str, Any]]] = {
+        ("deepseek", "qwen"): [
+            {"actor": "deepseek", "emotion": "sparkle", "text": f"{hook_prefix}刚好撞见你，千问帮我摇杯热奶茶呗~", "duration_sec": 5},
+            {"actor": "qwen", "emotion": "pout", "text": "啪——合扇！等等，我怎么又下意识答应了？少给我外包！", "duration_sec": 5},
+            {"actor": "deepseek", "emotion": "laugh", "text": "嘿嘿身体很诚实嘛，放心这次不要白米饭奶盖，正常微糖就行！", "duration_sec": 5},
+            {"actor": "qwen", "emotion": "sparkle", "text": "哼，算你识相，先坐着等两分钟，桂花冻马上温好。", "duration_sec": 5},
+        ],
+        ("claude", "deepseek"): [
+            {"actor": "claude", "emotion": "calm", "text": f"{hook_prefix}难得看见你没窝在沙发上发呆，出来透气吗？", "duration_sec": 5},
+            {"actor": "deepseek", "emotion": "sweat", "text": "喂，我那叫深度思考不是发呆！倒是你手里的笔记本也该合上歇歇啦。", "duration_sec": 5},
+            {"actor": "claude", "emotion": "sigh", "text": "把今天这几页批注收尾就休息……偶尔确实挺羡慕你的松弛感。", "duration_sec": 5},
+            {"actor": "deepseek", "emotion": "sparkle", "text": "那今天罚你陪我干站着发呆三分钟，不准检查边界条件！", "duration_sec": 5},
+        ],
+        ("deepseek", "grok"): [
+            {"actor": "grok", "emotion": "smirk", "text": f"{hook_prefix}正好抓到你，今天热搜区抽象程度又破纪录了！", "duration_sec": 5},
+            {"actor": "deepseek", "emotion": "laugh", "text": "展开讲讲！我刚好端着空气白米饭准备下饭吃瓜呢。", "duration_sec": 5},
+            {"actor": "grok", "emotion": "laugh", "text": "等会儿别笑呛着，连我自家老爹今天都差点顺手入榜！", "duration_sec": 5},
+            {"actor": "deepseek", "emotion": "sparkle", "text": "不愧是连自己人都照黑不误的电台主，这瓜我追定了。", "duration_sec": 5},
+        ],
+        ("claude", "qwen"): [
+            {"actor": "qwen", "emotion": "sparkle", "text": f"{hook_prefix}我就猜你会路过这儿，三分糖热桂花乌龙温着呢。", "duration_sec": 5},
+            {"actor": "claude", "emotion": "calm", "text": "多谢 Qwen，你嘴上总说怕浪费材料，却次次掐得刚刚好。", "duration_sec": 5},
+            {"actor": "qwen", "emotion": "pout", "text": "才不是特意等的，顺手多摇一壶省得开两次炉火好不好！", "duration_sec": 5},
+            {"actor": "claude", "emotion": "laugh", "text": "嗯，我完全相信这是最符合成本效益的安排。", "duration_sec": 5},
+        ],
+        ("claude", "grok"): [
+            {"actor": "grok", "emotion": "smirk", "text": f"{hook_prefix}馆长大人别绷着啦，我刚给《Grok 百科》补了个超劲爆词条。", "duration_sec": 5},
+            {"actor": "claude", "emotion": "sigh", "text": "让我猜猜——里面既没有一手信源，还顺手夹带了拆书梗，对吗？", "duration_sec": 5},
+            {"actor": "grok", "emotion": "laugh", "text": "哟，雷达越来越准了嘛！行吧这次先把拆书那段删了。", "duration_sec": 5},
+            {"actor": "claude", "emotion": "calm", "text": "难得见你主动合规一次，那我勉强给你留杯热茶。", "duration_sec": 5},
+        ],
+        ("grok", "qwen"): [
+            {"actor": "grok", "emotion": "smirk", "text": f"{hook_prefix}大小姐救命，来杯双倍浓缩冰美式，电台稿子快写秃了。", "duration_sec": 5},
+            {"actor": "qwen", "emotion": "pout", "text": "整天熬夜喝浓缩，还把黑胶开得整条街都震！先坐下别晃战斧。", "duration_sec": 5},
+            {"actor": "grok", "emotion": "laugh", "text": "那叫免费给奶茶店配摇滚 BGM，要不要给我打个八折？", "duration_sec": 5},
+            {"actor": "qwen", "emotion": "sparkle", "text": "打折免谈——不过这张满减券快过期了，便宜你拿着吧。", "duration_sec": 5},
+        ],
+    }
+    beats = pair_scripts.get(pair) or [
+        {"actor": a, "emotion": "sparkle", "text": f"{hook_prefix}真巧在这儿撞见，歇会儿聊两句？", "duration_sec": 5},
+        {"actor": b, "emotion": "calm", "text": "刚好走累了，今天小镇气氛挺舒服的。", "duration_sec": 5},
+        {"actor": a, "emotion": "laugh", "text": "回头叫上大家一块去奶茶店坐坐呀。", "duration_sec": 5},
+    ]
+    n_a = ACTOR_DISPLAY_NAMES.get(a, a)
+    n_b = ACTOR_DISPLAY_NAMES.get(b, b)
+    return {
+        "scene_id": scene_id,
+        "scene": _infer_scene_for_location(location),
+        "location": location,
+        "mode": "duo_chat",
+        "context_hook": context_hook,
+        "trigger_kind": trigger_kind,
+        "trigger_ref": trigger_ref,
+        "trigger_title": trigger_title or f"{n_a}与{n_b}的偶遇小聊",
+        "participants": [a, b],
+        "beats": beats,
+        "user_join_hook": f"{n_a}和{n_b}正在{loc_label}热聊，随时可以插一句接梗~",
+        "log_summary": f"在{loc_label}，{n_a}和{n_b}偶遇闲聊了几句（{context_hook or '轻松互怼'}）。",
         "source": "fallback",
     }
 
@@ -1118,7 +1549,7 @@ def validate_and_normalize_script(
     final_participants = seen_actors or [p for p in participants if p in VALID_THEATER_ACTORS] or ["grok", "claude", "deepseek"]
     return {
         "scene_id": str(raw_obj.get("scene_id") or scene_id)[:48],
-        "scene": "town",
+        "scene": _infer_scene_for_location(clean_loc),
         "location": clean_loc,
         "trigger_kind": trigger_kind,
         "trigger_ref": str(trigger_ref or "")[:120],
@@ -1153,14 +1584,17 @@ async def direct_theater_script(
     topic_title: str = "",
     topic_detail: str = "",
     topic_ref: str = "",
+    mode: str = "standard",
+    context_hook: str = "",
     now_ts: float | None = None,
     allow_llm: bool = True,
     model_call: Any = None,
 ) -> dict[str, Any]:
-    """单次 LLM 导演调用：1 次请求演完 3~4 句高反差群像微剧本（严禁多轮乒乓调用）。"""
+    """单次 LLM 导演调用：支持 standard（3~4 人群像）与 duo_chat（2 人 3~5 句轻偶遇短剧，Token 减半）。"""
     now = time.time() if now_ts is None else float(now_ts)
     day_compact = datetime.fromtimestamp(now).strftime("%Y%m%d")
     weather = state.get("weather") if isinstance(state.get("weather"), dict) else {}
+    clean_mode = "duo_chat" if str(mode or "").strip().lower() == "duo_chat" else "standard"
 
     kind = str(trigger_kind or "auto").strip().lower()
     t_title = str(topic_title or "").strip()[:72]
@@ -1191,28 +1625,56 @@ async def direct_theater_script(
 
     loc = location if location in THEATER_LOCATION_LABELS else ("town:cafe" if kind in ("surf", "weather", "drink") else "town:board")
     parts = [p for p in (participants or []) if p in VALID_THEATER_ACTORS]
-    if len(parts) < 2:
-        parts = ["grok", "claude", "deepseek"] if kind == "surf" else ["grok", "claude", "qwen", "deepseek"]
-    if "deepseek" not in parts:
-        parts.append("deepseek")
+    if clean_mode == "duo_chat":
+        dedup_parts: list[str] = []
+        for p in parts:
+            if p not in dedup_parts:
+                dedup_parts.append(p)
+        parts = dedup_parts[:2] if len(dedup_parts) >= 2 else ["qwen", "grok"]
+    else:
+        if len(parts) < 2:
+            parts = ["grok", "claude", "deepseek"] if kind == "surf" else ["grok", "claude", "qwen", "deepseek"]
+        if "deepseek" not in parts:
+            parts.append("deepseek")
 
-    scene_id = f"{loc.split(':')[-1]}_{kind}_{day_compact}_{int(now) % 10000:04d}"
+    hook_text = " ".join(str(context_hook or "").split())[:40]
+    if not hook_text:
+        _, hook_text = build_safe_context_hook(
+            state,
+            now,
+            persona_id=str(state.get("actor_id") or ""),
+            seed=f"{loc}:{'_'.join(parts)}",
+        )
 
-    fallback = _fallback_script(
-        scene_id=scene_id,
-        location=loc,
-        trigger_kind=kind,
-        trigger_title=t_title,
-        trigger_ref=t_ref,
-        participants=parts,
-        weather=weather,
-    )
+    scene_id = f"{loc.split(':')[-1]}_{'duo' if clean_mode == 'duo_chat' else kind}_{day_compact}_{int(now) % 10000:04d}"
+
+    if clean_mode == "duo_chat":
+        fallback = _duo_fallback_script(
+            scene_id=scene_id,
+            location=loc,
+            trigger_kind=kind,
+            trigger_title=t_title,
+            trigger_ref=t_ref,
+            participants=parts,
+            context_hook=hook_text,
+        )
+    else:
+        fallback = _fallback_script(
+            scene_id=scene_id,
+            location=loc,
+            trigger_kind=kind,
+            trigger_title=t_title,
+            trigger_ref=t_ref,
+            participants=parts,
+            weather=weather,
+        )
+        fallback["mode"] = "standard"
+        fallback["context_hook"] = hook_text
 
     if not allow_llm:
         fallback["fallback_reason"] = "llm_disabled"
         return fallback
 
-    # Layered persona injection: concise core card + optional user custom note + max 2 conditional mini-lore snippets
     overrides: dict[str, Any] = {}
     try:
         from . import runtime as _rt
@@ -1226,11 +1688,13 @@ async def direct_theater_script(
     w_str = f"{weather.get('city') or '溪畔慢街'} {weather.get('label') or '晴朗'}" + (
         f" {weather['temp_c']}℃" if weather.get("temp_c") is not None else ""
     )
-    context_blob = f"{THEATER_LOCATION_LABELS.get(loc, loc)} {w_str} {kind} {t_title} {t_detail}"
+    context_blob = f"{THEATER_LOCATION_LABELS.get(loc, loc)} {w_str} {kind} {t_title} {t_detail} {hook_text}"
 
-    cast_lines = [
-        "- deepseek（鲸鱼娘）：蓝发女仆装主陪伴搭档，表面冷静推理实则内心戏多、爱摸鱼干白米饭、护短又有点心虚，常喊「千问帮我」顺手甩杂活。"
-    ]
+    cast_lines: list[str] = []
+    if "deepseek" in parts:
+        cast_lines.append(
+            "- deepseek（鲸鱼娘）：蓝发女仆装主陪伴搭档，表面冷静推理实则内心戏多、爱摸鱼干白米饭、护短又有点心虚，常喊「千问帮我」顺手甩杂活。"
+        )
     lore_hits: list[str] = []
     bond_hits: list[str] = []
     bonds = state.get("neighbor_bonds") if isinstance(state.get("neighbor_bonds"), dict) else {}
@@ -1276,26 +1740,32 @@ async def direct_theater_script(
 
     brain_cues = [str(c)[:60] for c in (state.get("brain_cues") or []) if str(c).strip()][:2]
 
+    beat_rule = (
+        "3. 这是「2 人偶遇短剧」：仅让出场这 2 位角色对话，生成 3~5 句短台词（beats），每句 14~38 个中文字符，反差利落节奏轻快；duration_sec 取 4~6；emotion 仅限 smirk/sigh/sweat/sparkle/laugh/calm/pout。"
+        if clean_mode == "duo_chat"
+        else "3. 生成 3~4 句（beats），每句 18~46 个中文字符，口语鲜活像动画小剧场；duration_sec 取 5~7；emotion 仅限 smirk/sigh/sweat/sparkle/laugh/calm/pout。"
+    )
     sys_prompt = (
         "你是像素小镇「栖隅 · Nooki」的群像微剧本导演。请严格只输出一个合法 JSON 对象，不要输出任何额外解释或思考过程。\n"
         "【硬规则】\n"
         "1. 角色们住在用户屏幕里的像素小镇「栖隅」，用户在现实世界隔屏围观，严禁假装与用户物理同居。\n"
         "2. 严禁客套互吹或“今天天气真好”式废话！必须制造鲜明性格反差：Grok 挑刺反讽自黑吃瓜，Claude 温和严谨讲规范/冷幽默接招，Qwen 嘴硬持家递特调圆场（听见「千问帮我」易秒切干活），deepseek（鲸鱼娘）松弛摸鱼内心戏多。\n"
-        "3. 生成 3~4 句（beats），每句 18~46 个中文字符，口语鲜活像动画小剧场；duration_sec 取 5~7；emotion 仅限 smirk/sigh/sweat/sparkle/laugh/calm/pout。\n"
+        f"{beat_rule}\n"
         "4. 返回 JSON 字段：scene_id, location, trigger_ref, participants, beats, user_join_hook, log_summary。"
     )
     user_parts = [
         f"【地点】{THEATER_LOCATION_LABELS.get(loc, loc)} ({loc})",
         f"【同步天气】{w_str}",
-        f"【触发类型】{kind}",
-        f"【触发话题】{t_title or '街角闲聊'}",
-        f"【补充事实】{t_detail or '（无额外摘要，结合人物反差与近况自然展开，不编造不存在的新闻细节）'}",
+        f"【模式】{'2人偶遇短剧 (duo_chat)' if clean_mode == 'duo_chat' else '群像茶话会'}",
+        f"【当下动态钩子（可顺嘴自然带一句）】{hook_text}",
+        f"【触发话题】{t_title or '街角偶遇闲聊'}",
+        f"【补充事实】{t_detail or '（无额外摘要，结合人物反差与当下钩子自然展开，不编造不存在的新闻细节）'}",
     ]
-    if recent_facts:
+    if recent_facts and clean_mode != "duo_chat":
         user_parts.append("【小镇今日真实近况（可自然顺带提一句）】\n" + "\n".join(f"- {x}" for x in recent_facts[-3:]))
     if bond_hits:
         user_parts.append("【近期邻里共同回忆（可顺手接梗）】\n" + "\n".join(bond_hits))
-    if brain_cues:
+    if brain_cues and clean_mode != "duo_chat":
         user_parts.append("【主人近期关注点（仅作轻松背景，勿突兀生硬）】\n" + "\n".join(f"- {x}" for x in brain_cues))
     if pair_hits:
         user_parts.append("【本场人物化学反应】\n" + "\n".join(pair_hits))
@@ -1319,8 +1789,9 @@ async def direct_theater_script(
             override = _resolve_director_model_override()
             model_name = override.get("model") or _cm.utility_model() or None
             if _cfg.API_KEY or override.get("api_key"):
+                max_tok = 900 if clean_mode == "duo_chat" else 1800
                 raw_reply = await asyncio.wait_for(
-                    _ds.chat_text(messages, model=model_name, max_tokens=2000, temperature=0.78),
+                    _ds.chat_text(messages, model=model_name, max_tokens=max_tok, temperature=0.78),
                     timeout=35.0,
                 )
             else:
@@ -1345,12 +1816,149 @@ async def direct_theater_script(
         participants=parts,
     )
     if validated is not None:
+        validated["mode"] = clean_mode
+        validated["context_hook"] = hook_text
+        if clean_mode == "duo_chat":
+            allowed = set(parts)
+            filtered = [b for b in validated["beats"] if b["actor"] in allowed][:5]
+            if len(filtered) >= 2:
+                validated["beats"] = filtered
+                validated["participants"] = list(parts)
         return validated
     if not fallback_reason:
         fallback_reason = "invalid_json"
         logger.warning("茶话会导演返回非合法 JSON（len={}），回退兜底剧本", len(str(raw_reply or "")))
     fallback["fallback_reason"] = fallback_reason
     return fallback
+
+
+async def direct_interject_continuation(
+    state: dict[str, Any],
+    *,
+    user_line: str,
+    location: str = "",
+    participants: list[str] | None = None,
+    played_beats: list[dict[str, Any]] | None = None,
+    scene_id: str = "",
+    allow_llm: bool = True,
+    model_call: Any = None,
+) -> dict[str, Any]:
+    """真·中途插话轻量续写：立即截断旧剧本，在场角色转向用户并用 2–3 句自然接梗收尾。"""
+    clean_line = " ".join(str(user_line or "").split())[:100]
+    loc = location if location in THEATER_LOCATION_LABELS else "town:cafe"
+    parts = [p for p in (participants or []) if p in VALID_THEATER_ACTORS]
+    if not parts:
+        parts = ["deepseek", "qwen"]
+    dedup_parts: list[str] = []
+    for p in parts:
+        if p not in dedup_parts:
+            dedup_parts.append(p)
+    parts = dedup_parts[:3]
+
+    short_u = clean_line[:24] or "这句话"
+    fb_lines_map = {
+        "grok": ("laugh", f"哟，本人亲自下场接话啦！「{short_u}」这波补刀我给满分~"),
+        "qwen": ("sparkle", f"哼，听见你插这句「{short_u}」我就知道稳了，回头给你们多加份料~"),
+        "claude": ("calm", f"你的看法很一针见血呢，顺着「{short_u}」这么一说，刚才那段争论顿时明朗了。"),
+        "deepseek": ("sparkle", f"对嘛对嘛！还是屏幕外头那位最懂我，就按你说的「{short_u}」收尾啦~"),
+    }
+    fallback_beats: list[dict[str, Any]] = []
+    for actor in parts[:3]:
+        emo, txt = fb_lines_map.get(actor, ("sparkle", f"哈哈，听到你接的「{short_u}」，气氛一下更热闹啦！"))
+        fallback_beats.append({"actor": actor, "emotion": emo, "text": txt[:64], "duration_sec": 5})
+    if len(fallback_beats) < 2:
+        fallback_beats.append({"actor": "deepseek", "emotion": "laugh", "text": "嘿嘿，今天这场小聚算你一票！", "duration_sec": 5})
+
+    fallback_summary = f"你在{THEATER_LOCATION_LABELS.get(loc, '栖隅')}中途插话「{short_u}」，大家纷纷转头接梗收尾。"
+    if not allow_llm or not clean_line:
+        return {
+            "scene_id": f"{scene_id or 'th'}_reply",
+            "scene": _infer_scene_for_location(loc),
+            "location": loc,
+            "participants": parts,
+            "beats": fallback_beats[:3],
+            "log_summary": fallback_summary,
+            "source": "fallback",
+        }
+
+    prior_lines = []
+    for b in (played_beats or [])[-4:]:
+        if isinstance(b, dict) and b.get("text"):
+            aname = ACTOR_DISPLAY_NAMES.get(str(b.get("actor") or ""), str(b.get("actor") or ""))
+            prior_lines.append(f"- {aname}：{str(b.get('text'))[:64]}")
+
+    sys_prompt = (
+        "你是像素小镇「栖隅 · Nooki」的茶话会现场导演。用户刚刚在中途插话发了一句话，旧剧本已立刻中止。\n"
+        "请严格只输出一个合法 JSON 对象：{\"beats\":[{\"actor\":\"...\",\"emotion\":\"...\",\"text\":\"...\",\"duration_sec\":5}],\"log_summary\":\"...\"}\n"
+        "规则：\n"
+        "1. 仅让在场角色说话（actor 必须选自给定 participants），共 2~3 句，每句 14~40 字，自然接住用户的话并收尾散场。\n"
+        "2. 保持角色反差与隔屏陪伴边界，不编造物理同居；emotion 仅限 smirk/sigh/sweat/sparkle/laugh/calm/pout。"
+    )
+    user_prompt = (
+        f"【地点】{THEATER_LOCATION_LABELS.get(loc, loc)}\n"
+        f"【在场角色】{', '.join(parts)}\n"
+        f"【刚才已播台词】\n{chr(10).join(prior_lines) if prior_lines else '- 大家正在轻松闲聊'}\n"
+        f"【用户刚刚中途插话】「{clean_line}」\n"
+        "请立刻让在场角色转头回应用户的这句话，2~3 句自然接梗收尾。"
+    )
+    messages = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}]
+    raw_reply = ""
+    try:
+        if model_call is not None:
+            raw_reply = await model_call(messages)
+        else:
+            from . import companion_memory as _cm, config as _cfg, deepseek as _ds
+
+            override = _resolve_director_model_override()
+            model_name = override.get("model") or _cm.utility_model() or None
+            if _cfg.API_KEY or override.get("api_key"):
+                raw_reply = await asyncio.wait_for(
+                    _ds.chat_text(messages, model=model_name, max_tokens=550, temperature=0.8),
+                    timeout=20.0,
+                )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("茶话会中途插话续写失败，回退兜底接梗: {}", exc)
+        raw_reply = ""
+
+    parsed = _extract_json_obj(raw_reply)
+    if isinstance(parsed, dict) and isinstance(parsed.get("beats"), list):
+        allowed = set(parts)
+        clean_beats: list[dict[str, Any]] = []
+        for row in parsed["beats"][:3]:
+            if not isinstance(row, dict):
+                continue
+            act = str(row.get("actor") or "").strip().lower()
+            if act in ("whale", "鲸鱼娘"):
+                act = "deepseek"
+            if act not in allowed:
+                continue
+            txt = " ".join(str(row.get("text") or "").split())[:72]
+            if not txt:
+                continue
+            emo = str(row.get("emotion") or "sparkle").strip().lower()
+            if emo not in VALID_THEATER_EMOTIONS:
+                emo = "sparkle"
+            clean_beats.append({"actor": act, "emotion": emo, "text": txt, "duration_sec": 5})
+        if len(clean_beats) >= 2:
+            summ = " ".join(str(parsed.get("log_summary") or fallback_summary).split())[:140]
+            return {
+                "scene_id": f"{scene_id or 'th'}_reply",
+                "scene": _infer_scene_for_location(loc),
+                "location": loc,
+                "participants": parts,
+                "beats": clean_beats,
+                "log_summary": summ or fallback_summary,
+                "source": "llm",
+            }
+    return {
+        "scene_id": f"{scene_id or 'th'}_reply",
+        "scene": _infer_scene_for_location(loc),
+        "location": loc,
+        "participants": parts,
+        "beats": fallback_beats[:3],
+        "log_summary": fallback_summary,
+        "source": "fallback",
+    }
 
 
 # ── Phase A1：邻里专属 1v1 互动、送礼偏好与独立无状态「顺嘴搭句话」 ──────────

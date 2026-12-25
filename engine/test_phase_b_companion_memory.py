@@ -184,8 +184,189 @@ class PhaseBCompanionMemoryTests(unittest.IsolatedAsyncioTestCase):
             "companion-diary-card",
             "companion-write-diary",
             "memory-qq-user",
+            "memory-quick-filters",
+            "memory-qf-recent7",
+            "memory-qf-l2",
         ):
             self.assertIn(element_id, html)
+
+    async def test_phase4_8turn_arc_progression_milestone_and_l1_consolidation(self) -> None:
+        from datetime import datetime
+        scope = "desktop:local-user:persona:p_dddddddd"
+        pid = "p_dddddddd"
+        base_ts = datetime(2026, 12, 10, 14, 0, 0).timestamp()
+
+        # Simulate 7 progressive updates on the same project arc: ONLY 1 active L2_arc must survive each turn!
+        stages = [
+            "用户启动了 Nooki v0.3.0 改造项目",
+            "用户的 Nooki v0.3.0 改造卡在像素碰撞箱对齐",
+            "用户修好了 Nooki v0.3.0 四个房间的碰撞箱",
+            "用户完成了 Nooki v0.3.0 Phase 1 居民自由漫游",
+            "用户完成了 Nooki v0.3.0 Phase 2 自发二人茶话会",
+            "用户正在调试 Nooki v0.3.0 Phase 3 全屏白噪音淡出",
+            "用户完成了 Nooki v0.3.0 Phase 3 跨屏微联动",
+        ]
+        for idx, line in enumerate(stages):
+            self.cm.apply_extracted_facts(
+                scope,
+                pid,
+                [{
+                    "text": line,
+                    "type": "event",
+                    "tier": "L2_arc",
+                    "arc_key": "arc:nooki",
+                    "status": "active",
+                    "importance": 4,
+                }],
+                now=base_ts + idx * 3600,
+            )
+            active_arcs = [
+                r for r in self.memory._load()["facts"]
+                if r.get("active", True) and r.get("tier") == "L2_arc" and r.get("arc_key") == "arc:nooki"
+            ]
+            self.assertEqual(len(active_arcs), 1, f"turn {idx + 1} must retain strictly 1 active L2_arc")
+            self.assertEqual(active_arcs[0]["text"], line)
+
+        # Turn 8: Arc resolves -> old active L2 superseded, condensed into 1 L3_milestone!
+        res8 = self.cm.apply_extracted_facts(
+            scope,
+            pid,
+            [{
+                "text": "Nooki v0.3.0 全部四个阶段顺利完结并上线了",
+                "type": "event",
+                "tier": "L2_arc",
+                "arc_key": "arc:nooki",
+                "status": "resolved",
+                "importance": 5,
+            }],
+            now=base_ts + 8 * 3600,
+        )
+        self.assertEqual(len(res8["milestones"]), 1)
+        active_l2 = [
+            r for r in self.memory._load()["facts"]
+            if r.get("active", True) and r.get("tier") == "L2_arc" and r.get("arc_key") == "arc:nooki"
+        ]
+        active_l3 = [
+            r for r in self.memory._load()["facts"]
+            if r.get("active", True) and r.get("tier") == "L3_milestone" and r.get("arc_key") == "arc:nooki"
+        ]
+        self.assertEqual(len(active_l2), 0)
+        self.assertEqual(len(active_l3), 1)
+
+        # L2 idle > 14 days automatically pauses
+        self.cm.apply_extracted_facts(
+            scope,
+            pid,
+            [{"text": "用户最近在备考数据库期中考试", "type": "task", "tier": "L2_arc", "arc_key": "arc:db_exam"}],
+            now=base_ts,
+        )
+        maint = self.cm.maintain_memory_tiers(scope, pid, now=base_ts + 16 * 86400)
+        self.assertEqual(len(maint["paused"]), 1)
+
+        # L1 consolidation merges overlapping fragments & sets superseded_by
+        self.cm.apply_extracted_facts(
+            scope,
+            pid,
+            [
+                {"text": "用户晚上写代码喜欢喝无糖冰美式咖啡", "type": "preference", "tier": "L1_core", "importance": 4},
+                {"text": "用户写代码时偏爱加冰无糖美式咖啡提神", "type": "preference", "tier": "L1_core", "importance": 4},
+            ],
+            now=base_ts,
+        )
+        cons = await self.cm.consolidate_l1_core(scope, pid, force=True, now=base_ts + 100)
+        self.assertFalse(cons["skipped"])
+        self.assertGreaterEqual(cons["merged_groups"], 1)
+        self.assertGreaterEqual(cons["superseded"], 2)
+
+    async def test_phase4_follow_up_hook_capture_single_consume_and_48h_expiry(self) -> None:
+        from datetime import datetime
+        from core import companion_proactive as cp
+
+        orig_pro = cp.STATE_FILE
+        cp.STATE_FILE = self.data_dir / "companion_proactive.json"
+        try:
+            pid = "p_eeeeeeee"
+            day1 = datetime(2026, 12, 24, 20, 0, 0)
+            created = self.cm.capture_turn_follow_ups(pid, "明天下午要开会，好紧张", now_ts=day1.timestamp(), dt=day1)
+            self.assertEqual(len(created), 1)
+            self.assertEqual(created[0]["due_date"], "2026-12-25")
+            self.assertFalse(created[0]["asked"])
+
+            # Day 2: due today -> companion_proactive consumes it ONCE and retires it!
+            day2 = datetime(2026, 12, 25, 15, 0, 0)
+            cp.save_settings(enabled=True, focus_mute=False, cooldown_min=5, quiet_hours="")
+            res = await cp.maybe_speak(
+                pid,
+                trigger="idle_return",
+                focus_active=False,
+                locked=False,
+                now_ts=day2.timestamp(),
+                dt=day2,
+            )
+            self.assertEqual(res["action"], "speak")
+            self.assertEqual(res["trigger"], "follow_up")
+            self.assertIn("开会", res["text"])
+            self.assertTrue(res["follow_up_hook"]["asked"])
+            # Second peek must be None (consumed strictly once!)
+            self.assertIsNone(self.cm.peek_due_follow_up(pid, now_ts=day2.timestamp() + 60, dt=day2))
+
+            # Hook > 48h past due automatically expires and never resurfaces
+            h_old = self.cm.add_follow_up_hook(pid, "提交实验报告", "2026-12-26", now_ts=day2.timestamp(), dt=day2)
+            self.assertIsNotNone(h_old)
+            day_late = datetime(2026, 12, 29, 10, 0, 0)
+            self.assertIsNone(self.cm.peek_due_follow_up(pid, now_ts=day_late.timestamp(), dt=day_late))
+            self.assertEqual(self.cm.list_follow_up_hooks(pid, now_ts=day_late.timestamp(), dt=day_late), [])
+        finally:
+            cp.STATE_FILE = orig_pro
+
+    def test_phase4_sensory_0token_preferences_and_recall_tiers(self) -> None:
+        from datetime import datetime
+        from core import desktop_recall as recall
+
+        scope = "desktop:local-user:persona:p_ffffffff"
+        pid = "p_ffffffff"
+        t0 = datetime(2026, 12, 20, 21, 0, 0).timestamp()
+
+        # 0-Token game hours >= 5h -> auto L2_arc
+        g1 = self.cm.record_sensory_signal(scope, pid, kind="game_session", label="黑神话：悟空", minutes=180, now_ts=t0)
+        self.assertFalse(g1["promoted"])
+        g2 = self.cm.record_sensory_signal(scope, pid, kind="game_session", label="黑神话：悟空", minutes=130, now_ts=t0 + 7200)
+        self.assertTrue(g2["promoted"])
+
+        # 0-Token evening music across 3 distinct evenings -> auto L1_core
+        for d in range(3):
+            dt_ev = datetime(2026, 12, 20 + d, 21, 30, 0)
+            m = self.cm.record_sensory_signal(scope, pid, kind="evening_music", label="周杰伦", now_ts=dt_ev.timestamp(), dt=dt_ev)
+            self.assertEqual(m["promoted"], d == 2)
+
+        # Verify L3 milestone stays 0-Token on casual low-overlap query, and stale >45d L1 adds gentle hint
+        self.cm.apply_extracted_facts(
+            scope,
+            pid,
+            [
+                {"text": "一起通宵修完数据库迁移大功告成", "type": "event", "tier": "L3_milestone", "status": "resolved", "importance": 5},
+                {"text": "用户以前偏爱喝抹茶拿铁", "type": "preference", "tier": "L1_core", "importance": 3},
+            ],
+            now=t0 - 60 * 86400,
+        )
+
+        class _FakeId:
+            persona_id = pid
+            memory_keys = {pid}
+
+        _FakeId.scope = scope
+        sel_casual = recall.select(_FakeId, "抹茶拿铁今天好喝吗", now=t0, exclude_dynamic_l2=True)
+        self.assertIn("时间较久，如提及可用自然确认口吻", sel_casual["related"])
+        self.assertNotIn("数据库迁移", sel_casual["related"])
+        self.assertNotIn("黑神话", sel_casual["related"])
+
+        # Dynamic L2 context carries active L2_arc onto dynamic user tail (Prefix Cache safe!)
+        dyn_l2 = recall.build_dynamic_l2_context(_FakeId, "今晚玩什么游戏", now=t0 + 8000)
+        self.assertIn("黑神话：悟空", dyn_l2)
+
+        # Nostalgia cue unlocks L3 milestone on demand!
+        sel_mem = recall.select(_FakeId, "还记得以前一起修数据库迁移那次里程碑吗", now=t0)
+        self.assertIn("数据库迁移", sel_mem["related"])
 
 
 if __name__ == "__main__":

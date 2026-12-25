@@ -473,6 +473,7 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
   lifeWorldSandboxOp: (payload) => ipcRenderer.invoke('life-world:sandbox-op', payload && typeof payload === 'object' ? payload : {}),
   lifeWorldTheaterTrigger: (payload) => ipcRenderer.invoke('life-world:theater-trigger', payload && typeof payload === 'object' ? payload : {}),
   lifeWorldTheaterInterject: (payload) => ipcRenderer.invoke('life-world:theater-interject', payload && typeof payload === 'object' ? payload : {}),
+  lifeWorldTheaterInterjectReply: (payload) => ipcRenderer.invoke('life-world:theater-interject-reply', payload && typeof payload === 'object' ? payload : {}),
   lifeWorldTheaterDismiss: (payload) => ipcRenderer.invoke('life-world:theater-dismiss', payload && typeof payload === 'object' ? payload : {}),
   lifeWorldTeashopMix: (payload) => ipcRenderer.invoke('life-world:teashop-mix', payload && typeof payload === 'object' ? payload : {}),
   lifeWorldWorldBrainToggle: (payload) => ipcRenderer.invoke('life-world:world-brain-toggle', payload && typeof payload === 'object' ? payload : {}),
@@ -506,6 +507,33 @@ contextBridge.exposeInMainWorld('whaleApp', Object.freeze({
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('companion:game-watch-status', listener);
     return () => ipcRenderer.removeListener('companion:game-watch-status', listener);
+  },
+  onDesktopReaction: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const ALLOWED_TYPES = new Set([
+      'game_exit', 'deep_flow_start', 'deep_flow_end', 'rapid_switch',
+      'media_fullscreen', 'low_battery', 'unlock_welcome', 'sedentary_90m', 'offline_traces',
+    ]);
+    const listener = (_event, payload) => {
+      if (!payload || typeof payload !== 'object' || !ALLOWED_TYPES.has(payload.type)) return;
+      callback({
+        type: payload.type,
+        active: typeof payload.active === 'boolean' ? payload.active : undefined,
+        gameName: boundedText(payload.gameName, 36),
+        category: boundedText(payload.category, 24),
+        durationMin: Number.isFinite(payload.durationMin) ? Number(payload.durationMin) : undefined,
+        minutes: Number.isFinite(payload.minutes) ? Number(payload.minutes) : undefined,
+        awayMinutes: Number.isFinite(payload.awayMinutes) ? Number(payload.awayMinutes) : undefined,
+        count: Number.isFinite(payload.count) ? Number(payload.count) : undefined,
+        batteryPct: Number.isFinite(payload.batteryPct) ? Number(payload.batteryPct) : undefined,
+        plugged: typeof payload.plugged === 'boolean' ? payload.plugged : undefined,
+        shouldGreet: typeof payload.shouldGreet === 'boolean' ? payload.shouldGreet : undefined,
+        shouldSpeak: typeof payload.shouldSpeak === 'boolean' ? payload.shouldSpeak : undefined,
+        ts: Number.isFinite(payload.ts) ? Number(payload.ts) : Date.now(),
+      });
+    };
+    ipcRenderer.on('companion:desktop-reaction', listener);
+    return () => ipcRenderer.removeListener('companion:desktop-reaction', listener);
   },
   onPetFocusMode: (callback) => {
     if (typeof callback !== 'function') return () => {};

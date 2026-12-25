@@ -31,6 +31,8 @@ function createPresenceScheduler(options = {}) {
     notifier = null,
     screenPeek = require('./screen-peek'),
     createPresenceMonitor = require('./companion-presence').createPresenceMonitor,
+    createDesktopSignalTracker = require('./desktop-signals').createDesktopSignalTracker,
+    mediaControl = require('./media-control'),
     now = () => Date.now(),
     every = setInterval,
     clear = clearInterval,
@@ -53,8 +55,53 @@ function createPresenceScheduler(options = {}) {
   let lastGameWatchLabel = '';
   let lastNormalNotifyAt = 0;
   let manualFocusMuted = false;
+  let lastMainHidden = false;
+  let powerListenersBound = false;
+  let schedulerRunning = false;
+  let lastEveningMusicProbeAt = now();
+  let lastReportedEveningArtistKey = '';
 
   const jobs = new Map();
+  const signalTracker = createDesktopSignalTracker({ now });
+
+  function reportSensorySignal(kind, label, minutes = 0) {
+    const clean = String(label || '').trim().slice(0, 36);
+    if (!clean || !isBackendReady()) return;
+    void requestApi('/app/api/companion/memory/sensory-signal', {
+      method: 'POST',
+      timeoutMs: 5000,
+      body: JSON.stringify({
+        persona_id: getPersonaId(),
+        kind,
+        label: clean,
+        minutes: Number(minutes) || 0,
+      }),
+    }).catch(() => {});
+  }
+
+  function broadcastDesktopReaction(ev) {
+    if (!ev || typeof ev !== 'object' || !ev.type) return;
+    if (ev.type === 'game_exit' && ev.gameName && Number(ev.durationMin) > 0) {
+      reportSensorySignal('game_session', ev.gameName, ev.durationMin);
+    }
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('companion:desktop-reaction', ev);
+    }
+  }
+
+  function emitDesktopReactions(events) {
+    if (!Array.isArray(events) || !events.length) return;
+    for (const ev of events) broadcastDesktopReaction(ev);
+  }
+
+  function onPowerLockOrSuspend() {
+    emitDesktopReactions(signalTracker.onScreenLock(now()));
+  }
+
+  function onPowerUnlockOrResume() {
+    emitDesktopReactions(signalTracker.onScreenUnlock(now()));
+  }
 
   function sendPetBubbleIfVisible(payload) {
     const petWin = getPetWindow();
@@ -351,7 +398,71 @@ function createPresenceScheduler(options = {}) {
     await runDirectScreenPeek('game_watch');
   });
 
+  registerJob('desktopSignals', intervals.desktopSignals || 5_000, async () => {
+    const win = getMainWindow();
+    const isHiddenNow = Boolean(
+      !win || win.isDestroyed() || win.isVisible?.() === false || win.isMinimized?.() === true,
+    );
+    if (isHiddenNow && !lastMainHidden) {
+      lastMainHidden = true;
+      emitDesktopReactions(signalTracker.onWindowHidden(now()));
+    } else if (!isHiddenNow && lastMainHidden) {
+      lastMainHidden = false;
+      emitDesktopReactions(signalTracker.onWindowVisible(now()));
+    }
+    if (!isBackendReady() || isScreenLocked()) return;
+    const sig = await requestApi('/app/api/system/monitor/desktop-signals', { timeoutMs: 4000 });
+    if (!sig || sig.ok === false) return;
+    let mediaPlaying = false;
+    if (sig.is_window_fullscreen && sig.is_browser && !sig.is_video_player && !sig.is_gaming && mediaControl?.getMediaStatus) {
+      try {
+        const ms = await mediaControl.getMediaStatus();
+        mediaPlaying = Boolean(ms?.ok && ms.hasSession && ms.status === 'playing');
+      } catch { /* non-fatal SMTC probe */ }
+    }
+    let idleSeconds = 0;
+    try { idleSeconds = powerMonitor?.getSystemIdleTime?.() || 0; } catch { idleSeconds = 0; }
+    const nowMs = now();
+    // Phase 4: Low-frequency (every 30m) evening SMTC artist sensing for 0-Token music preference
+    if (mediaControl?.getMediaStatus && (nowMs - lastEveningMusicProbeAt) >= 30 * 60_000) {
+      const hr = new Date(nowMs).getHours();
+      if (hr >= 18 || hr < 4) {
+        lastEveningMusicProbeAt = nowMs;
+        try {
+          const ms = await mediaControl.getMediaStatus();
+          const artist = String(ms?.artist || '').trim().slice(0, 36);
+          const dayTag = new Date(nowMs).toISOString().slice(0, 10);
+          const dedupKey = `${dayTag}:${artist.toLowerCase()}`;
+          if (ms?.ok && ms.hasSession && ms.status === 'playing' && artist && dedupKey !== lastReportedEveningArtistKey) {
+            lastReportedEveningArtistKey = dedupKey;
+            reportSensorySignal('evening_music', artist, 0);
+          }
+        } catch { /* non-fatal evening music probe */ }
+      } else {
+        lastEveningMusicProbeAt = nowMs;
+      }
+    }
+    emitDesktopReactions(signalTracker.ingest({
+      ...sig,
+      media_playing: mediaPlaying,
+      idle_seconds: idleSeconds,
+      ts: nowMs,
+    }));
+  });
+
+  function bindPowerListeners() {
+    if (!schedulerRunning || powerListenersBound || !powerMonitor?.on) return;
+    powerListenersBound = true;
+    try {
+      powerMonitor.on('lock-screen', onPowerLockOrSuspend);
+      powerMonitor.on('suspend', onPowerLockOrSuspend);
+      powerMonitor.on('unlock-screen', onPowerUnlockOrResume);
+      powerMonitor.on('resume', onPowerUnlockOrResume);
+    } catch { powerListenersBound = false; }
+  }
+
   function start({ appWhenReady = null } = {}) {
+    schedulerRunning = true;
     companionPresence.start(intervals.presence || 10_000);
     for (const job of jobs.values()) {
       if (job.timer) continue;
@@ -360,21 +471,39 @@ function createPresenceScheduler(options = {}) {
     }
     if (appWhenReady) {
       Promise.resolve(appWhenReady).then(() => {
+        if (!schedulerRunning) return;
+        bindPowerListeners();
         if (peekSettings.screen_peek_hotkey && !registeredPeekHotkey) {
           syncPeekSettings(peekSettings);
         }
       }).catch(() => {});
-    } else if (peekSettings.screen_peek_hotkey && !registeredPeekHotkey) {
-      syncPeekSettings(peekSettings);
+    } else {
+      bindPowerListeners();
+      if (peekSettings.screen_peek_hotkey && !registeredPeekHotkey) {
+        syncPeekSettings(peekSettings);
+      }
     }
   }
 
   function stop() {
+    schedulerRunning = false;
     for (const job of jobs.values()) {
       if (job.timer) {
         clear(job.timer);
         job.timer = null;
       }
+    }
+    if (powerListenersBound && powerMonitor) {
+      const off = powerMonitor.removeListener?.bind(powerMonitor) || powerMonitor.off?.bind(powerMonitor);
+      if (off) {
+        try {
+          off('lock-screen', onPowerLockOrSuspend);
+          off('suspend', onPowerLockOrSuspend);
+          off('unlock-screen', onPowerUnlockOrResume);
+          off('resume', onPowerUnlockOrResume);
+        } catch { /* ignore */ }
+      }
+      powerListenersBound = false;
     }
     if (registeredPeekHotkey && globalShortcut?.unregister) {
       try { globalShortcut.unregister(registeredPeekHotkey); } catch { /* ignore */ }
@@ -391,6 +520,18 @@ function createPresenceScheduler(options = {}) {
     syncPeekSettings,
     getPeekSettings: () => ({ ...peekSettings }),
     runDirectScreenPeek,
+    notifyScreenLock: () => onPowerLockOrSuspend(),
+    notifyScreenUnlock: () => onPowerUnlockOrResume(),
+    notifyWindowVisibility: (visible) => {
+      if (visible) {
+        lastMainHidden = false;
+        emitDesktopReactions(signalTracker.onWindowVisible(now()));
+      } else {
+        lastMainHidden = true;
+        emitDesktopReactions(signalTracker.onWindowHidden(now()));
+      }
+    },
+    getDesktopSignalSnapshot: () => signalTracker.getSnapshot(),
     setManualFocus(enabled) {
       manualFocusMuted = Boolean(enabled);
       return companionPresence.setManualFocus(manualFocusMuted);

@@ -60,6 +60,21 @@ def desktop_messages(text: str, *, mode: str = "companion") -> list[str]:
     paragraphs = paragraph_messages(value, mode=mode)
     if len(paragraphs) != 1 or mode not in {"companion", "hybrid"}:
         return paragraphs
+    # If a 3+ paragraph chat reply only stayed unsplit because of a trailing standalone URL
+    # (e.g. user explicitly requested a source link), still split the leading chat paragraphs
+    # while keeping the URL intact and preserving exact "\n\n" round-trip.
+    if len(value) <= PARAGRAPH_SPLIT_MAX_CHARS and "\n\n" in value:
+        pieces = value.split("\n\n")
+        if (
+            len(pieces) >= 3
+            and all(p and p == p.strip() and len(p) >= 3 for p in pieces)
+            and re.fullmatch(r"https?://\S+", pieces[-1])
+            and not is_structured("\n\n".join(pieces[:-1]))
+        ):
+            head = pieces[:-1]
+            if len(head) == 2:
+                return [head[0], head[1], pieces[-1]]
+            return [head[0], "\n\n".join(head[1:]), pieces[-1]]
     if not 32 <= len(value) <= SENTENCE_SPLIT_MAX_CHARS or "\n" in value or is_structured(value):
         return paragraphs
     sentences = re.findall(r'.+?[。！？!?]+[”’」』）)]*|.+$', value)

@@ -383,6 +383,7 @@ def compute_sandbox_op(
             "w": w,
             "h": h,
             "palette": palette,
+            "placed_at": round(float(now_ts), 2),
         }
         if flip_x:
             entry["flipX"] = True

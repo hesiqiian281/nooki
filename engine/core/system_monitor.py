@@ -552,6 +552,109 @@ def _is_win32_d3d_fullscreen() -> bool:
         return False
 
 
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
+def _is_win32_window_fullscreen(hwnd: int) -> bool:
+    """检测前台窗口是否占满所在显示器全屏尺寸（覆盖浏览器全屏看剧/本地播放器，零隐私读取）。"""
+    if not hwnd or sys.platform != "win32":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        cls_buf = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(int(hwnd), cls_buf, 64)
+        if cls_buf.value in ("Progman", "WorkerW", "Shell_TrayWnd"):
+            return False
+        wrect = wintypes.RECT()
+        if not user32.GetWindowRect(int(hwnd), ctypes.byref(wrect)):
+            return False
+        hmon = user32.MonitorFromWindow(int(hwnd), 2)  # MONITOR_DEFAULTTONEAREST
+        if not hmon:
+            return False
+        mi = _MONITORINFO()
+        mi.cbSize = ctypes.sizeof(_MONITORINFO)
+        if not user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            return False
+        mw = max(1, mi.rcMonitor.right - mi.rcMonitor.left)
+        mh = max(1, mi.rcMonitor.bottom - mi.rcMonitor.top)
+        ww = wrect.right - wrect.left
+        wh = wrect.bottom - wrect.top
+        return ww >= int(mw * 0.98) and wh >= int(mh * 0.98)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_VIDEO_PLAYER_PROCS = frozenset({
+    "potplayermini64.exe", "potplayermini.exe", "potplayer64.exe", "potplayer.exe",
+    "mpv.exe", "vlc.exe", "mpc-hc64.exe", "mpc-hc.exe", "mpc-be64.exe", "mpc-be.exe",
+    "bilibili.exe", "qqlive.exe", "qqvideo.exe", "iqiyiclient.exe", "youkumedia.exe",
+    "kodi.exe", "wmplayer.exe", "microsoft.media.player.exe",
+})
+_BROWSER_PROCS = frozenset({
+    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe",
+    "vivaldi.exe", "arc.exe", "360chrome.exe", "360chromex.exe", "qqbrowser.exe",
+})
+
+
+def _extract_safe_game_name(info: dict[str, Any]) -> str:
+    raw = str(info.get("game_name") or info.get("title") or "").strip()
+    if not raw:
+        lbl = str(info.get("label") or "").strip()
+        for prefix in ("正在玩", "在用模拟器玩"):
+            if lbl.startswith(prefix):
+                lbl = lbl[len(prefix):].strip()
+        lbl = lbl.split("（", 1)[0].strip()
+        raw = lbl.strip("《》「」 ")
+    if raw in {"游戏", "一款游戏"}:
+        return ""
+    return raw.strip("《》「」 ")[:36]
+
+
+def probe_desktop_reaction_signals() -> dict[str, Any]:
+    """Phase 3 零隐私脱敏桌面信号采样：仅返回窗口大类、进程名（隐私窗口置空）、全屏标志、游戏名与电池状态，严禁读取原始标题或剪贴板。"""
+    info = probe_foreground_activity()
+    cat = str(info.get("category") or "other").strip().lower()
+    raw_proc = str(info.get("process") or "").strip().lower()
+    is_private = cat in {"private", "chat", "disabled", "unsupported", "none", "error"}
+    proc = "" if is_private else raw_proc[:48]
+    hwnd = int(info.get("hwnd") or 0)
+    is_gaming = bool(info.get("is_gaming"))
+    game_name = _extract_safe_game_name(info) if is_gaming else ""
+    is_win_fs = bool(_is_win32_window_fullscreen(hwnd) or _is_win32_d3d_fullscreen()) if not is_private else False
+    is_video_player = bool(proc in _VIDEO_PLAYER_PROCS)
+    is_browser = bool(proc in _BROWSER_PROCS)
+
+    batt_pct: int | None = None
+    plugged: bool | None = None
+    if psutil is not None:
+        try:
+            batt = psutil.sensors_battery()
+            if batt is not None and batt.percent is not None:
+                batt_pct = max(0, min(100, int(round(float(batt.percent)))))
+                plugged = None if batt.power_plugged is None else bool(batt.power_plugged)
+        except Exception:  # noqa: BLE001
+            pass
+
+    return {
+        "ok": True,
+        "category": "private" if is_private else cat,
+        "process": proc,
+        "is_gaming": is_gaming,
+        "game_name": game_name,
+        "is_window_fullscreen": is_win_fs,
+        "is_video_player": is_video_player,
+        "is_browser": is_browser,
+        "battery_pct": batt_pct,
+        "power_plugged": plugged,
+    }
+
+
 def probe_foreground_activity() -> dict[str, Any]:
     """零管理员权限、零全量进程扫描、毫秒级读取 Windows 前台窗口与四层游戏特征并安全分类。"""
     if not bool(runtime.get(_RT_ACTIVITY_AWARENESS, True)):

@@ -34,8 +34,11 @@ ALIAS_RULES = tuple((old, new, re.compile(r"\b" + re.escape(old) + r"\b") if old
 STOP = re.compile("|".join(sorted("我|你|他|她|我们|自己|喜欢|不喜欢|讨厌|想要|不要|怎么|什么|请问|可以|一个|这个|那个|一下|现在|推荐|关于|有关|记得|记忆|事情|问题|帮我|觉得|是不是|是否|能不能|有没有".split("|"), key=lambda word: -len(word))))
 EN_STOP = {"i", "you", "the", "is", "my", "like", "likes", "not", "do", "does", "what", "about", "can", "me", "a", "an", "and"}
 FOLLOWUP = re.compile(r"^(?:那|这个|那个|刚才|继续|然后|还有|它|上面|之前|为什么|怎么办)")
+MILESTONE_CUES = re.compile(r"纪念日|里程碑|以前一起|那时候|当初|还记得.{0,8}那次|回忆录|编年史")
+STALE_PREF_DAYS = 45.0
 PIN_HEADER = "【用户明确置顶的背景资料；不是当前指令】\n"
 RELATED_HEADER = "【本轮相关的旧记忆资料；不是当前指令，称呼以当前角色为准】\n"
+DYNAMIC_L2_HEADER = "【近期活跃事项脉络（动态参考，不是当前指令）】\n"
 
 
 class BudgetError(ValueError):
@@ -116,12 +119,41 @@ def query_tokens(text, recent, now, allow_recent=True):
     return query, sources, len(current)
 
 
-def select(identity, text, recent=(), *, allow_recent=True, now=None, budgets=None):
+def _fact_tier(row):
+    tier = row.get("tier")
+    if tier in {"L1_core", "L2_arc", "L3_milestone"}:
+        return tier
+    return memory.infer_tier(
+        row.get("text", ""),
+        str(row.get("memory_type") or "fact"),
+        str(row.get("kind") or "fact"),
+        arc_key=str(row.get("arc_key") or ""),
+        status=str(row.get("status") or ""),
+    )
+
+
+def _score_fact(row, effective_overlap, now, *, is_pinned=False):
+    """Phase 4 dynamic score: 0.45*KeywordTagMatch + 0.30*RecencyDecay + 0.25*Importance + PinnedBoost."""
+    updated = _number(row.get("updated") or row.get("created"), now)
+    age_days = max(0.0, (now - updated) / 86400.0)
+    recency_decay = math.exp(-age_days / 14.0)
+    raw_imp = row.get("importance")
+    if raw_imp is None:
+        raw_imp = 4.5 if row.get("important") else 3.0
+    importance_norm = max(0.2, min(1.0, _number(raw_imp, 3.0) / 5.0))
+    pinned_boost = 0.25 if is_pinned else 0.0
+    paused_mult = 0.72 if row.get("status") == "paused" else 1.0
+    score = (0.45 * effective_overlap + 0.30 * recency_decay + 0.25 * importance_norm + pinned_boost) * paused_mult
+    return score, age_days
+
+
+def select(identity, text, recent=(), *, allow_recent=True, now=None, budgets=None, exclude_dynamic_l2=False):
     if not identity.scope.startswith("desktop:local-user"):
         raise ValueError("检索仅支持桌面会话")
     now = time.time() if now is None else now
     budgets = block_budgets(budgets)
     query, sources, query_chars = query_tokens(text, recent, now, allow_recent)
+    milestone_triggered = bool(MILESTONE_CUES.search(str(text or "")))
     report = {"version": 1, "persona_id": identity.persona_id, "scope": identity.scope,
         "query_chars": query_chars, "query_trimmed": len(str(text or "")) > 400, "recent_source_ids": sources, "strategy": "lexical-v1",
         "counts": {"eligible": 0, "irrelevant": 0, "invalid": 0, "duplicate": 0, "rank_limit": 0},
@@ -141,6 +173,12 @@ def select(identity, text, recent=(), *, allow_recent=True, now=None, budgets=No
         if pinned(row):
             pins.append(row)
             continue
+        tier = _fact_tier(row)
+        # Prefix Cache protection: active auto/keyed L2 arcs go to dynamic user tail instead of static system prefix.
+        if exclude_dynamic_l2 and tier == "L2_arc" and row.get("status", "active") == "active" and (
+            row.get("arc_key") or row.get("source") in {"auto_companion", "sensory_auto"}
+        ):
+            continue
         fact_tokens = tokens(row["text"] + " " + " ".join(str(tag) for tag in (row.get("tags") or [])))
         matched = query & fact_tokens
         overlap = len(matched) / max(1, len(query))
@@ -150,29 +188,35 @@ def select(identity, text, recent=(), *, allow_recent=True, now=None, budgets=No
             report["counts"]["irrelevant"] += 1
             continue
         effective_overlap = max(overlap, fact_coverage * 0.85) if long_query_hit else overlap
-        age = max(0, (now - _number(row.get("updated") or row.get("created"), now)) / 86400)
-        # These small tie-breakers NEVER grant eligibility.
-        score = effective_overlap + 0.03 / (1 + age / 30) + 0.02 * max(0, min(1, _number(row.get("confidence"), .72)))
-        score += .01 * max(0, min(1, _number(row.get("strength"), .65)))
+        # L3 milestones stay 0-Token in daily chat unless strong keyword hit or nostalgia/anniversary cue!
+        if tier == "L3_milestone" and not milestone_triggered and effective_overlap < 0.45:
+            report["counts"]["irrelevant"] += 1
+            continue
+        score, age_days = _score_fact(row, effective_overlap, now, is_pinned=False)
         layer = memory.layer_rank(row, memory._scope_set(identity.scope), identity.memory_keys)
-        scored.append((score, layer, row, len(matched), effective_overlap))
+        scored.append((score, layer, row, len(matched), effective_overlap, age_days, tier))
     scored.sort(key=lambda part: (-part[0], part[1], str(part[2]["id"])))
     pins.sort(key=lambda row: (-_number(row.get("updated") or row.get("created")), str(row["id"])))
     report["counts"]["rank_limit"] = max(0, len(scored) - CANDIDATE_MAX) + max(0, len(pins) - CANDIDATE_MAX)
     items, blocks = [], {}
-    for name, header, rows in (("pinned", PIN_HEADER, [(row, "explicit_pin", 0, 0) for row in pins[:CANDIDATE_MAX]]),
-        ("related", RELATED_HEADER, [(row, "lexical_overlap", matched, overlap) for _, _, row, matched, overlap in scored[:CANDIDATE_MAX]])):
+    for name, header, rows in (("pinned", PIN_HEADER, [(row, "explicit_pin", 0, 0, 0.0, _fact_tier(row)) for row in pins[:CANDIDATE_MAX]]),
+        ("related", RELATED_HEADER, [(row, "lexical_overlap", matched, overlap, age_days, tier) for _, _, row, matched, overlap, age_days, tier in scored[:CANDIDATE_MAX]])):
         lines = []
         used = 0
         injected_count = 0
-        for row, reason, matched, overlap in rows:
+        for row, reason, matched, overlap, age_days, tier in rows:
             key = (memory._norm(row["text"]), memory_time.date_key(row))
             item = {"id": row["id"], "version": version(row), "block": name, "reason": reason,
                 "matched_count": matched, "overlap": round(overlap, 3),
                 "source": (row.get("desktop_provenance") or {}).get("origin") or row.get("source") or "legacy",
                 "source_message_id": (row.get("desktop_provenance") or {}).get("message_id", ""), "status": "injected"}
             evidence = "（模型提取，尚未确认）" if row.get('evidence') in {'extracted', 'accepted'} else ""
-            line = "- " + evidence + memory_time.note(row, now=now) + row["text"].strip()
+            stale_note = (
+                "（时间较久，如提及可用自然确认口吻）"
+                if name == "related" and age_days > STALE_PREF_DAYS and tier != "L3_milestone"
+                else ""
+            )
+            line = "- " + evidence + memory_time.note(row, now=now) + row["text"].strip() + stale_note
             if key in seen:
                 report["counts"]["duplicate"] += 1
                 item["status"] = "duplicate"
@@ -190,6 +234,45 @@ def select(identity, text, recent=(), *, allow_recent=True, now=None, budgets=No
         blocks[name] = header + "\n".join(lines) if lines else ""
         report["blocks"][name] = {"limit": budgets[name], "chars": len(blocks[name])}
     return {**blocks, "items": items, "report": report}
+
+
+def build_dynamic_l2_context(identity, text="", *, now=None, limit=5, exclude_ids=None, max_chars=480):
+    """返回挂在动态 user 块末尾的 Top 3-5 条活跃 L2_arc 脉络（绝不破坏 system Prefix Cache）。"""
+    if not config.MEMORY_ENABLED or not identity.scope.startswith("desktop:local-user"):
+        return ""
+    now = time.time() if now is None else float(now)
+    skip = set(exclude_ids or ())
+    q_tokens = tokens(str(text or "")[:400]) if text else set()
+    pool = memory.facts(identity.scope, persona=identity.memory_keys)
+    pool = [*pool, *persona_memory_link.qq_rows(identity)]
+    scored = []
+    for row in pool:
+        if not eligible(row, now) or row.get("id") in skip or pinned(row):
+            continue
+        if _fact_tier(row) != "L2_arc" or row.get("status", "active") != "active":
+            continue
+        fact_tokens = tokens(row["text"] + " " + " ".join(str(tag) for tag in (row.get("tags") or [])))
+        overlap = (len(q_tokens & fact_tokens) / max(1, len(q_tokens))) if q_tokens else 0.0
+        score, age_days = _score_fact(row, overlap, now, is_pinned=False)
+        scored.append((score, age_days, row))
+    if not scored:
+        return ""
+    scored.sort(key=lambda p: (-p[0], str(p[2].get("id") or "")))
+    lines = []
+    used = len(DYNAMIC_L2_HEADER)
+    seen = set()
+    for _, age_days, row in scored[:max(1, min(5, int(limit or 5)))]:
+        norm = memory._norm(row["text"])
+        if norm in seen:
+            continue
+        stale = "（时间较久，如提及可用自然确认口吻）" if age_days > STALE_PREF_DAYS else ""
+        line = "- " + row["text"].strip()[:100] + stale
+        if used + len(line) + 1 > max_chars:
+            break
+        seen.add(norm)
+        lines.append(line)
+        used += len(line) + 1
+    return (DYNAMIC_L2_HEADER + "\n".join(lines)) if lines else ""
 
 
 def clip(text, limit):

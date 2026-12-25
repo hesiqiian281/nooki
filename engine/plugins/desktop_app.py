@@ -1434,11 +1434,20 @@ async def _send_chat(
             memory_veto = (not quote and not stored_media and not stored_files
                            and desktop_memory.is_memory_veto(text))
             memory_handled = bool(memory_command or memory_clarification or memory_veto)
+            # Prefix-Cache 分层：普通桌面聊天把每轮易变的时间/电脑实况/L2活跃脉络移出 system 前缀，
+            # 保证 messages[0] 与历史前缀跨轮字节级稳定；natural_eligible 候选协议维持原样以保兼容。
+            use_static_prefix = not natural_eligible
             recent_meta_rows = chatlog.recent(scope, limit=6, for_model=False, include_meta=True)
             recall = desktop_recall.select(identity, "" if memory_handled else text,
                 recent_meta_rows,
-                allow_recent=not quote and not stored_media and not stored_files)
+                allow_recent=not quote and not stored_media and not stored_files,
+                exclude_dynamic_l2=use_static_prefix)
             memory_hits = recall["items"] if not memory_handled else []
+            if not memory_handled and text:
+                try:
+                    companion_memory.capture_turn_follow_ups(identity.persona_id, text, now_ts=input_at)
+                except Exception:
+                    pass
             clock_ctx = clock.context(scope)
             reality_snap = system_monitor.brief_reality_snapshot()
             context_parts = [part for part in (clock_ctx, reality_snap) if part]
@@ -1448,9 +1457,6 @@ async def _send_chat(
             persona_text = desktop_recall.clip(persona_raw, desktop_recall.BUDGETS["identity"])
             has_videos = any(item.get("kind") == "video" for item in stored_files)
             has_documents = any(item.get("kind") == "document" for item in stored_files)
-            # Prefix-Cache 分层：普通桌面聊天把每轮易变的时间/电脑实况/会话列表移出 system 前缀，
-            # 保证 messages[0] 与历史前缀跨轮字节级稳定；natural_eligible 候选协议维持原样以保兼容。
-            use_static_prefix = not natural_eligible
             system = prompt.system_prompt(
                 "", "" if use_static_prefix else context, scope=scope,
                 trigger_text=text, mode=mode, is_group=False, desktop=True,
@@ -1548,6 +1554,18 @@ async def _send_chat(
                     l2_world_block, l2_world_cursor = life_world.build_brain_l2_context(identity.persona_id)
                 except Exception:
                     l2_world_block, l2_world_cursor = ("", 0)
+            l2_arc_block = ""
+            if not memory_handled and use_static_prefix:
+                try:
+                    l2_arc_block = desktop_recall.build_dynamic_l2_context(
+                        identity,
+                        text,
+                        now=input_at,
+                        limit=5,
+                        exclude_ids=recall["report"].get("injected_ids") or (),
+                    )
+                except Exception:
+                    l2_arc_block = ""
             history_time_ctx = chatlog.history_time_context(history_rows, channel="桌面")
             relation_parts = desktop_relation.context_parts(identity, mode, text, memory_hits)
             turn_behavior_block = relation_parts.pop("behavior", "") if use_static_prefix else ""
@@ -1565,6 +1583,8 @@ async def _send_chat(
                     turn_dynamic_parts.append(agent_sessions_ctx)
                 if l2_world_block:
                     turn_dynamic_parts.append(l2_world_block)
+                if l2_arc_block:
+                    turn_dynamic_parts.append(l2_arc_block)
                 if turn_behavior_block:
                     turn_dynamic_parts.append(turn_behavior_block)
                 if expression_hint:
@@ -1651,7 +1671,6 @@ async def _send_chat(
                     direct_web_query is None
                     and not natural_eligible
                     and not memory_command
-                    and not quote
                     and not stored_media
                     and not stored_files
                     and chat_web._self_trigger_enabled()
@@ -1744,8 +1763,11 @@ async def _send_chat(
                 reply = desktop_memory.guard_claim(reply)
             if not (natural_outcome and natural_outcome.intent == "invalid"):
                 reply = chat_web.strip_web_search_tags(reply)
+                # Desktop already renders a dedicated collapsible web_lookup receipt below the bubble,
+                # so keep the spoken bubble clean without appending the redundant summary disclaimer.
                 reply = chat_web.cite(reply, getattr(generated, 'web_evidence', None), compact=True,
-                                     links_required=chat_web.wants_sources(text))
+                                     links_required=chat_web.wants_sources(text),
+                                     include_summary_disclaimer=False)
             chat_failed = bool(natural_outcome and natural_outcome.intent == "invalid")
             valid_reply = bool(reply) and not chat_failed
             if not reply:

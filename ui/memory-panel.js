@@ -6,7 +6,29 @@
   'use strict';
   function create(document, api) {
     const $ = id => document.getElementById(id);
-    let hooks, current, editing = '', loading = false, pending = null;
+    let hooks, current, editing = '', loading = false, pending = null, quickFilter = 'all';
+    const QUICK_FILTER_IDS = [
+      ['memory-qf-all', 'all'],
+      ['memory-qf-recent7', 'recent_7d'],
+      ['memory-qf-l2', 'l2_arc'],
+      ['memory-qf-l1', 'l1_core'],
+      ['memory-qf-l3', 'l3_milestone'],
+    ];
+    function syncQuickFilterButtons() {
+      for (const [id, key] of QUICK_FILTER_IDS) {
+        const el = $(id);
+        if (!el) continue;
+        const active = quickFilter === key;
+        el.classList?.toggle?.('is-active', active);
+        el.setAttribute?.('aria-pressed', active ? 'true' : 'false');
+      }
+    }
+    function rowTier(row) {
+      if (row?.tier === 'L1_core' || row?.tier === 'L2_arc' || row?.tier === 'L3_milestone') return row.tier;
+      if (row?.kind === 'diary' || row?.memory_type === 'diary' || row?.status === 'resolved') return 'L3_milestone';
+      if (row?.arc_key || row?.memory_type === 'task' || row?.memory_type === 'event') return 'L2_arc';
+      return 'L1_core';
+    }
     function status(text) { $('memory-status').textContent = text; }
     function lock(value) {
       loading = value; hooks?.busy(value);
@@ -15,7 +37,8 @@
       });
     }
     function reset(role) {
-      current = null; editing = ''; pending = null;
+      current = null; editing = ''; pending = null; quickFilter = 'all';
+      syncQuickFilterButtons();
       $('memory-title').textContent = `${role || '当前角色'}的长期记忆`;
       $('memory-text').value = ''; $('memory-save').textContent = '保存为新记忆'; $('memory-edit-cancel').hidden = true;
       if ($('memory-qq-user')) { $('memory-qq-user').value = ''; $('memory-qq-confirm').checked = false; $('memory-qq-status').textContent = ''; }
@@ -106,23 +129,42 @@
       const category = $('memory-category').value, scope = $('memory-scope').value, deleted = $('memory-show-deleted').checked;
       const sourceFilter = String($('memory-source-filter')?.value || 'all');
       const searchQ = String($('memory-fact-search')?.value || '').trim().toLowerCase();
+      const nowSec = Date.now() / 1000;
+      const matchesQuickFilter = (row) => {
+        if (quickFilter === 'all') return true;
+        if (row.active === false) return false;
+        if (quickFilter === 'recent_7d') {
+          return typeof row.created === 'number' && Number.isFinite(row.created) && (nowSec - row.created) <= 7 * 86400;
+        }
+        const t = rowTier(row);
+        if (quickFilter === 'l2_arc') return t === 'L2_arc' && row.status !== 'resolved';
+        if (quickFilter === 'l1_core') return t === 'L1_core';
+        if (quickFilter === 'l3_milestone') return t === 'L3_milestone';
+        return true;
+      };
       const filteredFacts = (value.facts || []).filter(row => (deleted || row.active !== false)
+        && matchesQuickFilter(row)
         && (category === 'all' || row.memory_type === category)
         && (scope === 'all' || (scope === 'shared' ? !row.persona : row.scope !== 'global' && Boolean(row.persona)))
         && (sourceFilter === 'all'
           || (sourceFilter === 'qq' && row.linked_channel === 'qq')
           || (sourceFilter === 'shared' && !row.persona)
           || (sourceFilter === 'desktop' && row.linked_channel !== 'qq' && Boolean(row.persona)))
-        && (!searchQ || String(row.text || '').toLowerCase().includes(searchQ) || String(row.memory_type || '').toLowerCase().includes(searchQ)));
+        && (!searchQ || String(row.text || '').toLowerCase().includes(searchQ) || String(row.memory_type || '').toLowerCase().includes(searchQ) || String(row.arc_key || '').toLowerCase().includes(searchQ)));
       const isRowPinned = (row) => row.desktop_pinned === true || (row.desktop_pinned === undefined && row.important === true && ['manual', 'confirmed'].includes(row.source));
       filteredFacts.sort((a, b) => Number(isRowPinned(b)) - Number(isRowPinned(a)));
+      syncQuickFilterButtons();
       $('memory-facts').replaceChildren(...filteredFacts.map(row => {
         const pinned = isRowPinned(row);
-        const li = item(`${row.linked_channel === 'qq' ? 'QQ 互通 · ' : ''}${row.active === false ? '已失效 · ' : ''}${pinned ? '置顶背景 · ' : ''}${row.text} (${row.memory_type || 'fact'} · ${row.persona ? '角色私有' : '共享'})`, row.desktop_provenance, row);
+        const tierPrefix = row.tier === 'L2_arc'
+          ? (row.status === 'paused' ? '暂歇 L2 · ' : '活跃事项 L2 · ')
+          : (row.tier === 'L3_milestone' ? '里程碑 L3 · ' : '');
+        const li = item(`${row.linked_channel === 'qq' ? 'QQ 互通 · ' : ''}${row.active === false ? '已失效 · ' : ''}${pinned ? '置顶背景 · ' : ''}${tierPrefix}${row.text} (${row.memory_type || 'fact'} · ${row.persona ? '角色私有' : '共享'})`, row.desktop_provenance, row);
         if (pinned && row.active !== false) li.className = 'is-pinned';
         if (row.editable && row.active !== false) {
           button(li, '修正', () => { editing = row.id; $('memory-text').value = row.text; $('memory-confirmed').checked = false;
             $('memory-save').textContent = '保存修正'; $('memory-edit-cancel').hidden = false; $('memory-text').scrollIntoView({ block: 'center' }); });
+          button(li, '归档', () => submit({ action: 'archive', id: row.id, confirmed: true }));
           deleteControl(li, row);
           button(li, pinned ? '取消置顶' : '置顶背景', () => submit({ action: pinned ? 'unpin' : 'pin', id: row.id, confirmed: true }));
           button(li, row.persona ? '明确共享' : '撤销共享', () => submit({ action: row.persona ? 'share' : 'unshare', id: row.id,
@@ -207,6 +249,13 @@
     for (const id of ['memory-category', 'memory-scope', 'memory-show-deleted']) $(id).addEventListener('change', () => { if (current) render(current); });
     $('memory-source-filter')?.addEventListener('change', () => { if (current) render(current); });
     $('memory-fact-search')?.addEventListener('input', () => { if (current) render(current); });
+    for (const [id, key] of QUICK_FILTER_IDS) {
+      $(id)?.addEventListener('click', () => {
+        quickFilter = key;
+        syncQuickFilterButtons();
+        if (current) render(current);
+      });
+    }
     $('memory-world-brain-toggle')?.addEventListener('change', async () => {
       if (!hooks || typeof api?.lifeWorldWorldBrainToggle !== 'function') return;
       const toggle = $('memory-world-brain-toggle');
@@ -229,7 +278,18 @@
         toggle.disabled = false;
       }
     });
-    return { bind(value) { hooks = value; }, load, render, reset };
+    return {
+      bind(value) { hooks = value; },
+      load,
+      render,
+      reset,
+      setQuickFilter(next) {
+        quickFilter = QUICK_FILTER_IDS.some(([, k]) => k === next) ? next : 'all';
+        syncQuickFilterButtons();
+        if (current) render(current);
+      },
+      getQuickFilter: () => quickFilter,
+    };
   }
   return { create };
 });

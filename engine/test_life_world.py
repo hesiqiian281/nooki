@@ -307,6 +307,194 @@ class LifeWorldTests(unittest.TestCase):
         self.assertFalse(r_again["consolidated"])
         self.assertEqual(r_again["reason"], "no_new_events")
 
+    def test_phase1_soft_utility_schedule_weather_fatigue_and_novelty_magnet(self) -> None:
+        from core import life_world_sandbox as lws
+        from core import life_world_theater as lwt
+
+        base_ts = 1798000000.0
+        clear_state = {
+            "scene": "home",
+            "activity_state": "idle",
+            "fatigue": 20.0,
+            "weather": {"condition": "clear", "is_rain": False, "is_snow": False, "timezone": "Asia/Shanghai"},
+            "sandbox": {"structures": []},
+        }
+
+        # 1. Across 60 time buckets, home landmark dominates while cross-visit & outdoor whims naturally appear
+        scenes_seen: list[str] = []
+        home_hits = 0
+        for b in range(60):
+            pick = lwt.compute_soft_utility_choice("claude", clear_state, base_ts, bucket_override=1000 + b)
+            scenes_seen.append(pick["scene"])
+            if pick["scene"] == "library":
+                home_hits += 1
+        self.assertGreaterEqual(home_hits, 20, "home landmark should hold ~55% share")
+        self.assertGreater(len(set(scenes_seen)), 2, "cross-shop & outdoor whims must appear naturally")
+
+        # 2. Bad weather (heavy rain) suppresses outdoor choices strongly (0.05x/0.15x)
+        rain_state = {
+            **clear_state,
+            "weather": {"condition": "rain", "is_rain": True, "intensity": "heavy", "is_snow": False, "timezone": "Asia/Shanghai"},
+        }
+        outdoor_in_rain = 0
+        for b in range(60):
+            pick = lwt.compute_soft_utility_choice("grok", rain_state, base_ts, bucket_override=2000 + b)
+            if pick["scene"] in ("town", "west_peninsula", "sandbox"):
+                outdoor_in_rain += 1
+        self.assertLessEqual(outdoor_in_rain, 4, "heavy rain should drive residents almost exclusively indoors")
+
+        # 3. High fatigue boosts cozy home landmark weight
+        tired_state = {**clear_state, "fatigue": 85.0}
+        tired_home = sum(
+            1 for b in range(60)
+            if lwt.compute_soft_utility_choice("qwen", tired_state, base_ts, bucket_override=3000 + b)["scene"] == "teashop"
+        )
+        fresh_home = sum(
+            1 for b in range(60)
+            if lwt.compute_soft_utility_choice("qwen", clear_state, base_ts, bucket_override=3000 + b)["scene"] == "teashop"
+        )
+        self.assertGreaterEqual(tired_home, fresh_home)
+
+        # 4. Sandbox place_structure records placed_at & triggers 24h Novelty Magnet (and expires after >24h!)
+        sb_res = lws.compute_sandbox_op(
+            lws.default_sandbox_state("blank_meadow"),
+            "place_structure",
+            {"blueprint": "onsen_pavilion", "name": "星夜露天温泉", "tx": 20, "ty": 18},
+            now_ts=base_ts,
+        )
+        self.assertTrue(sb_res["ok"])
+        placed = sb_res["sandbox"]["structures"][-1]
+        self.assertAlmostEqual(float(placed["placed_at"]), base_ts, places=1)
+
+        nov_state = {**clear_state, "sandbox": sb_res["sandbox"]}
+        nov_hits = sum(
+            1 for b in range(60)
+            if lwt.compute_soft_utility_choice("grok", nov_state, base_ts + 3600.0, bucket_override=4000 + b).get("novelty_target")
+        )
+        self.assertGreaterEqual(nov_hits, 10, "new <24h sandbox structure must attract novelty curiosity")
+
+        expired_hits = sum(
+            1 for b in range(60)
+            if lwt.compute_soft_utility_choice("grok", nov_state, base_ts + 90000.0, bucket_override=4000 + b).get("novelty_target")
+        )
+        self.assertEqual(expired_hits, 0, "novelty magnet must expire after 24 hours")
+
+    def test_phase2_duo_chat_safe_context_hook_and_interject_continuation(self) -> None:
+        from core import life_world_theater as lwt
+
+        aid = "p_thp2001"
+        t0 = 1798100000.0
+
+        # 1. Safe Context Hook stays <=40 chars and contains zero private titles
+        hook_kind, hook_text = lwt.build_safe_context_hook(
+            {"weather": {"label": "小雪", "is_snow": True, "timezone": "Asia/Shanghai"}},
+            t0,
+            seed="test_hook",
+        )
+        self.assertTrue(hook_kind in ("weather", "surf", "town_change", "desktop"))
+        self.assertGreater(len(hook_text), 2)
+        self.assertLessEqual(len(hook_text), 40)
+
+        # 2. duo_chat keeps exact 2 participants in their real scene (teashop, NOT hardcoded town!)
+        duo_res = asyncio.run(
+            self.lw.trigger_theater(
+                aid,
+                trigger_kind="auto",
+                location="teashop:booths",
+                participants=["qwen", "grok"],
+                mode="duo_chat",
+                force=True,
+                now_ts=t0,
+                allow_llm=False,
+            )
+        )
+        self.assertTrue(duo_res["ok"] and duo_res["triggered"])
+        th = duo_res["theater"]
+        self.assertEqual(th["scene"], "teashop")
+        self.assertEqual(th["participants"], ["qwen", "grok"])
+        self.assertTrue(3 <= len(th["beats"]) <= 5)
+
+        # 3. Mid-stream interject continuation halts old script, writes Append-Only theater_interject_reply, updates bonds & replays identically
+        cont_res = asyncio.run(
+            self.lw.interject_theater_continue(
+                aid,
+                scene_id=th["scene_id"],
+                user_line="我也想喝全糖去冰珍珠奶茶！",
+                played_beats=th["beats"][:1],
+                location="teashop:booths",
+                participants=["qwen", "grok"],
+                now_ts=t0 + 15.0,
+                allow_llm=False,
+            )
+        )
+        self.assertTrue(cont_res["ok"])
+        rep_th = cont_res["theater"]
+        self.assertTrue(rep_th["active"] and rep_th["interject_reply"])
+        self.assertEqual(rep_th["scene"], "teashop")
+        self.assertEqual(rep_th["user_line"], "我也想喝全糖去冰珍珠奶茶！")
+        self.assertTrue(2 <= len(rep_th["beats"]) <= 3)
+
+        events = self.lw.service.list_events(aid)
+        replayed = self.lw.reduce_state(None, events, actor_id=aid)
+        self.assertEqual(replayed["active_theater"]["scene_id"], rep_th["scene_id"])
+        self.assertTrue(any("全糖去冰" in m for m in replayed["neighbor_bonds"]["qwen"]["memories"]))
+
+    def test_phase3_desktop_reaction_signals_privacy_and_sanitization(self):
+        from unittest.mock import patch
+        from core import system_monitor as sm
+
+        # 1. Private/chat window must NEVER leak process name, raw title, or fullscreen state
+        fake_private = {
+            "category": "private",
+            "process": "wechat.exe",
+            "title": "Top Secret Chat",
+            "label": "",
+            "is_gaming": False,
+            "hwnd": 12345,
+        }
+        with patch.object(sm, "probe_foreground_activity", return_value=fake_private), \
+             patch.object(sm, "_is_win32_window_fullscreen", return_value=True), \
+             patch.object(sm, "_is_win32_d3d_fullscreen", return_value=False):
+            sig = sm.probe_desktop_reaction_signals()
+        self.assertTrue(sig["ok"])
+        self.assertEqual(sig["category"], "private")
+        self.assertEqual(sig["process"], "")
+        self.assertEqual(sig["game_name"], "")
+        self.assertFalse(sig["is_window_fullscreen"])
+        self.assertNotIn("title", sig)
+
+        # 2. _GAME_RULES game extracts clean game_name without brackets/prefix
+        fake_game = {
+            "category": "game",
+            "process": "yuanshen.exe",
+            "label": "正在玩《原神》",
+            "is_gaming": True,
+            "hwnd": 22222,
+        }
+        with patch.object(sm, "probe_foreground_activity", return_value=fake_game), \
+             patch.object(sm, "_is_win32_window_fullscreen", return_value=True), \
+             patch.object(sm, "_is_win32_d3d_fullscreen", return_value=True):
+            sig_g = sm.probe_desktop_reaction_signals()
+        self.assertTrue(sig_g["is_gaming"])
+        self.assertEqual(sig_g["game_name"], "原神")
+        self.assertTrue(sig_g["is_window_fullscreen"])
+
+        # 3. Video player vs browser flags
+        fake_vlc = {
+            "category": "media",
+            "process": "PotPlayerMini64.exe",
+            "label": "在看视频或听音乐",
+            "is_gaming": False,
+            "hwnd": 33333,
+        }
+        with patch.object(sm, "probe_foreground_activity", return_value=fake_vlc), \
+             patch.object(sm, "_is_win32_window_fullscreen", return_value=True), \
+             patch.object(sm, "_is_win32_d3d_fullscreen", return_value=False):
+            sig_v = sm.probe_desktop_reaction_signals()
+        self.assertTrue(sig_v["is_video_player"])
+        self.assertFalse(sig_v["is_browser"])
+        self.assertTrue(sig_v["is_window_fullscreen"])
+
 
 if __name__ == "__main__":
     unittest.main()

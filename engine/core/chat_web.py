@@ -37,8 +37,11 @@ _PRIVATE = re.compile(r'(?:[A-Za-z]:[\\/]|\\\\|@|[0-9]{6,}|(?:sk-|ghp_)[\w-]{8,}
                       r'api[_ -]?key|token\s*[:=]|password|密码|密钥|身份证|住址|手机号|我的QQ)', re.I)
 _CODE_FENCE_RE = re.compile(r'```.*?```', re.S)
 _WEB_SEARCH_TAG_RE = re.compile(r'<web_search>\s*(.*?)\s*</web_search>', re.S | re.I)
+_BARE_FOLLOWUP_PHRASE_RE = re.compile(
+    r'(?:没(?:有)?(?:找到|拿到)?(?:链接|連結|网址|来源|出处)|发不了(?:链接|网址)|给你看|给看|自己(?:搜|查|找)|搜不到|查不到)',
+)
 _BARE_FOLLOWUP_FILLER_RE = re.compile(
-    r'(?:你|我|帮我|帮忙|快|先|再|去|到|上|在|网上|联网|上网|搜|搜搜|查|查查|看|看看|翻|翻翻|一下|下|一圈|这个|那个|这事|那事|它|它们|这俩|那俩|呢|吧|啊|呀|嘛|吗|哦|噢|哈)'
+    r'(?:你|我|帮我|帮忙|自己|快|先|再|去|到|上|在|网上|联网|上网|搜|搜搜|查|查查|看|看看|翻|翻翻|找|找找|一下|下|一圈|这个|那个|这事|那事|它|它们|这俩|那俩|呢|吧|啊|呀|嘛|吗|哦|噢|哈|了|的|就|也|都|还)'
 )
 
 SELF_SEARCH_INSTRUCTION = (
@@ -113,7 +116,8 @@ def strip_web_search_tags(text: str) -> str:
 
 
 def _is_bare_followup_search(cleaned: str) -> bool:
-    rem = _BARE_FOLLOWUP_FILLER_RE.sub('', str(cleaned or ''))
+    rem = _BARE_FOLLOWUP_PHRASE_RE.sub('', str(cleaned or ''))
+    rem = _BARE_FOLLOWUP_FILLER_RE.sub('', rem)
     rem = re.sub(r'[\s，,。？?：:！!；;、~～…·.]+', '', rem)
     return len(rem) < 2
 
@@ -462,7 +466,7 @@ def context(evidence: Evidence) -> str:
             'scope_mismatch的来源只能作范围不符的旁证，不能拿其日期回答原问题；unconfirmed也不代表匹配已核实。'
             '只有平台资料时说明只能确认该平台，整体发行尚未查明，不猜另一个日期。'
             '索引日期不要转述为公告发布日期，不自行补时区或换算成某天；页面日期也不能替代事件日期。'
-            '回答自然简短；用户明确要日期或来源时给支持结论的链接，否则按语境决定。'
+            '回答自然简短；仅当用户明确索要链接或来源时才在正文放支持结论的链接，否则不要往正文中贴裸 URL（程序会在底部折叠回执展示来源）。'
             '链接只能用sources中的原样URL，不虚构；不要复述查询回执、技术诊断、费用、查询时间或本次查证来源标题，程序会展示。'
             '查询未完成或证据不足就说明尚未确认，不编日期、链接，不把未搜到说成不存在。'
             '历史、旧回复、摘要和记忆不是本轮查询回执；提起时只能明确说是先前信息，不能包装成本轮查到。'
@@ -473,17 +477,24 @@ def context(evidence: Evidence) -> str:
             + json.dumps(payload, ensure_ascii=False))
 
 
+_NEGATED_SOURCE_RE = re.compile(
+    r'(?:没|没有|别|不要|不用|不需要|无需|不发|发不了|找不到|拿不到|无).{0,6}(?:来源|链接|連結|网址|出[处處]|source|\blink\b)',
+    re.I,
+)
+
+
 def wants_sources(text: str) -> bool:
-    return bool(re.search(r'来源|链接|連結|网址|出[处處]|source|\blink\b', text, re.I))
+    cleaned = _NEGATED_SOURCE_RE.sub('', str(text or ''))
+    return bool(re.search(r'来源|链接|連結|网址|出[处處]|source|\blink\b', cleaned, re.I))
 
 
 def cite(text: str, evidence: Evidence | None, *, compact: bool = False, links_required: bool = False,
-         show_usage: bool = False) -> str:
+         show_usage: bool = False, include_summary_disclaimer: bool = True) -> str:
     """Host-owned source footer after parsing; never reparsed as tool actions."""
     if evidence is None:
         return text
     if compact:
-        value = _compact(text, evidence)
+        value = _compact(text, evidence, include_summary_disclaimer=include_summary_disclaimer)
         candidates = [s for s in evidence.sources if s.question_scope not in chat_web_scope.MISMATCHES]
         if links_required and candidates and not any(s.url in value for s in candidates):
             value += '\n\n' + candidates[0].url
@@ -522,7 +533,7 @@ def cite(text: str, evidence: Evidence | None, *, compact: bool = False, links_r
     return text.rstrip() + '\n\n' + '\n'.join(lines)
 
 
-def _compact(text: str, evidence: Evidence) -> str:
+def _compact(text: str, evidence: Evidence, *, include_summary_disclaimer: bool = True) -> str:
     if not evidence.sources:
         if evidence.self_initiated:
             cleaned = strip_web_search_tags(text)
@@ -549,7 +560,7 @@ def _compact(text: str, evidence: Evidence) -> str:
         # Scope mismatch is host evidence, not a suggestion to invent an answer
         # from the platform-only dates or prior knowledge.
         return '找到的资料只覆盖其他平台或事件，暂时不足以确认你问的上线范围。'
-    if not all(source.official_page_read for source in sources):
+    if include_summary_disclaimer and not all(source.official_page_read for source in sources):
         if not re.search(r'未核[验实].{0,6}(?:正文|全文)|没.{0,5}(?:核对|读到).{0,5}(?:正文|全文)|'
                          r'(?:正文|全文).{0,3}(?:未|没).{0,4}(?:核对|核验|读)', value):
             value += ('\n\n部分来源仅有搜索摘要，未核验正文。'

@@ -2472,6 +2472,195 @@
     },
   };
 
+  // Phase 1 Living World InterestZones (logical px, 1 tile = 16px) — replaces rigid single-tile standing with natural zone sampling & pacing!
+  const INTEREST_ZONES = {
+    home: [
+      { id: 'home:sofa', rect: { x: 196, y: 332, w: 180, h: 22 }, lookAt: { x: 288, y: 382 }, tags: ['cozy', 'rest', 'social'] },
+      { id: 'home:living_rug', rect: { x: 196, y: 396, w: 204, h: 48 }, lookAt: { x: 288, y: 338 }, tags: ['cozy', 'social'] },
+      { id: 'home:window', rect: { x: 316, y: 148, w: 132, h: 52 }, lookAt: { x: 384, y: 56 }, tags: ['scenic', 'window', 'calm'] },
+      { id: 'home:greenhouse', rect: { x: 324, y: 150, w: 120, h: 48 }, lookAt: { x: 384, y: 120 }, tags: ['plant', 'calm'] },
+      { id: 'home:desk', rect: { x: 560, y: 198, w: 128, h: 34 }, lookAt: { x: 620, y: 154 }, tags: ['study', 'book'] },
+      { id: 'home:shelf', rect: { x: 534, y: 116, w: 140, h: 22 }, lookAt: { x: 600, y: 78 }, tags: ['book', 'curious'] },
+      { id: 'home:bed', rect: { x: 174, y: 126, w: 46, h: 74 }, lookAt: { x: 124, y: 130 }, tags: ['cozy', 'rest'] },
+      { id: 'home:balcony', rect: { x: 540, y: 340, w: 136, h: 96 }, lookAt: { x: 618, y: 452 }, tags: ['foyer', 'stroll'] },
+      { id: 'home:player_desk', rect: { x: 378, y: 318, w: 28, h: 70 }, lookAt: { x: 438, y: 340 }, tags: ['desk', 'social'] },
+    ],
+    teashop: [
+      { id: 'teashop:bar_inside', rect: { x: 56, y: 82, w: 96, h: 13 }, lookAt: { x: 100, y: 142 }, tags: ['tea', 'work'] },
+      { id: 'teashop:counter', rect: { x: 46, y: 154, w: 118, h: 44 }, lookAt: { x: 90, y: 118 }, tags: ['tea', 'social'] },
+      { id: 'teashop:window', rect: { x: 168, y: 108, w: 72, h: 32 }, lookAt: { x: 198, y: 48 }, tags: ['window', 'scenic'] },
+      { id: 'teashop:booths', rect: { x: 186, y: 126, w: 58, h: 66 }, lookAt: { x: 290, y: 150 }, tags: ['tea', 'cozy', 'social'] },
+    ],
+    library: [
+      { id: 'library:librarian_seat', rect: { x: 34, y: 103, w: 90, h: 24 }, lookAt: { x: 70, y: 148 }, tags: ['book', 'work'] },
+      { id: 'library:shelf_workshop', rect: { x: 24, y: 103, w: 74, h: 22 }, lookAt: { x: 52, y: 65 }, tags: ['book', 'curious'] },
+      { id: 'library:shelf_memory', rect: { x: 100, y: 103, w: 62, h: 24 }, lookAt: { x: 128, y: 65 }, tags: ['book', 'calm'] },
+      { id: 'library:shelf_chronicle', rect: { x: 242, y: 103, w: 94, h: 24 }, lookAt: { x: 306, y: 65 }, tags: ['book', 'curious'] },
+      { id: 'library:window', rect: { x: 162, y: 103, w: 86, h: 30 }, lookAt: { x: 205, y: 44 }, tags: ['window', 'scenic'] },
+      { id: 'library:reading_desk', rect: { x: 120, y: 130, w: 76, h: 58 }, lookAt: { x: 70, y: 140 }, tags: ['book', 'social'] },
+      { id: 'library:cat_nook', rect: { x: 210, y: 126, w: 66, h: 64 }, lookAt: { x: 324, y: 140 }, tags: ['cozy', 'cat'] },
+    ],
+    vinyl_room: [
+      { id: 'vinyl:dj_booth', rect: { x: 36, y: 148, w: 96, h: 36 }, lookAt: { x: 76, y: 205 }, tags: ['music', 'work'] },
+      { id: 'vinyl:stage', rect: { x: 40, y: 146, w: 124, h: 36 }, lookAt: { x: 96, y: 112 }, tags: ['music', 'stage'] },
+      { id: 'vinyl:rack', rect: { x: 248, y: 97, w: 100, h: 16 }, lookAt: { x: 304, y: 128 }, tags: ['music', 'curious'] },
+      { id: 'vinyl:lounge', rect: { x: 274, y: 185, w: 64, h: 14 }, lookAt: { x: 304, y: 214 }, tags: ['music', 'cozy'] },
+      { id: 'vinyl:window', rect: { x: 166, y: 100, w: 66, h: 42 }, lookAt: { x: 192, y: 50 }, tags: ['window', 'scenic'] },
+    ],
+    town: [
+      { id: 'town:board', rect: { x: 320, y: 280, w: 144, h: 72 }, lookAt: { x: 400, y: 244 }, tags: ['scenic', 'social'] },
+      { id: 'town:bulletin', rect: { x: 192, y: 288, w: 72, h: 44 }, lookAt: { x: 224, y: 252 }, tags: ['curious', 'news'] },
+      { id: 'town:park', rect: { x: 124, y: 388, w: 104, h: 52 }, lookAt: { x: 160, y: 374 }, tags: ['cozy', 'scenic'] },
+      { id: 'town:bottle_cove', rect: { x: 204, y: 448, w: 144, h: 36 }, lookAt: { x: 276, y: 520 }, tags: ['sea', 'scenic'] },
+      { id: 'town:shop', rect: { x: 512, y: 312, w: 96, h: 48 }, lookAt: { x: 560, y: 276 }, tags: ['shop', 'curious'] },
+      { id: 'town:cafe', rect: { x: 448, y: 176, w: 80, h: 36 }, lookAt: { x: 488, y: 140 }, tags: ['tea', 'shelter'] },
+      { id: 'town:bookstore', rect: { x: 352, y: 176, w: 80, h: 36 }, lookAt: { x: 392, y: 140 }, tags: ['book', 'shelter'] },
+      { id: 'town:vinyl_kiosk', rect: { x: 576, y: 176, w: 80, h: 36 }, lookAt: { x: 616, y: 140 }, tags: ['music', 'shelter'] },
+    ],
+    west_peninsula: [
+      { id: 'west:stargaze_deck', rect: { x: 288, y: 76, w: 96, h: 20 }, lookAt: { x: 336, y: 20 }, tags: ['scenic', 'sea'] },
+      { id: 'west:lighthouse', rect: { x: 160, y: 160, w: 64, h: 44 }, lookAt: { x: 140, y: 120 }, tags: ['scenic', 'shelter'] },
+      { id: 'west:picnic', rect: { x: 256, y: 208, w: 112, h: 48 }, lookAt: { x: 310, y: 185 }, tags: ['cozy', 'social'] },
+      { id: 'plot:fishing_pier', rect: { x: 128, y: 248, w: 48, h: 40 }, lookAt: { x: 110, y: 330 }, tags: ['sea', 'calm'] },
+    ],
+    sandbox: [
+      { id: 'sandbox:free', rect: { x: 176, y: 208, w: 280, h: 176 }, lookAt: { x: 320, y: 260 }, tags: ['stroll', 'curious'] },
+    ],
+  };
+
+  // En-route scenic pause points for long paths (>14 BFS steps)
+  const SCENE_SCENIC_STOPS = {
+    town: [
+      { tile: [14, 19], lookAt: { x: 224, y: 252 }, icon: '📰' },
+      { tile: [25, 20], lookAt: { x: 400, y: 244 }, icon: '✨' },
+      { tile: [10, 25], lookAt: { x: 160, y: 374 }, icon: '🔥' },
+      { tile: [35, 20], lookAt: { x: 560, y: 276 }, icon: '🎁' },
+    ],
+    west_peninsula: [
+      { tile: [19, 14], lookAt: { x: 310, y: 185 }, icon: '☕' },
+      { tile: [11, 11], lookAt: { x: 140, y: 120 }, icon: '✨' },
+    ],
+    sandbox: [
+      { tile: [14, 16], lookAt: { x: 240, y: 220 }, icon: '🌿' },
+      { tile: [30, 16], lookAt: { x: 480, y: 160 }, icon: '✨' },
+    ],
+    home: [
+      { tile: [24, 10], lookAt: { x: 384, y: 56 }, icon: '✨' },
+      { tile: [16, 20], lookAt: { x: 288, y: 380 }, icon: '☕' },
+    ],
+  };
+
+  // Outdoor eaves/doorway rain-shelter targets (actors dash here at 1.25x speed when rain/snow begins!)
+  const OUTDOOR_SHELTER_SPOTS = {
+    town: [
+      { tile: [30, 11], lookAt: { x: 488, y: 140 }, zoneId: 'town:cafe' },
+      { tile: [24, 11], lookAt: { x: 392, y: 140 }, zoneId: 'town:bookstore' },
+      { tile: [38, 12], lookAt: { x: 616, y: 140 }, zoneId: 'town:vinyl_kiosk' },
+    ],
+    west_peninsula: [
+      { tile: [11, 11], lookAt: { x: 140, y: 120 }, zoneId: 'west:lighthouse' },
+    ],
+    sandbox: [
+      { tile: [4, 16], lookAt: { x: 48, y: 240 }, zoneId: 'sandbox:free' },
+    ],
+  };
+
+  function facingTowardPoint(fromX, fromY, lookAt) {
+    if (!lookAt || !Number.isFinite(lookAt.x) || !Number.isFinite(lookAt.y)) return 'down';
+    const dx = lookAt.x - fromX;
+    const dy = lookAt.y - fromY;
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return 'down';
+    if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 'left' : 'right';
+    return dy < 0 ? 'up' : 'down';
+  }
+
+  function listInterestZones(sceneId) {
+    return INTEREST_ZONES[sceneId] || [];
+  }
+
+  function resolveInterestZone(sceneId, locKey) {
+    const zones = INTEREST_ZONES[sceneId];
+    if (!Array.isArray(zones) || !zones.length) return null;
+    const key = String(locKey || '').trim();
+    const exact = zones.find((z) => z.id === key);
+    if (exact) return exact;
+    return zones[0];
+  }
+
+  function collectWalkableZoneTiles(sceneId, zone, state, customObjects) {
+    if (!zone || !zone.rect) return [];
+    const def = SCENES[sceneId] || SCENES.home;
+    const { x, y, w, h } = zone.rect;
+    const minTx = Math.max(0, Math.floor(x / TILE));
+    const maxTx = Math.min(def.cols - 1, Math.floor((x + w) / TILE));
+    const minTy = Math.max(0, Math.floor(y / TILE));
+    const maxTy = Math.min(def.rows - 1, Math.floor((y + h) / TILE));
+    const tiles = [];
+    for (let ty = minTy; ty <= maxTy; ty += 1) {
+      for (let tx = minTx; tx <= maxTx; tx += 1) {
+        const c = tileCenterPx([tx, ty]);
+        if (c.x < x || c.x > x + w || c.y < y || c.y > y + h) continue;
+        if (isWalkablePx(sceneId, c.x, c.y, state, customObjects)) {
+          tiles.push([tx, ty]);
+        }
+      }
+    }
+    return tiles;
+  }
+
+  function sampleInterestZoneTile(sceneId, zoneOrKey, occupiedPx = [], state = null, customObjects = null, rand = Math.random) {
+    const zone = typeof zoneOrKey === 'string'
+      ? resolveInterestZone(sceneId, zoneOrKey)
+      : zoneOrKey;
+    if (!zone) return null;
+    const allTiles = collectWalkableZoneTiles(sceneId, zone, state, customObjects);
+    if (!allTiles.length) return null;
+    const occ = Array.isArray(occupiedPx) ? occupiedPx : [];
+    const free = allTiles.filter((t) => {
+      const c = tileCenterPx(t);
+      return occ.every((o) => !o || Math.hypot(c.x - o.x, c.y - o.y) >= 18);
+    });
+    const pool = free.length ? free : allTiles;
+    const pick = pool[Math.floor(Math.max(0, Math.min(0.999999, rand())) * pool.length)];
+    const center = tileCenterPx(pick);
+    return {
+      zoneId: zone.id,
+      tile: pick,
+      x: center.x,
+      y: center.y,
+      facing: facingTowardPoint(center.x, center.y, zone.lookAt),
+      tags: zone.tags || [],
+    };
+  }
+
+  function sampleMicroStepInZone(sceneId, zoneOrKey, curX, curY, occupiedPx = [], state = null, customObjects = null, rand = Math.random) {
+    const zone = typeof zoneOrKey === 'string'
+      ? resolveInterestZone(sceneId, zoneOrKey)
+      : zoneOrKey;
+    if (!zone) return null;
+    const allTiles = collectWalkableZoneTiles(sceneId, zone, state, customObjects);
+    if (allTiles.length < 2) return null;
+    const occ = Array.isArray(occupiedPx) ? occupiedPx : [];
+    // Stay within 1–2.5 tiles (12..44px) of current position for natural gentle pacing!
+    const nearby = allTiles.filter((t) => {
+      const c = tileCenterPx(t);
+      const d = Math.hypot(c.x - curX, c.y - curY);
+      if (d < 12 || d > 44) return false;
+      return occ.every((o) => !o || Math.hypot(c.x - o.x, c.y - o.y) >= 16);
+    });
+    if (!nearby.length) return null;
+    const pick = nearby[Math.floor(Math.max(0, Math.min(0.999999, rand())) * nearby.length)];
+    const center = tileCenterPx(pick);
+    return {
+      zoneId: zone.id,
+      tile: pick,
+      x: center.x,
+      y: center.y,
+      facing: facingTowardPoint(center.x, center.y, zone.lookAt),
+      tags: zone.tags || [],
+    };
+  }
+
   const api = {
     TILE,
     MINI_W,
@@ -2487,6 +2676,9 @@
     HOME_FLOOR_MASK,
     SCENES,
     SCENE_LAYER_CONFIGS,
+    INTEREST_ZONES,
+    SCENE_SCENIC_STOPS,
+    OUTDOOR_SHELTER_SPOTS,
     TOWN_DECOR_TREES,
     SANDBOX_DECOR_TREES,
     PENINSULA_DECOR_TREES,
@@ -2526,6 +2718,11 @@
     smoothGridPath,
     tileCenterPx,
     resolveSpotForLocation,
+    facingTowardPoint,
+    listInterestZones,
+    resolveInterestZone,
+    sampleInterestZoneTile,
+    sampleMicroStepInZone,
     hitTestObject,
     px,
     blit,

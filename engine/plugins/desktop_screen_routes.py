@@ -93,6 +93,14 @@ async def _system_monitor_foreground(request: Request):
     return JSONResponse({**info, "settings": h.system_monitor.get_settings()})
 
 
+async def _system_monitor_desktop_signals(request: Request):
+    """Phase 3 零隐私桌面信号采样（窗口大类/游戏/全屏/电量，零原始标题与剪贴板）。"""
+    h = _h()
+    if not h._authorized(request):
+        return h._error("应用会话无效，请重新打开应用", 401)
+    return JSONResponse(await asyncio.to_thread(h.system_monitor.probe_desktop_reaction_signals))
+
+
 async def _companion_screen_peek(request: Request):
     """游戏内无感快捷键一瞄 / 静默陪玩围观：结合画面用角色本人口吻轻声反应 1~2 句。"""
     h = _h()
@@ -577,6 +585,7 @@ def register_routes(app, host) -> None:
     app.add_api_route("/app/api/system/monitor/settings", _system_monitor_settings, methods=["POST"])
     app.add_api_route("/app/api/system/monitor/tick", _system_monitor_tick, methods=["POST"])
     app.add_api_route("/app/api/system/monitor/foreground", _system_monitor_foreground, methods=["GET"])
+    app.add_api_route("/app/api/system/monitor/desktop-signals", _system_monitor_desktop_signals, methods=["GET"])
     app.add_api_route("/app/api/companion/screen-peek", _companion_screen_peek, methods=["POST"])
     app.add_api_route("/app/api/screen/limits", _screen_analysis_limits, methods=["GET"])
     app.add_api_route("/app/api/screen/analyze", _analyze_screen, methods=["POST"])

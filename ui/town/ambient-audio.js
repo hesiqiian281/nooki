@@ -253,12 +253,16 @@
     let audioCtx = null;
     let nodes = null;
     let suspendTimer = null;
+    let mediaRestoreTimer = null;
+    let mediaDucked = false;
     let crackleTimer = null;
     let vinylChordTimer = null;
     let vinylChordIdx = 0;
     let currentContext = { scene: 'home', weather: null, timeBucket: 'day', vinylPreset };
     let currentMix = resolveSoundscapeMix(currentContext);
     let disposed = false;
+    const mediaDuckFadeMs = Math.max(50, Number(opts.mediaDuckFadeMs) || 1200);
+    const mediaRestoreDelayMs = Math.max(50, Number(opts.mediaRestoreDelayMs) || 3000);
 
     function persist() {
       try {
@@ -273,7 +277,8 @@
     function publish() {
       onStateChange({
         enabled,
-        active: Boolean(enabled && unlocked && audioCtx && audioCtx.state === 'running' && !doc?.hidden),
+        mediaDucked,
+        active: Boolean(enabled && unlocked && !mediaDucked && audioCtx && audioCtx.state === 'running' && !doc?.hidden),
         volume,
         vinylPreset,
         label: currentMix.label,
@@ -601,12 +606,15 @@
       }
     }
 
-    function applyMixToNodes(tau = 0.42) {
+    function applyMixToNodes(tau = 0.42, masterTauOverride = null) {
       if (!audioCtx || !nodes) return;
       const now = audioCtx.currentTime;
-      const shouldPlay = enabled && unlocked && volume > 0.001 && !doc?.hidden;
+      const shouldPlay = enabled && unlocked && !mediaDucked && volume > 0.001 && !doc?.hidden;
       const targetMaster = shouldPlay ? Math.max(0.0001, volume * 0.85) : 0.0001;
-      nodes.masterGain.gain.setTargetAtTime(targetMaster, now, shouldPlay ? 0.18 : 0.06);
+      const masterTau = Number.isFinite(masterTauOverride) && masterTauOverride > 0
+        ? masterTauOverride
+        : (shouldPlay ? 0.18 : 0.06);
+      nodes.masterGain.gain.setTargetAtTime(targetMaster, now, masterTau);
       nodes.rainGain.gain.setTargetAtTime(Math.max(0.0001, currentMix.rain), now, tau);
       nodes.rainLp.frequency.setTargetAtTime(currentMix.rainCutoff, now, tau);
       nodes.hearthGain.gain.setTargetAtTime(Math.max(0.0001, currentMix.hearth), now, tau);
@@ -615,18 +623,18 @@
       nodes.airGain.gain.setTargetAtTime(Math.max(0.0001, currentMix.roomAir), now, tau);
     }
 
-    function syncPowerState() {
+    function syncPowerState(optsSync = {}) {
       if (suspendTimer) {
         clearTimeout(suspendTimer);
         suspendTimer = null;
       }
-      const shouldRun = Boolean(!disposed && enabled && unlocked && volume > 0.001 && !doc?.hidden);
+      const shouldRun = Boolean(!disposed && enabled && unlocked && !mediaDucked && volume > 0.001 && !doc?.hidden);
       if (shouldRun) {
         if (!ensureGraph()) return;
         const doResume = audioCtx.state === 'suspended' ? audioCtx.resume() : Promise.resolve();
         Promise.resolve(doResume).then(() => {
-          if (disposed) return;
-          applyMixToNodes(0.35);
+          if (disposed || mediaDucked) return;
+          applyMixToNodes(0.35, Number.isFinite(optsSync.fadeInTau) ? optsSync.fadeInTau : null);
           scheduleCrackleLoop();
           scheduleVinylChordLoop();
           publish();
@@ -635,18 +643,44 @@
         stopCrackleLoop();
         stopVinylChordLoop();
         if (audioCtx && nodes) {
-          applyMixToNodes(0.08);
+          const fadeOutMs = Number.isFinite(optsSync.fadeOutMs) ? Math.max(50, optsSync.fadeOutMs) : 180;
+          const fadeOutTau = Number.isFinite(optsSync.fadeOutTau) ? optsSync.fadeOutTau : 0.08;
+          applyMixToNodes(fadeOutTau, fadeOutTau);
           if (audioCtx.state === 'running') {
             suspendTimer = setTimeout(() => {
               suspendTimer = null;
-              if (audioCtx && audioCtx.state === 'running' && (!enabled || !unlocked || volume <= 0.001 || doc?.hidden)) {
+              if (audioCtx && audioCtx.state === 'running' && (!enabled || !unlocked || mediaDucked || volume <= 0.001 || doc?.hidden)) {
                 Promise.resolve(audioCtx.suspend()).then(() => publish()).catch(() => {});
               }
-            }, 180);
+            }, fadeOutMs);
           }
         }
         publish();
       }
+    }
+
+    function setMediaDucking(ducked) {
+      if (disposed) return mediaDucked;
+      const wantDuck = Boolean(ducked);
+      if (mediaRestoreTimer) {
+        clearTimeout(mediaRestoreTimer);
+        mediaRestoreTimer = null;
+      }
+      if (wantDuck) {
+        if (mediaDucked) return true;
+        mediaDucked = true;
+        const fadeTau = Math.max(0.05, (mediaDuckFadeMs / 1000) / 3.2);
+        syncPowerState({ fadeOutMs: mediaDuckFadeMs, fadeOutTau: fadeTau });
+        return true;
+      }
+      if (!mediaDucked) return false;
+      mediaRestoreTimer = setTimeout(() => {
+        mediaRestoreTimer = null;
+        if (disposed) return;
+        mediaDucked = false;
+        syncPowerState({ fadeInTau: 0.45 });
+      }, mediaRestoreDelayMs);
+      return false;
     }
 
     const onVisibility = () => syncPowerState();
@@ -721,10 +755,12 @@
         persist();
         syncPowerState();
       },
+      setMediaDucking,
       getState() {
         return {
           enabled,
-          active: Boolean(enabled && unlocked && audioCtx && audioCtx.state === 'running' && !doc?.hidden),
+          mediaDucked,
+          active: Boolean(enabled && unlocked && !mediaDucked && audioCtx && audioCtx.state === 'running' && !doc?.hidden),
           volume,
           vinylPreset,
           label: currentMix.label,
@@ -737,6 +773,7 @@
         stopCrackleLoop();
         stopVinylChordLoop();
         if (suspendTimer) clearTimeout(suspendTimer);
+        if (mediaRestoreTimer) clearTimeout(mediaRestoreTimer);
         doc?.removeEventListener?.('visibilitychange', onVisibility);
         try {
           nodes?.sources?.forEach((s) => { try { s.stop(); } catch { /* ignore */ } });

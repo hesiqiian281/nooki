@@ -1129,6 +1129,62 @@ def _apply_one_event(st: dict[str, Any], ev: dict[str, Any]) -> None:
             if p_id in ("claude", "qwen", "grok"):
                 _record_neighbor_bond(st, p_id, 2, "主人在茶话会里顺手插话接梗，聊得很开心。", ts)
 
+    elif etype == "theater_interject_reply":
+        beats = payload.get("beats") if isinstance(payload.get("beats"), list) else []
+        participants = [str(p) for p in (payload.get("participants") or []) if str(p)]
+        total_dur = sum(max(4, min(7, int(b.get("duration_sec") or 5))) for b in beats if isinstance(b, dict))
+        total_dur = max(10, total_dur + 3)
+        scene = _norm_scene(payload.get("scene"), fallback="town")
+        location = str(payload.get("location") or "town:cafe")[:48]
+        scene_id = str(payload.get("scene_id") or f"th_rep_{ev_id}")[:48]
+        user_line = str(payload.get("user_line") or "")[:100]
+        summary = str(payload.get("log_summary") or f"中途插话「{user_line[:24]}」，大家转头接梗收尾。")[:160]
+        st["active_theater"] = {
+            "active": True,
+            "interject_reply": True,
+            "user_line": user_line,
+            "scene_id": scene_id,
+            "scene": scene,
+            "location": location,
+            "trigger_kind": "interject_reply",
+            "trigger_ref": "",
+            "trigger_title": f"插话接梗：{user_line[:20]}" if user_line else "插话接梗",
+            "participants": participants,
+            "beats": copy.deepcopy(beats[:3]),
+            "user_join_hook": "大家已经接住你的梗啦，听完这两句自然散场~",
+            "log_summary": summary,
+            "source": str(payload.get("source") or "llm"),
+            "started_ts": ts,
+            "expires_ts": ts + total_dur,
+        }
+        st["last_theater_interject"] = {
+            "ts": ts,
+            "scene_id": scene_id,
+            "location": location,
+            "played_beats": copy.deepcopy(beats[:3]),
+            "user_line": user_line,
+            "summary": summary,
+        }
+        st["last_user_chat_ts"] = max(float(st.get("last_user_chat_ts") or 0.0), ts)
+        logs = st.setdefault("activity_log", [])
+        logs.append(
+            {
+                "event_id": ev_id,
+                "ts": ts,
+                "kind": "player_theater",
+                "actor": "player",
+                "object_id": location,
+                "action_id": "theater_interject_reply",
+                "location": location,
+                "summary": summary,
+                "artifact_ref": "",
+            }
+        )
+        st["activity_log"] = logs[-MAX_ACTIVITY_LOG:]
+        for p_id in participants:
+            if p_id in ("claude", "qwen", "grok"):
+                _record_neighbor_bond(st, p_id, 3, f"主人在茶话会中途插话「{user_line[:28]}」，大家顺势接梗收尾。", ts)
+
     elif etype == "theater_dismissed":
         cur_th = st.get("active_theater")
         if isinstance(cur_th, dict):
@@ -2223,12 +2279,14 @@ async def trigger_theater(
     topic_title: str = "",
     topic_detail: str = "",
     topic_ref: str = "",
+    mode: str = "standard",
+    context_hook: str = "",
     force: bool = False,
     now_ts: float | None = None,
     allow_llm: bool = True,
     model_call: Any = None,
 ) -> dict[str, Any]:
-    """单次 LLM 导演触发一场 1+3 群像茶话会，并以 Append-Only 事件写入 events 表。"""
+    """单次 LLM 导演触发一场群像茶话会或 2 人偶遇短剧（duo_chat），以 Append-Only 事件写入 events 表。"""
     from . import life_world_theater
 
     aid = _norm_actor(actor_id)
@@ -2254,6 +2312,8 @@ async def trigger_theater(
         topic_title=topic_title,
         topic_detail=topic_detail,
         topic_ref=topic_ref,
+        mode=mode,
+        context_hook=context_hook,
         now_ts=now,
         allow_llm=allow_llm,
         model_call=model_call,
@@ -2267,6 +2327,62 @@ async def trigger_theater(
         broadcast=True,
     )
     return {"ok": True, "triggered": True, "theater": res["state"].get("active_theater"), "state": res["state"]}
+
+
+async def interject_theater_continue(
+    actor_id: str = "",
+    *,
+    scene_id: str = "",
+    user_line: str = "",
+    played_beats: list[dict[str, Any]] | None = None,
+    location: str = "",
+    participants: list[str] | None = None,
+    now_ts: float | None = None,
+    allow_llm: bool = True,
+    model_call: Any = None,
+) -> dict[str, Any]:
+    """真·中途插话立即接梗：截断旧剧本并轻量生成 2–3 句围绕用户话语的接梗收尾，写入 Append-Only 事件流。"""
+    from . import life_world_theater
+
+    aid = _norm_actor(actor_id)
+    now = time.time() if now_ts is None else float(now_ts)
+    clean_line = " ".join(str(user_line or "").split())[:100]
+    if not clean_line:
+        return {"ok": False, "error": "先输入一句想插话的话吧~"}
+    st = service.get_state(aid, now_ts=now)
+    cur_th = st.get("active_theater") if isinstance(st.get("active_theater"), dict) else {}
+    loc = str(location or cur_th.get("location") or "town:cafe")[:48]
+    sid = str(scene_id or cur_th.get("scene_id") or "")[:48]
+    parts = [str(p) for p in (participants or cur_th.get("participants") or []) if str(p)]
+    beats_in = played_beats if isinstance(played_beats, list) else list(cur_th.get("beats") or [])
+
+    reply_script = await life_world_theater.direct_interject_continuation(
+        st,
+        user_line=clean_line,
+        location=loc,
+        participants=parts,
+        played_beats=beats_in,
+        scene_id=sid,
+        allow_llm=allow_llm,
+        model_call=model_call,
+    )
+    payload = {
+        **reply_script,
+        "user_line": clean_line,
+    }
+    res = service.append_event(
+        aid,
+        "theater_interject_reply",
+        payload,
+        ts=now,
+        broadcast=True,
+    )
+    _bridge_highlight_to_memory(aid, f"在栖隅茶话会中途插话「{clean_line[:50]}」大家接梗互动。", tags=["栖隅茶话会"])
+    return {
+        "ok": True,
+        "theater": res["state"].get("active_theater"),
+        "state": res["state"],
+    }
 
 
 def interject_theater(

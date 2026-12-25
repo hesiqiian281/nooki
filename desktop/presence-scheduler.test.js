@@ -120,7 +120,7 @@ test('manual focus mode mutes non-urgent toasts and stop() tears down timers and
 
   scheduler.stop();
   assert.deepEqual(unregistered, ['Alt+Shift+S']);
-  assert.equal(cleared.length, 4);
+  assert.equal(cleared.length, 5);
   assert.equal(presenceStopped, true);
   assert.equal(dismissed, true);
   assert.equal(resolveProactiveTitle({ surfCard: { title: 'a' } }), '鲸鱼娘 · 冲浪分享');
@@ -163,4 +163,78 @@ test('gameWatch job skips auto screen peek while Agent is actively running', asy
 
   await scheduler.runJobNow('gameWatch');
   assert.equal(apiCalls, 0, 'gameWatch must skip while Agent drives desktop GUI');
+});
+
+test('Phase 3 desktopSignals job queries SMTC ONLY for fullscreen browser and broadcasts sanitized reactions', async () => {
+  let clock = 1_000_000;
+  let smtcCalls = 0;
+  const mainWin = makeFakeWin({ focused: true, visible: true });
+  let curSig = {
+    ok: true,
+    category: 'dev',
+    process: 'code.exe',
+    is_gaming: false,
+    game_name: '',
+    is_window_fullscreen: false,
+    is_video_player: false,
+    is_browser: false,
+    battery_pct: 18,
+    power_plugged: false,
+  };
+  const pmListeners = new Map();
+  const fakePowerMonitor = {
+    getSystemIdleTime: () => 5,
+    on: (ev, fn) => pmListeners.set(ev, fn),
+    removeListener: (ev) => pmListeners.delete(ev),
+  };
+
+  const scheduler = createPresenceScheduler({
+    getMainWindow: () => mainWin,
+    isBackendReady: () => true,
+    isScreenLocked: () => false,
+    now: () => clock,
+    powerMonitor: fakePowerMonitor,
+    requestApi: async (route) => (route === '/app/api/system/monitor/desktop-signals' ? curSig : { ok: true }),
+    mediaControl: {
+      getMediaStatus: async () => {
+        smtcCalls += 1;
+        return { ok: true, hasSession: true, status: 'playing' };
+      },
+    },
+    every: () => ({ unref() {} }),
+    clear: () => {},
+    createPresenceMonitor: () => ({ start() {}, stop() {}, setManualFocus: (v) => v }),
+  });
+
+  scheduler.start();
+  await scheduler.runJobNow('desktopSignals');
+  assert.equal(smtcCalls, 0, 'SMTC must NOT be queried for non-fullscreen IDE');
+  assert.equal(mainWin.sent.filter((m) => m.ch === 'companion:desktop-reaction' && m.payload.type === 'low_battery').length, 1);
+
+  // Fullscreen browser -> queries SMTC once and emits media_fullscreen=true
+  clock += 5000;
+  curSig = {
+    ...curSig,
+    category: 'media',
+    process: 'msedge.exe',
+    is_window_fullscreen: true,
+    is_browser: true,
+    battery_pct: 50,
+    power_plugged: true,
+  };
+  await scheduler.runJobNow('desktopSignals');
+  assert.equal(smtcCalls, 1, 'SMTC should be queried when browser is fullscreen');
+  const reactions = mainWin.sent.filter((m) => m.ch === 'companion:desktop-reaction').map((m) => m.payload);
+  assert.ok(reactions.some((r) => r.type === 'media_fullscreen' && r.active === true));
+  assert.ok(reactions.some((r) => r.type === 'low_battery' && r.active === false && r.plugged === true));
+
+  // Screen lock -> unlock after 25m fires unlock_welcome
+  pmListeners.get('lock-screen')?.();
+  clock += 25 * 60_000;
+  pmListeners.get('unlock-screen')?.();
+  const afterUnlock = mainWin.sent.filter((m) => m.ch === 'companion:desktop-reaction').map((m) => m.payload);
+  assert.ok(afterUnlock.some((r) => r.type === 'unlock_welcome' && r.awayMinutes >= 25));
+
+  scheduler.stop();
+  assert.equal(pmListeners.size, 0, 'stop() must remove all powerMonitor listeners');
 });

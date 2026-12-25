@@ -793,12 +793,10 @@ class LifeWorldV3Tests(unittest.TestCase):
             base_ts + 5 * 3600.0,  # 14:00 UTC+8
         )
         rainy_map = {r["id"]: r for r in rainy}
-        self.assertEqual(rainy_map["qwen"]["interior_scene"], "teashop")
-        self.assertEqual(rainy_map["qwen"]["scene"], "teashop")
-        self.assertEqual(rainy_map["claude"]["interior_scene"], "library")
-        self.assertEqual(rainy_map["claude"]["scene"], "library")
-        self.assertEqual(rainy_map["grok"]["interior_scene"], "teashop")
-        self.assertEqual(rainy_map["grok"]["scene"], "teashop")
+        indoor_scenes = {"teashop", "library", "vinyl_room", "home"}
+        for rid in ("qwen", "claude", "grok"):
+            self.assertIn(rainy_map[rid]["scene"], indoor_scenes, f"{rid} should shelter indoors in rain")
+            self.assertEqual(rainy_map[rid]["interior_scene"], rainy_map[rid]["scene"])
 
     def test_step5_mod_toggle_delete_and_neighbor_profiles(self) -> None:
         from core import life_world_objects as lwo, life_world_theater as lwt

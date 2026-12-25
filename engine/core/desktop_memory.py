@@ -191,8 +191,11 @@ def _store_fact(data, identity, text, category, provenance, *, shared=False, sen
     if len(mine) >= config.MEMORY_MAX_FACTS:
         raise ValueError("当前记忆容量已满；请先整理，未自动删除已有事实")
     now = time.time()
+    inferred_tier = memory.infer_tier(text, category, "fact")
     fact = {"id": "m_" + uuid.uuid4().hex[:10], "scope": scope, "persona": owner,
         "kind": "fact", "text": text, "tags": [], "created": now, "updated": now,
+        "tier": inferred_tier, "arc_key": "", "status": "resolved" if inferred_tier == "L3_milestone" else "active",
+        "follow_up_due": None,
         "hits": 0, "source": "auto" if extracted else "manual", "memory_type": category, "confidence": 0.6 if extracted else 0.95,
         "evidence": "extracted" if extracted else "confirmed", "strength": 0.8, "last_used": now, "expires_at": None,
         "active": True, "review_status": "unreviewed" if extracted else "confirmed", "desktop_owner": identity.persona_id,
@@ -293,11 +296,11 @@ def mutate(identity, body, *, _source_at=None):
                     job.update(status="cancelled", error="用户取消")
             result = {"ok": True, "note": "设置／取消已保存"}
         else:
-            if action not in {"remember", "approve", "dismiss", "correct", "delete", "share", "unshare", "pin", "unpin"}:
+            if action not in {"remember", "approve", "dismiss", "correct", "delete", "archive", "share", "unshare", "pin", "unpin"}:
                 raise ValueError("记忆动作无效")
             if body.get("confirmed") is not True:
                 raise ValueError("请明确确认此记忆操作")
-            if not config.MEMORY_ENABLED and action not in {"delete", "dismiss", "unshare", "unpin"}:
+            if not config.MEMORY_ENABLED and action not in {"delete", "archive", "dismiss", "unshare", "unpin"}:
                 raise ValueError("长期记忆总开关已关闭，未保存")
             candidate = None
             if action in {"approve", "dismiss"}:
@@ -353,6 +356,8 @@ def mutate(identity, body, *, _source_at=None):
                     fact["desktop_pin_at"] = time.time()
                 elif action == "delete":
                     fact.update(active=False, review_status="dismissed", desktop_deleted_at=time.time())
+                elif action == "archive":
+                    fact.update(active=False, status="resolved", desktop_archived_at=time.time())
                 else:
                     if action == "share":
                         if body.get("share_confirmed") is not True or fact.get("desktop_sensitive") or _SENSITIVE.search(fact["text"]):

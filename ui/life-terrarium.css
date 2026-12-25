@@ -200,6 +200,7 @@ body.life-town-mode #page-chat .message-list {
 }
 
 .life-town-scene-btn {
+  position: relative;
   border: 0;
   background: transparent;
   color: var(--text-2);
@@ -208,6 +209,25 @@ body.life-town-mode #page-chat .message-list {
   padding: 4px 10px;
   border-radius: var(--r-pill);
   transition: background 0.14s ease, color 0.14s ease;
+}
+
+.life-town-scene-btn.is-theater-live::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35);
+  animation: nookiTheaterPulse 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes nookiTheaterPulse {
+  0%, 100% { transform: scale(0.9); opacity: 0.72; }
+  50% { transform: scale(1.25); opacity: 1; }
 }
 
 .life-town-scene-btn:hover {
@@ -1807,6 +1827,36 @@ body.life-town-mode .life-terrarium-card[data-town-skin] {
   border-color: #f6dc9f;
   color: var(--town-brass-ink);
   font-weight: 700;
+}
+
+.life-theater-interject-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px solid rgba(251, 191, 36, 0.22);
+}
+
+.life-theater-interject-row[hidden] {
+  display: none;
+}
+
+.life-theater-interject-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: rgba(15, 21, 32, 0.65);
+  color: #f8fafc;
+  font-size: var(--fs-caption);
+  outline: none;
+}
+
+.life-theater-interject-input:focus {
+  border-color: #fbbf24;
 }
 
 .life-town-stage[data-town-skin] .life-town-toast {

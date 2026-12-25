@@ -27,6 +27,9 @@
     HOME_FLOOR_MASK,
     SCENES,
     SCENE_LAYER_CONFIGS,
+    INTEREST_ZONES,
+    SCENE_SCENIC_STOPS,
+    OUTDOOR_SHELTER_SPOTS,
     TOWN_DECOR_TREES,
     SANDBOX_DECOR_TREES,
     PENINSULA_DECOR_TREES,
@@ -44,6 +47,11 @@
     smoothGridPath,
     tileCenterPx,
     resolveSpotForLocation,
+    facingTowardPoint,
+    listInterestZones,
+    resolveInterestZone,
+    sampleInterestZoneTile,
+    sampleMicroStepInZone,
     hitTestObject,
     px,
     localTimeForTimezone,
@@ -67,6 +75,7 @@
     drawShelfGiftIcon,
     drawPixelModProp,
     drawSpeechBubble,
+    drawIconEmote,
     drawNametag,
   } = Actors;
 
@@ -291,6 +300,35 @@
       }
       drawSurfaceMarks(ctx, sceneId, nowMs);
 
+      // Phase 2 ambient warm pulsing glow ring under chatting theater participants (non-intrusive visual cue!)
+      const activeTh = st?.active_theater;
+      const thLiveHere = Boolean(
+        activeTh && activeTh.active && String(activeTh.scene || 'town') === sceneId
+        && (nowMs / 1000) < Number(activeTh.expires_ts || (nowMs / 1000 + 30)),
+      );
+      if (thLiveHere) {
+        const thSet = new Set(Array.isArray(activeTh.participants) ? activeTh.participants : []);
+        const pulse = 0.5 + 0.5 * Math.sin(animTick * 0.16);
+        const drawChatHalo = (ax, ay) => {
+          drawWarmLightHalo(ctx, ax, ay - 2, Math.round(18 + pulse * 4), 0.22 + pulse * 0.10, 'rgba(251, 191, 36, 0.45)');
+          ctx.save();
+          ctx.strokeStyle = `rgba(253, 224, 71, ${(0.34 + pulse * 0.28).toFixed(2)})`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.ellipse(Math.round(ax), Math.round(ay + 1), Math.round(10 + pulse * 2.5), Math.round(4.5 + pulse * 1.1), 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        };
+        if (params.npc && params.npc.visible !== false && (!thSet.size || thSet.has('deepseek'))) {
+          drawChatHalo(params.npc.x, params.npc.y);
+        }
+        for (const nb of neighborActors) {
+          if (nb && nb.visible !== false && (nb.inTheater || thSet.has(nb.id))) {
+            drawChatHalo(nb.x, nb.y);
+          }
+        }
+      }
+
       const actorScale = Number(def.actorScale) > 0 ? Number(def.actorScale) : 1.0;
       const tagShiftY = Math.round((actorScale - 1) * 3);
 
@@ -321,6 +359,26 @@
         });
       }
 
+      // Phase 3: Cozy snack platter on home coffee table during fullscreen media watching
+      const desktopVisual = params.desktopVisual && typeof params.desktopVisual === 'object' ? params.desktopVisual : null;
+      if (sceneId === 'home' && desktopVisual?.watchingMedia) {
+        renderables.push({
+          footY: 393,
+          draw: () => drawMediaSnackPlatter(ctx, 264, 362, animTick),
+        });
+      }
+      // Phase 3: Clickable offline "while you were away" traces (max 2 active)
+      if (desktopVisual && Array.isArray(desktopVisual.offlineTraces)) {
+        for (const tr of desktopVisual.offlineTraces) {
+          if (!tr || tr.scene !== sceneId) continue;
+          const isHovered = Boolean(params.hoverOfflineTrace && params.hoverOfflineTrace.id === tr.id);
+          renderables.push({
+            footY: Number(tr.footY) || tr.y + 4,
+            draw: () => drawOfflineTraceProp(ctx, tr, animTick, isHovered),
+          });
+        }
+      }
+
       renderables.sort((a, b) => a.footY - b.footY);
       for (const item of renderables) item.draw();
 
@@ -346,6 +404,15 @@
 
       // Dynamic weather particles, fireplace flames, sunbeams, 4-period lighting & warm lamp glows!
       renderDynamicWeatherAndFurniture(ctx, sceneId, sky, st, animTick, worldW, worldH, hasHdBackdrop);
+
+      // Phase 3: Laptop low-battery subtle apartment dim veil (<20% unplugged; clears immediately on plug-in)
+      if (sceneId === 'home' && desktopVisual && Number(desktopVisual.dimLevel) > 0) {
+        const dimAlpha = Math.max(0, Math.min(0.42, Number(desktopVisual.dimLevel)));
+        ctx.save();
+        ctx.fillStyle = `rgba(12, 16, 30, ${dimAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, worldW, worldH);
+        ctx.restore();
+      }
 
       // Pure Town Rooftop Occupant Badges & Glowing Warm Windows (see at a glance who's inside each shop/home!)
       if (sceneId === 'town') {
@@ -432,6 +499,16 @@
       // Phase 3: Celebration FX (pixel fireworks + hot tea glint, or late-night emerald lamp glow)
       drawCelebrationFx(ctx, Date.now(), sceneId);
 
+      // Minimalist 1.8s idle/presence icon emotes (only when actor isn't speaking a full bubble)
+      if (params.npc?.visible !== false && params.npc?.iconEmote && !params.npc?.bubbleText) {
+        drawIconEmote(ctx, params.npc.x, params.npc.y, params.npc.iconEmote, params.npc.iconEmoteBornAt, params.npc.iconEmoteExpiresAt, nowMs, actorScale);
+      }
+      for (const nb of neighborActors) {
+        if (nb && nb.visible !== false && nb.iconEmote && !nb.bubbleText) {
+          drawIconEmote(ctx, nb.x, nb.y, nb.iconEmote, nb.iconEmoteBornAt, nb.iconEmoteExpiresAt, nowMs, actorScale);
+        }
+      }
+
       // Auto-expiring speech bubbles clamped strictly to visible camera viewport (no left/right clipping!)
       const bubbleBounds = {
         minX: cam.camX,
@@ -488,6 +565,73 @@
       }
 
       return cam;
+    }
+
+    function drawMediaSnackPlatter(ctx, cx, cy, animTick) {
+      const x = Math.round(cx);
+      const y = Math.round(cy);
+      // Warm wooden snack tray
+      px(ctx, x - 11, y - 3, 22, 8, '#5c361d');
+      px(ctx, x - 10, y - 2, 20, 6, '#9a6134');
+      px(ctx, x - 9, y - 1, 18, 4, '#b87b46');
+      // Striped popcorn bucket (left side)
+      px(ctx, x - 8, y - 8, 7, 7, '#fef3c7');
+      px(ctx, x - 7, y - 8, 2, 7, '#dc2626');
+      px(ctx, x - 3, y - 8, 2, 7, '#dc2626');
+      px(ctx, x - 9, y - 10, 9, 3, '#fde68a');
+      px(ctx, x - 7, y - 11, 5, 2, '#fffbeb');
+      // Warm cocoa mug (right side) + gentle rising steam speck
+      px(ctx, x + 2, y - 7, 6, 6, '#f8fafc');
+      px(ctx, x + 3, y - 6, 4, 2, '#92400e');
+      px(ctx, x + 8, y - 6, 2, 4, '#cbd5e1');
+      const steamShift = Math.round(Math.sin(animTick * 0.14) * 1.5);
+      px(ctx, x + 4 + steamShift, y - 10 - (animTick % 3), 1, 2, 'rgba(255, 251, 235, 0.72)');
+    }
+
+    function drawOfflineTraceProp(ctx, trace, animTick, hovered) {
+      const x = Math.round(Number(trace.x) || 0);
+      const y = Math.round(Number(trace.y) || 0);
+      const pulse = 0.5 + 0.5 * Math.sin(animTick * 0.16);
+      drawWarmLightHalo(ctx, x, y - 2, Math.round(13 + pulse * 3), 0.24 + pulse * 0.14, 'rgba(253, 224, 71, 0.52)');
+      if (trace.kind === 'milktea') {
+        px(ctx, x - 4, y - 8, 8, 10, '#f5d0a9');
+        px(ctx, x - 3, y - 4, 6, 5, '#d99a6c');
+        px(ctx, x - 3, y - 1, 2, 2, '#3b2416');
+        px(ctx, x + 1, y - 1, 2, 2, '#3b2416');
+        px(ctx, x - 5, y - 9, 10, 2, '#fffbeb');
+        px(ctx, x + 1, y - 13, 2, 5, '#ef4444');
+      } else if (trace.kind === 'bottle') {
+        px(ctx, x - 3, y - 6, 6, 8, 'rgba(125, 211, 252, 0.88)');
+        px(ctx, x - 2, y - 9, 4, 3, 'rgba(186, 230, 253, 0.92)');
+        px(ctx, x - 1, y - 11, 2, 2, '#b45309');
+        px(ctx, x - 1, y - 4, 3, 4, '#fef3c7');
+      } else if (trace.kind === 'vinyl') {
+        px(ctx, x - 6, y - 6, 9, 9, '#f59e0b');
+        px(ctx, x - 5, y - 5, 7, 7, '#7c2d12');
+        px(ctx, x + 1, y - 5, 5, 7, '#1e293b');
+        px(ctx, x + 2, y - 2, 2, 2, '#ef4444');
+      } else if (trace.kind === 'bookmark') {
+        px(ctx, x - 3, y - 8, 6, 10, '#1d4ed8');
+        px(ctx, x - 2, y - 7, 4, 7, '#3b82f6');
+        px(ctx, x - 1, y + 1, 2, 3, '#facc15');
+      } else {
+        // Folded stationery note
+        px(ctx, x - 5, y - 5, 10, 8, '#fef9c3');
+        px(ctx, x - 4, y - 3, 8, 1, '#94a3b8');
+        px(ctx, x - 4, y - 1, 6, 1, '#94a3b8');
+        px(ctx, x + 2, y - 6, 3, 3, '#38bdf8');
+      }
+      // Subtle bobbing star glint above clickable trace
+      const starY = y - 14 - Math.round(pulse * 2);
+      px(ctx, x, starY - 1, 1, 3, '#fef08a');
+      px(ctx, x - 1, starY, 3, 1, '#fef08a');
+      if (hovered) {
+        ctx.save();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(x - 9.5, y - 13.5, 19, 19);
+        ctx.restore();
+      }
     }
 
     function renderMinimap(mapCanvas, params) {
@@ -790,6 +934,22 @@
           draw: () => drawLimeZuCharacter(mctx, nb, true, animTick, { tagBg: nb.tagBg, surface: nbSurf, actorScale: miniActorScale, skipNametag: true }),
         });
       }
+      const miniDesktopVisual = params.desktopVisual && typeof params.desktopVisual === 'object' ? params.desktopVisual : null;
+      if (sceneId === 'home' && miniDesktopVisual?.watchingMedia) {
+        miniRenderables.push({
+          footY: 393,
+          draw: () => drawMediaSnackPlatter(mctx, 264, 362, animTick),
+        });
+      }
+      if (miniDesktopVisual && Array.isArray(miniDesktopVisual.offlineTraces)) {
+        for (const tr of miniDesktopVisual.offlineTraces) {
+          if (!tr || tr.scene !== sceneId) continue;
+          miniRenderables.push({
+            footY: Number(tr.footY) || tr.y + 4,
+            draw: () => drawOfflineTraceProp(mctx, tr, animTick, false),
+          });
+        }
+      }
       miniRenderables.sort((a, b) => a.footY - b.footY);
       for (const item of miniRenderables) item.draw();
 
@@ -805,6 +965,22 @@
       }
 
       renderDynamicWeatherAndFurniture(mctx, sceneId, sky, st, animTick, worldW, worldH, miniHasHd);
+      if (sceneId === 'home' && miniDesktopVisual && Number(miniDesktopVisual.dimLevel) > 0) {
+        const dimAlpha = Math.max(0, Math.min(0.42, Number(miniDesktopVisual.dimLevel)));
+        mctx.save();
+        mctx.fillStyle = `rgba(12, 16, 30, ${dimAlpha.toFixed(3)})`;
+        mctx.fillRect(0, 0, worldW, worldH);
+        mctx.restore();
+      }
+
+      if (npcActor && (tracker.mode === 'companion' || npcActor.scene === sceneId) && npcActor.iconEmote && !npcActor.bubbleText) {
+        drawIconEmote(mctx, npcActor.x, npcActor.y, npcActor.iconEmote, npcActor.iconEmoteBornAt, npcActor.iconEmoteExpiresAt, miniNowMs, miniActorScale);
+      }
+      for (const nb of miniNeighbors) {
+        if (nb.iconEmote && !nb.bubbleText) {
+          drawIconEmote(mctx, nb.x, nb.y, nb.iconEmote, nb.iconEmoteBornAt, nb.iconEmoteExpiresAt, miniNowMs, miniActorScale);
+        }
+      }
 
       // Compact clamped mini speech bubble inside the 260×130 tracking window (prioritizes active theater speaker!)
       const speakingNeighbor = miniNeighbors.find((nb) => nb.bubbleText);
@@ -875,6 +1051,14 @@
       resolveDynamicPlotLayout,
       tileCenterPx,
       resolveSpotForLocation,
+      INTEREST_ZONES,
+      SCENE_SCENIC_STOPS,
+      OUTDOOR_SHELTER_SPOTS,
+      facingTowardPoint,
+      listInterestZones,
+      resolveInterestZone,
+      sampleInterestZoneTile,
+      sampleMicroStepInZone,
       hitTestObject,
       computeCamera,
       resolveSmartTrackerTarget,
@@ -898,6 +1082,9 @@
     MINI_H,
     SCENES,
     SCENE_LAYER_CONFIGS,
+    INTEREST_ZONES,
+    SCENE_SCENIC_STOPS,
+    OUTDOOR_SHELTER_SPOTS,
     WALK_GRIDS,
     HOME_FLOOR_MASK,
     SV_TREES,
@@ -928,6 +1115,11 @@
     resolveDynamicPlotLayout,
     tileCenterPx,
     resolveSpotForLocation,
+    facingTowardPoint,
+    listInterestZones,
+    resolveInterestZone,
+    sampleInterestZoneTile,
+    sampleMicroStepInZone,
     hitTestObject,
     resolveEffectiveCompanionScene(st, fallback = 'home') {
       const rawScene = SCENES[st?.scene] ? st.scene : (SCENES[fallback] ? fallback : 'home');

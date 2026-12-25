@@ -226,6 +226,11 @@
               <span class="life-theater-hook" id="life-theater-hook"></span>
               <button class="surf-mini-btn is-primary" id="life-theater-interject-btn" type="button">💬 插话接梗</button>
             </div>
+            <div class="life-theater-interject-row" id="life-theater-interject-row" hidden>
+              <input class="life-theater-interject-input" id="life-theater-interject-input" type="text" maxlength="100" placeholder="顺嘴插一句接梗，大家立刻转头回应你…">
+              <button class="surf-mini-btn is-primary" id="life-theater-interject-send" type="button">发送接梗</button>
+              <button class="surf-mini-btn" id="life-theater-interject-chat" type="button" title="暂停剧场并切回鲸鱼娘主对话">转主聊</button>
+            </div>
           </div>
           <div class="life-town-toast" id="life-town-toast" role="status" aria-live="polite" hidden></div>
           <div class="life-town-minimap-wrap" id="life-town-minimap-wrap" hidden>
@@ -1248,10 +1253,10 @@
       </section>
 
       <section class="page console-page" id="page-console">
-        <div class="console-banner"><div><strong>机器人控制台</strong><span>原控制台嵌入应用，保留原有登录和权限校验</span></div><span class="console-origin" id="console-origin">本机服务未连接</span><button class="window-button" id="reload-console" type="button">重载控制台</button></div>
+        <div class="console-banner" hidden><div><strong>角色与模型控制台</strong><span>管理本机模型接口、角色人设、桌面关系阶段与语音图库</span></div><span class="console-origin" id="console-origin">本机服务未连接</span><button class="window-button" id="reload-console" type="button">重载控制台</button></div>
         <div class="console-qq-note" id="console-qq-note" hidden><span id="console-qq-note-text">控制台已可使用；QQ 扫码需要先关联 NapCat。</span><button class="window-button" id="console-open-settings" type="button">去设置关联 NapCat</button></div>
         <!-- The console stays on loopback HTTP and the shell stays on file://; do not serve the console on the shell origin. -->
-        <iframe id="console-frame" title="机器人控制台" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" referrerpolicy="no-referrer"></iframe>
+        <iframe id="console-frame" title="角色与模型控制台" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" referrerpolicy="no-referrer"></iframe>
         <div id="console-offline" class="offline-card" hidden><div class="offline-icon">⌁</div><h2>控制台暂时打不开</h2><p>机器人服务没有启动。检查运行环境，或查看启动日志。</p><button class="primary-button" id="retry-backend">重试连接</button><button class="text-button" id="open-logs-console">查看日志</button></div>
       </section>
 
@@ -1498,54 +1503,182 @@
             <h3>保留的事实与来源</h3>
             <input id="memory-fact-search" class="memory-fact-search" type="search" maxlength="80" placeholder="搜索记忆内容…" aria-label="搜索长期记忆">
           </div>
+          <div class="memory-quick-filters" id="memory-quick-filters" role="group" aria-label="快捷筛选">
+            <button type="button" class="memory-filter-pill is-active" id="memory-qf-all" data-quick-filter="all" aria-pressed="true">全部</button>
+            <button type="button" class="memory-filter-pill" id="memory-qf-recent7" data-quick-filter="recent_7d" aria-pressed="false">近 7 天新记住</button>
+            <button type="button" class="memory-filter-pill" id="memory-qf-l2" data-quick-filter="l2_arc" aria-pressed="false">活跃事项 (L2)</button>
+            <button type="button" class="memory-filter-pill" id="memory-qf-l1" data-quick-filter="l1_core" aria-pressed="false">核心画像 (L1)</button>
+            <button type="button" class="memory-filter-pill" id="memory-qf-l3" data-quick-filter="l3_milestone" aria-pressed="false">里程碑 (L3)</button>
+          </div>
           <ul id="memory-facts" class="memory-list"></ul>
         </section>
         <section class="settings-card"><h3>后台生成任务（并发 1，待处理最多 16）</h3><ul id="memory-jobs" class="memory-list"></ul></section>
       </section>
 
-      <section class="page settings-page" id="page-qq" aria-label="QQ 与 NapCat">
-        <div class="section-intro"><h2>QQ 与 NapCat</h2><p>先看 QQ 登录，再看 OneBot 连接。登录成功不等于机器人已连入本工作台。</p></div>
-        <div class="settings-card">
-          <section class="napcat-block" aria-labelledby="napcat-title">
-            <div class="napcat-block-head">
-              <div><strong id="napcat-title">QQ 与 NapCat</strong><small>启用 QQ 通道并关联现有目录后，可手动确认后台启动。状态与二维码保留在此页。连接修复需要单独确认；不会接管已运行的 QQ。</small></div>
-              <span class="napcat-state" id="napcat-state">尚未检测</span>
+      <section class="page qq-console-page" id="page-qq" aria-label="QQ 与 NapCat">
+        <aside class="qq-side" aria-label="QQ 端控制台导航">
+          <div class="qq-side-head" id="qq-side-head" title="查看 NapCat 与扫码登录状态">
+            <div class="qq-ava offline" id="qq-side-ava">
+              <div class="qq-ava-fallback" aria-hidden="true">QQ</div>
+              <span class="qq-ava-ring"></span>
+              <span class="qq-ava-dot"></span>
             </div>
-            <div class="napcat-path-row"><code id="napcat-path">尚未关联安装目录</code>
-              <div class="napcat-actions">
-                <button class="window-button" id="choose-napcat-dir">选择文件夹</button>
-                <button class="window-button" id="clear-napcat-dir">取消关联</button>
-                <button class="window-button" id="refresh-napcat">检测状态</button>
-                <button class="window-button" id="start-napcat-managed" type="button">后台启动 NapCat</button>
-                <button class="primary-button" id="show-napcat-qr">显示登录二维码</button>
-                <button class="window-button" id="open-napcat-webui">在浏览器打开面板</button>
-              </div>
+            <div class="qq-meinfo">
+              <b>QQ 与 NapCat</b>
+              <span id="qq-side-sub">QQ 未关联</span>
             </div>
-            <p class="napcat-detail" id="napcat-detail" role="status">选中 NapCat 安装目录后，桌面端可检查 QQ 登录与 OneBot 连接状态。</p>
-            <p id="napcat-managed-note" class="napcat-detail" role="status">后台启动仅支持已核对的原项目 napcat 目录，需启用 QQ 通道；不自动启动、不强制关闭 QQ。</p>
-            <div class="napcat-qr-panel" id="napcat-qr-panel" hidden>
-              <img id="napcat-qr" alt="QQ 登录二维码">
-              <span>用机器人 QQ 扫码。二维码只通过本机应用会话获取，不会放进 URL 或日志。</span>
+          </div>
+          <input id="qq-nav-search" class="qq-nav-search" type="search" placeholder="搜功能（别名/模糊搜）" aria-label="搜索 QQ 端功能">
+          <nav class="qq-nav" id="qq-nav">
+            <div class="qq-ngroup" data-qq-group="conn">
+              <div class="qq-navgroup" role="button" tabindex="0">通道与连接</div>
+              <div class="qq-nitems"><div class="qq-nwrap">
+                <button class="qq-nitem active" type="button" data-qq-view="native:napcat" data-qq-kw="napcat 扫码 登录 目录 启停 二维码">NapCat 与扫码</button>
+                <button class="qq-nitem" type="button" data-qq-view="native:diagnose" data-qq-kw="诊断 修复 连接 onebot 端口 认证">连接诊断</button>
+                <button class="qq-nitem" type="button" data-qq-view="native:logs" data-qq-kw="日志 napcat 实时 排查">NapCat 实时日志</button>
+              </div></div>
             </div>
-          </section>
-          <section class="napcat-connection" aria-labelledby="napcat-connection-title">
-            <h3 id="napcat-connection-title">机器人连接诊断</h3>
-            <p id="qq-live-facts" role="status"></p>
-            <p>检测只核对本机地址、启用状态与认证是否一致，不展示令牌。修复若可用，会另行确认；可能使旧项目机器人断开。</p>
-            <button id="diagnose-napcat" class="window-button" type="button">检测连接</button>
-            <button id="repair-napcat" class="window-button" type="button" disabled>连接到本工作台…</button>
-            <p id="napcat-connection-status" role="status">尚未检测连接；QQ 登录与机器人连接分别核对。</p>
-            <dl id="napcat-connection-facts"></dl>
-            <div id="napcat-connection-choices"></div>
-          </section>
+            <div class="qq-ngroup" data-qq-group="overview">
+              <div class="qq-navgroup" role="button" tabindex="0">总览与资料</div>
+              <div class="qq-nitems"><div class="qq-nwrap">
+                <button class="qq-nitem" type="button" data-qq-view="tab:home" data-qq-kw="全部功能 总览 索引">QQ 全部功能</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:profile" data-qq-kw="资料 昵称 签名 头像">QQ 资料与头像</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:commands" data-qq-kw="指令 命令 帮助">QQ 指令表</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_admin" data-qq-kw="管理员 权限 免@">管理员与权限</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:trashbin" data-qq-kw="回收站 恢复 退群">回收站</button>
+              </div></div>
+            </div>
+            <div class="qq-ngroup" data-qq-group="chat">
+              <div class="qq-navgroup" role="button" tabindex="0">群聊与关系</div>
+              <div class="qq-nitems"><div class="qq-nwrap">
+                <button class="qq-nitem" type="button" data-qq-view="tab:scopes" data-qq-kw="群聊 私聊 白名单 开关 会话">群与私聊开关</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_chat" data-qq-kw="接话 话痨 攒批 回复">群聊接话与主动性</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_relation" data-qq-kw="好感 关系 养成 排行 群员 黑名单">QQ 群关系养成</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:qq_bind" data-qq-kw="人设 绑定 分群 切换">会话人设绑定</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_recap" data-qq-kw="补课 总结 群聊记录">群聊补课总结</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_culture" data-qq-kw="黑话 表达 口癖 群文化">群黑话与表达</button>
+              </div></div>
+            </div>
+            <div class="qq-ngroup collapsed" data-qq-group="life">
+              <div class="qq-navgroup" role="button" tabindex="0">生活与主动</div>
+              <div class="qq-nitems"><div class="qq-nwrap">
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_reminder" data-qq-kw="提醒 闹钟 定时">定时提醒</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_todo" data-qq-kw="待办 清单 任务">待办清单</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_countdown" data-qq-kw="倒计时 纪念日 生日">倒计时</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_note" data-qq-kw="速记 收藏 笔记">速记收藏</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_srs" data-qq-kw="背单词 复习">背单词</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_promise" data-qq-kw="承诺 约定">承诺追踪</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_proactive" data-qq-kw="冒泡 主动 搭话">主动冒泡</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_daily" data-qq-kw="早报 睡前 日报">早报与睡前</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_info" data-qq-kw="天气 课表 时间">天气与课表</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_care" data-qq-kw="关心 降温 早课">事件关心</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_feed" data-qq-kw="订阅 rss 推送">RSS 订阅</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_report" data-qq-kw="日报 汇报 总结">日报总结</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_achieve" data-qq-kw="成就 徽章">成就徽章</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_fortune" data-qq-kw="运势 抽签">每日运势</button>
+              </div></div>
+            </div>
+            <div class="qq-ngroup collapsed" data-qq-group="media">
+              <div class="qq-navgroup" role="button" tabindex="0">媒体与工具</div>
+              <div class="qq-nitems"><div class="qq-nwrap">
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_sticker" data-qq-kw="表情包 贴纸">QQ 表情包</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_draw" data-qq-kw="画图 生图 ai绘画">AI 画图</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_meme" data-qq-kw="表情生成 做表情">表情生成</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_pic" data-qq-kw="发图 识图 图片">发图与识图</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_screen" data-qq-kw="识屏 截图">QQ 识屏</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_memefind" data-qq-kw="找表情 搜图">找表情</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_ocr" data-qq-kw="文字识别 ocr">文字识别</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_builtin_agent_qq" data-qq-kw="agent 智能体 qq接入">QQ Agent 通道</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_web_search" data-qq-kw="联网 搜索">QQ 联网搜索</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_web" data-qq-kw="网页 摘要 链接">网页摘要</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_forward" data-qq-kw="合并转发 聊天记录">合并转发</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_export" data-qq-kw="导出 markdown">导出记录</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:f_backup_email" data-qq-kw="邮件 备份">邮件备份</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:tools" data-qq-kw="测试 发消息 语音测试 备份">发测试消息与工具</button>
+                <button class="qq-nitem" type="button" data-qq-view="tab:qq_core" data-qq-kw="管理员 qq 高级 参数 探活">QQ 与高级参数</button>
+              </div></div>
+            </div>
+            <div id="qq-navind" aria-hidden="true"></div>
+          </nav>
+          <div class="qq-side-foot">
+            <button id="open-qq-classic-browser" type="button" class="qq-foot-btn">浏览器打开完整版 ↗</button>
+          </div>
+        </aside>
+
+        <div class="qq-main">
+          <div class="qq-native-pane active" data-qq-pane="native:napcat">
+            <div class="qq-pagehead">
+              <div class="qq-crumb">通道与连接 › NapCat 与扫码</div>
+              <div class="qq-pdesc">先看 QQ 登录，再看 OneBot 连接。登录成功不等于机器人已连入本工作台。</div>
+            </div>
+            <div class="settings-card qq-card">
+              <section class="napcat-block" aria-labelledby="napcat-title">
+                <div class="napcat-block-head">
+                  <div><strong id="napcat-title">QQ 与 NapCat</strong><small>启用 QQ 通道并关联现有目录后，可手动确认后台启动。状态与二维码保留在此页。连接修复需要单独确认；不会接管已运行的 QQ。</small></div>
+                  <span class="napcat-state" id="napcat-state">尚未检测</span>
+                </div>
+                <div class="napcat-path-row"><code id="napcat-path">尚未关联安装目录</code>
+                  <div class="napcat-actions">
+                    <button class="window-button" id="choose-napcat-dir">选择文件夹</button>
+                    <button class="window-button" id="clear-napcat-dir">取消关联</button>
+                    <button class="window-button" id="refresh-napcat">检测状态</button>
+                    <button class="window-button" id="start-napcat-managed" type="button">后台启动 NapCat</button>
+                    <button class="primary-button" id="show-napcat-qr">显示登录二维码</button>
+                    <button class="window-button" id="open-napcat-webui">在浏览器打开面板</button>
+                  </div>
+                </div>
+                <p class="napcat-detail" id="napcat-detail" role="status">选中 NapCat 安装目录后，桌面端可检查 QQ 登录与 OneBot 连接状态。</p>
+                <p id="napcat-managed-note" class="napcat-detail" role="status">后台启动仅支持已核对的原项目 napcat 目录，需启用 QQ 通道；不自动启动、不强制关闭 QQ。</p>
+                <div class="napcat-qr-panel" id="napcat-qr-panel" hidden>
+                  <img id="napcat-qr" alt="QQ 登录二维码">
+                  <span>用机器人 QQ 扫码。二维码只通过本机应用会话获取，不会放进 URL 或日志。</span>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <div class="qq-native-pane" data-qq-pane="native:diagnose" hidden>
+            <div class="qq-pagehead">
+              <div class="qq-crumb">通道与连接 › 连接诊断</div>
+              <div class="qq-pdesc">核对本机 OneBot 地址、启用状态与认证是否一致；修复操作会另行弹窗确认。</div>
+            </div>
+            <div class="settings-card qq-card">
+              <section class="napcat-connection" aria-labelledby="napcat-connection-title">
+                <h3 id="napcat-connection-title">机器人连接诊断</h3>
+                <p id="qq-live-facts" role="status"></p>
+                <p>检测只核对本机地址、启用状态与认证是否一致，不展示令牌。修复若可用，会另行确认；可能使旧项目机器人断开。</p>
+                <button id="diagnose-napcat" class="window-button" type="button">检测连接</button>
+                <button id="repair-napcat" class="window-button" type="button" disabled>连接到本工作台…</button>
+                <p id="napcat-connection-status" role="status">尚未检测连接；QQ 登录与机器人连接分别核对。</p>
+                <dl id="napcat-connection-facts"></dl>
+                <div id="napcat-connection-choices"></div>
+              </section>
+            </div>
+          </div>
+
+          <div class="qq-native-pane" data-qq-pane="native:logs" hidden>
+            <div class="qq-pagehead">
+              <div class="qq-crumb">通道与连接 › NapCat 实时日志</div>
+              <div class="qq-pdesc">仅显示开始查看后的安全诊断摘要，隐藏聊天正文、二维码和凭据。</div>
+            </div>
+            <section class="settings-card qq-card napcat-log-card" aria-labelledby="napcat-log-title">
+              <h3 id="napcat-log-title">NapCat 运行日志</h3>
+              <p>来自 NapCat 实时日志接口；只显示开始查看后的运行与连接日志，隐藏聊天正文、二维码和凭据。不会执行终端命令，不读取历史日志文件。</p>
+              <div class="napcat-log-actions"><button id="napcat-log-start" type="button" class="window-button">开始查看日志</button><button id="napcat-log-stop" type="button" class="window-button" disabled>暂停</button><button id="napcat-log-clear" type="button" class="window-button">清空显示</button><label><input id="napcat-log-follow" type="checkbox" checked>跟随最新</label></div>
+              <p id="napcat-log-status" role="status">尚未开始；离开此页或隐藏窗口会暂停。</p>
+              <pre id="napcat-log-output" tabindex="0" aria-label="NapCat只读运行日志"></pre>
+            </section>
+          </div>
+
+          <div class="qq-frame-pane" id="qq-frame-pane" hidden>
+            <iframe id="qq-console-frame" title="QQ 机器人插件控制台" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" referrerpolicy="no-referrer"></iframe>
+            <div id="qq-console-offline" class="offline-card" hidden>
+              <div class="offline-icon">⌁</div>
+              <h2>QQ 插件控制台暂时打不开</h2>
+              <p>本机机器人服务没有启动，启动后即可配置 QQ 端所有插件与参数。</p>
+            </div>
+          </div>
         </div>
-        <section class="settings-card napcat-log-card" aria-labelledby="napcat-log-title">
-          <h3 id="napcat-log-title">NapCat 运行日志</h3>
-          <p>来自 NapCat 实时日志接口；只显示开始查看后的运行与连接日志，隐藏聊天正文、二维码和凭据。不会执行终端命令，不读取历史日志文件。</p>
-          <div class="napcat-log-actions"><button id="napcat-log-start" type="button" class="window-button">开始查看日志</button><button id="napcat-log-stop" type="button" class="window-button" disabled>暂停</button><button id="napcat-log-clear" type="button" class="window-button">清空显示</button><label><input id="napcat-log-follow" type="checkbox" checked>跟随最新</label></div>
-          <p id="napcat-log-status" role="status">尚未开始；离开此页或隐藏窗口会暂停。</p>
-          <pre id="napcat-log-output" tabindex="0" aria-label="NapCat只读运行日志"></pre>
-        </section>
       </section>
 
       <section class="page settings-page" id="page-settings">
@@ -2266,6 +2399,9 @@
   <script src="town/skin-workshop.js"></script>
   <script src="town/library-panel.js"></script>
   <script src="town/ambient-audio.js"></script>
+  <script src="town/actor-autonomy.js"></script>
+  <script src="town/theater-controller.js"></script>
+  <script src="town/desktop-reactions.js"></script>
   <script src="life-terrarium.js"></script>
   <script src="desktop-sticker-view.js"></script>
   <script src="r29-gallery-ui.js"></script>

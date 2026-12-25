@@ -886,6 +886,7 @@ test('Phase A1 neighbor 1v1 IPC, preload, Library Shelf 3 bond chronicle, atlas 
 
   const libSrc = fs.readFileSync(path.join(rootDir, 'ui', 'town', 'library-panel.js'), 'utf8');
   assert.match(libSrc, /id: 'chron:bonds'/);
+  assert.match(libSrc, /id: 'chron:milestones'/);
   assert.match(libSrc, /邻里羁绊与来往录/);
   assert.match(libSrc, /life-lib-delete-btn/);
 
@@ -1073,4 +1074,371 @@ test('Pixel-level collision boxes (blockedPxRects), 4-room reachability, home ac
   assert.match(actorsSrc, /function drawSpeechBubble\(ctx, anchorX, anchorY, text, worldW, bounds = null\)/);
   assert.match(actorsSrc, /Math\.max\(minX \+ 4, Math\.min\(maxX - boxW - 4/);
 });
+
+test('Phase 1 Living World: InterestZone sampling, actor-autonomy.js micro-behaviors, passing greetings & icon emotes', () => {
+  const autonomy = require(path.join(rootDir, 'ui', 'town', 'actor-autonomy.js'));
+  const autonomySrc = fs.readFileSync(path.join(rootDir, 'ui', 'town', 'actor-autonomy.js'), 'utf8');
+  assert.equal(/\binnerHTML\b/.test(autonomySrc), false, 'actor-autonomy.js must not use innerHTML');
+
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'ui', 'index.html'), 'utf8');
+  assert.match(htmlSrc, /<script src="town\/actor-autonomy\.js"><\/script>/);
+
+  // 1. Every InterestZone across all 7 scenes must sample collision-free walkable tiles!
+  for (const sId of ['home', 'teashop', 'library', 'vinyl_room', 'town', 'west_peninsula', 'sandbox']) {
+    const zones = townRenderer.listInterestZones(sId);
+    assert.ok(Array.isArray(zones) && zones.length >= 1, `${sId} must define InterestZones`);
+    for (const z of zones) {
+      const pick = townRenderer.sampleInterestZoneTile(sId, z.id, [], {}, [], () => 0.35);
+      assert.ok(pick && Array.isArray(pick.tile), `InterestZone ${sId}/${z.id} failed to sample a walkable tile`);
+      assert.equal(townRenderer.isWalkablePx(sId, pick.x, pick.y), true, `sampled point (${pick.x},${pick.y}) in ${sId}/${z.id} must be walkable`);
+    }
+  }
+  // Micro-step pacing stays within 1–2.5 tiles and respects blockedPxRects
+  const pace = townRenderer.sampleMicroStepInZone('library', 'library:librarian_seat', 72, 109, [], {}, [], () => 0.5);
+  assert.ok(pace && Math.hypot(pace.x - 72, pace.y - 109) >= 12 && Math.hypot(pace.x - 72, pace.y - 109) <= 44);
+
+  // 2. Speed tiers & en-route detour checkpoint
+  assert.equal(autonomy.getSpeedTierMultiplier('stroll'), 0.75);
+  assert.equal(autonomy.getSpeedTierMultiplier('normal'), 1.0);
+  assert.equal(autonomy.getSpeedTierMultiplier('hurry'), 1.25);
+  const shortPath = Array.from({ length: 10 }, (_, i) => [10 + i, 15]);
+  assert.equal(autonomy.findDetourCheckpoint('town', shortPath, townRenderer.SCENE_SCENIC_STOPS.town, () => 0.05), null);
+  const longPath = Array.from({ length: 20 }, (_, i) => [10 + i, 19]);
+  const detour = autonomy.findDetourCheckpoint('town', longPath, townRenderer.SCENE_SCENIC_STOPS.town, () => 0.05);
+  assert.ok(detour && detour.pauseIndex >= 3 && detour.pauseMs >= 3000 && detour.pauseMs <= 5000);
+
+  // 3. Pair-customized 0-Token passing greetings + 90s cooldown + staggered reply
+  const [gA, gB] = autonomy.pickPairGreeting('claude', 'grok', () => 0.1);
+  assert.ok(gA.length >= 3 && gB.length >= 3);
+
+  const npc = { id: 'npc', x: 200, y: 160, facing: 'down', visible: true, moving: true, path: [[15, 10]], bubbleText: '', bubbleExpiresAt: 0, iconEmote: '', iconEmoteExpiresAt: 0 };
+  const qwen = { id: 'qwen', x: 224, y: 160, facing: 'down', visible: true, moving: true, path: [[10, 10]], bubbleText: '', bubbleExpiresAt: 0, iconEmote: '', iconEmoteExpiresAt: 0 };
+  const player = { x: 200, y: 260, visible: true };
+  let curMode = 'visit';
+  let curWeather = { condition: 'clear', is_rain: false, is_snow: false };
+  let curScene = 'town';
+  let curCursor = null;
+  let walkedCalls = 0;
+
+  const ctrl = autonomy.createAutonomyController({
+    renderer: townRenderer,
+    getWorldState: () => ({ weather: curWeather, activity_state: 'idle' }),
+    getObjectsCatalog: () => [],
+    getViewScene: () => curScene,
+    getViewMode: () => curMode,
+    getPlayer: () => player,
+    getNpc: () => npc,
+    getVisibleNeighbors: () => [qwen],
+    getCursorWorld: () => curCursor,
+    walkActorToTile: (a, _s, tile) => { walkedCalls += 1; a.path = [tile]; },
+    pickFreeTileNear: (_s, tile) => tile,
+    rand: () => 0.1,
+  });
+
+  const t0 = 100_000;
+  ctrl.stepAutonomy(t0, true);
+  assert.ok(npc.bubbleText.length >= 3, 'passing greeting should pop line A immediately');
+  assert.equal(ctrl.isActorPaused(npc, t0 + 500), true, 'actor A should pause during passing greeting');
+  assert.equal(ctrl.isActorPaused(qwen, t0 + 500), true, 'actor B should pause during passing greeting');
+  assert.equal(npc.facing, 'right');
+  assert.equal(qwen.facing, 'left');
+  // 950ms later, staggered comeback fires on B!
+  ctrl.stepAutonomy(t0 + 950, false);
+  assert.ok(qwen.bubbleText.length >= 3, 'actor B staggered comeback should fire ~900ms later');
+
+  // 4. Player presence reaction (Visit Mode <2.5 tiles + 20s cooldown)
+  npc.bubbleText = '';
+  qwen.bubbleText = '';
+  player.x = 200;
+  player.y = 180;
+  ctrl.stepAutonomy(t0 + 5000, true);
+  assert.ok(npc.iconEmote.length > 0, 'actor should react with icon emote when Lantern Visitor approaches <2.5 tiles');
+  assert.equal(npc.facing, 'down');
+
+  // 5. Terrarium hover reaction (>0.6s continuous cursor hover)
+  curMode = 'terrarium';
+  qwen.iconEmote = '';
+  curCursor = { x: 224, y: 150 };
+  ctrl.stepAutonomy(t0 + 30_000, true);
+  assert.equal(qwen.iconEmote, '', 'brief hover <0.6s must not trigger twitchy reaction');
+  ctrl.stepAutonomy(t0 + 30_700, true);
+  assert.ok(qwen.iconEmote.length > 0, 'continuous hover >=0.6s should trigger gentle presence icon');
+
+  // 6. Outdoor rain shelter dash (1.25x speed + umbrella icon!)
+  walkedCalls = 0;
+  curWeather = { condition: 'rain', is_rain: true, is_snow: false };
+  npc.x = 200;
+  npc.y = 320;
+  ctrl.stepAutonomy(t0 + 32_000, true);
+  assert.ok(walkedCalls >= 1, 'rain onset outdoors should steer residents toward shelter');
+  assert.equal(ctrl.getActorSpeedPx(npc, 48, 'town'), 60, 'hurrying to shelter must use 1.25x speed multiplier');
+  assert.equal(npc.iconEmote, '☔');
+});
+
+test('Phase 2 Spontaneous Duo Theater: proximity cluster, 1.5s warmup, inline interject & trusted IPC', async () => {
+  const theaterMod = require(path.join(rootDir, 'ui', 'town', 'theater-controller.js'));
+  const theaterSrc = fs.readFileSync(path.join(rootDir, 'ui', 'town', 'theater-controller.js'), 'utf8');
+  assert.equal(/\binnerHTML\b/.test(theaterSrc), false, 'theater-controller.js must not use innerHTML');
+
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'ui', 'index.html'), 'utf8');
+  assert.match(htmlSrc, /<script src="town\/theater-controller\.js"><\/script>/);
+  assert.match(htmlSrc, /id="life-theater-interject-input"/);
+  assert.match(htmlSrc, /id="life-theater-interject-send"/);
+
+  const preloadSrc = fs.readFileSync(path.join(rootDir, 'desktop', 'preload.js'), 'utf8');
+  assert.match(preloadSrc, /lifeWorldTheaterInterjectReply:/);
+  const ipcSrc = fs.readFileSync(path.join(rootDir, 'desktop', 'ipc-chat.js'), 'utf8');
+  assert.match(ipcSrc, /ipcMain\.handle\('life-world:theater-interject-reply',\s*async \(event, payload\) => \{\s*if \(!deps\.isTrustedMainFrame\(event\)\)/);
+
+  // 1. Proximity detection: <4 tiles triggers duo_chat (75%) or trio (25%)
+  const qwen = { id: 'qwen', x: 200, y: 150, visible: true, facing: 'down' };
+  const grok = { id: 'grok', x: 240, y: 150, visible: true, facing: 'down' };
+  const claude = { id: 'claude', x: 220, y: 175, visible: true, facing: 'down' };
+  const duo = theaterMod.detectProximityCluster([qwen, grok, claude], 16, () => 0.4);
+  assert.equal(duo.mode, 'duo_chat');
+  assert.deepEqual(duo.participants, ['qwen', 'grok']);
+  const trio = theaterMod.detectProximityCluster([qwen, grok, claude], 16, () => 0.85);
+  assert.equal(trio.mode, 'standard');
+  assert.equal(trio.participants.length, 3);
+
+  // 2. Cooldown range strictly 45–90 min
+  assert.equal(theaterMod.nextCooldownMs(() => 0), 45 * 60 * 1000);
+  assert.ok(theaterMod.nextCooldownMs(() => 0.9999) <= 90 * 60 * 1000);
+
+  // 3. On-demand 1.5s warmup sets 💬 icon emote & fires silent duo_chat trigger after warmup
+  let triggeredPayload = null;
+  let interjectPayload = null;
+  const emotes = [];
+  const ctrl = theaterMod.createTheaterController({
+    renderer: townRenderer,
+    autonomyCtrl: { setIconEmote: (a, icon) => emotes.push([a.id, icon]), getRec: () => ({ pauseUntil: 0 }) },
+    getWorldState: () => ({ activity_state: 'idle', active_theater: null }),
+    getViewScene: () => 'teashop',
+    getViewMode: () => 'visit',
+    isTownMode: () => true,
+    isTheaterBusy: () => false,
+    getPlayer: () => ({ x: 220, y: 210, visible: true }),
+    getNpc: () => null,
+    getVisibleNeighbors: () => [qwen, grok],
+    triggerSpontaneousTheater: async (opts) => { triggeredPayload = opts; },
+    submitInterjectReply: async (line, ctx) => { interjectPayload = { line, ctx }; return { ok: true }; },
+    getStorage: () => null,
+    rand: () => 0.3,
+  });
+
+  const t0 = 500_000;
+  ctrl.setNextEligibleForTest(t0 - 1000);
+  const startedWarmup = ctrl.step(t0, true);
+  assert.equal(startedWarmup, true);
+  assert.equal(triggeredPayload, null, 'must wait 1.5s warmup before firing director');
+  assert.deepEqual(emotes, [['qwen', '💬'], ['grok', '💬']]);
+  ctrl.step(t0 + 1600, false);
+  assert.ok(triggeredPayload && triggeredPayload.mode === 'duo_chat' && triggeredPayload.silent === true);
+  assert.equal(triggeredPayload.location, 'teashop:booths');
+
+  // 4. Mid-stream inline interject immediately turns participants toward player & submits reply
+  const rep = await ctrl.runInlineInterject('我也想喝全糖去冰！', { sceneId: 'sc1', participants: ['qwen', 'grok'], location: 'teashop:booths' });
+  assert.equal(rep.ok, true);
+  assert.equal(interjectPayload.line, '我也想喝全糖去冰！');
+  assert.equal(qwen.facing, 'down', 'participants should turn toward player below');
+  assert.equal(grok.facing, 'down');
+});
+
+test('Phase 3 0-Token Cross-Screen Desktop Reactions: 6-rule state machine, ambient ducking, traces & zero innerHTML', async () => {
+  const { createDesktopSignalTracker } = require(path.join(rootDir, 'desktop', 'desktop-signals.js'));
+  const reactionsMod = require(path.join(rootDir, 'ui', 'town', 'desktop-reactions.js'));
+  const ambientMod = require(path.join(rootDir, 'ui', 'town', 'ambient-audio.js'));
+
+  const reactionsSrc = fs.readFileSync(path.join(rootDir, 'ui', 'town', 'desktop-reactions.js'), 'utf8');
+  assert.equal(/\binnerHTML\b/.test(reactionsSrc), false, 'desktop-reactions.js must not use innerHTML');
+
+  const htmlSrc = fs.readFileSync(path.join(rootDir, 'ui', 'index.html'), 'utf8');
+  assert.match(htmlSrc, /<script src="town\/desktop-reactions\.js"><\/script>/);
+  const preloadSrc = fs.readFileSync(path.join(rootDir, 'desktop', 'preload.js'), 'utf8');
+  assert.match(preloadSrc, /onDesktopReaction:/);
+  const rendererSrc = readModularRendererBundle();
+  assert.match(rendererSrc, /function drawMediaSnackPlatter\(/);
+  assert.match(rendererSrc, /function drawOfflineTraceProp\(/);
+
+  // 1. State machine: all 6 rules + cooldowns + privacy/desktop safety
+  let clock = 10_000_000;
+  const tracker = createDesktopSignalTracker({ now: () => clock });
+
+  // Rule 1: Gaming silent during 16m session, greets on exit, respects 2h cooldown
+  assert.deepEqual(tracker.ingest({ category: 'game', process: 'eldenring.exe', is_gaming: true, game_name: '艾尔登法环', is_window_fullscreen: true }), []);
+  clock += 16 * 60_000;
+  assert.deepEqual(tracker.ingest({ category: 'game', process: 'eldenring.exe', is_gaming: true, game_name: '艾尔登法环', is_window_fullscreen: true }), []);
+  clock += 5_000;
+  const exitEvs = tracker.ingest({ category: 'desktop', process: 'explorer.exe', is_gaming: false });
+  assert.equal(exitEvs.length, 1);
+  assert.equal(exitEvs[0].type, 'game_exit');
+  assert.equal(exitEvs[0].gameName, '艾尔登法环');
+  // Re-entering and exiting within 2h cooldown must stay silent
+  clock += 60_000;
+  tracker.ingest({ category: 'game', process: 'eldenring.exe', is_gaming: true, game_name: '艾尔登法环' });
+  clock += 16 * 60_000;
+  assert.equal(tracker.ingest({ category: 'desktop', process: 'explorer.exe', is_gaming: false }).filter((e) => e.type === 'game_exit').length, 0);
+
+  // Rule 2a: Deep flow >= 40m -> quiet mode start & water-break greet on leave
+  clock += 10_000;
+  tracker.ingest({ category: 'dev', process: 'code.exe', idle_seconds: 2 });
+  clock += 41 * 60_000;
+  const flowStart = tracker.ingest({ category: 'dev', process: 'code.exe', idle_seconds: 5 });
+  assert.ok(flowStart.some((e) => e.type === 'deep_flow_start'));
+  clock += 5_000;
+  const flowEnd = tracker.ingest({ category: 'leisure', process: 'chrome.exe', idle_seconds: 1 });
+  assert.ok(flowEnd.some((e) => e.type === 'deep_flow_end' && e.shouldGreet === true));
+
+  // Rule 2b: Rapid switching >= 14 switches within 60s
+  let rapidHit = false;
+  for (let i = 0; i < 16; i += 1) {
+    clock += 2_000;
+    const evs = tracker.ingest({ category: i % 2 === 0 ? 'browser' : 'office', process: i % 2 === 0 ? 'chrome.exe' : 'wps.exe' });
+    if (evs.some((e) => e.type === 'rapid_switch')) rapidHit = true;
+  }
+  assert.equal(rapidHit, true, '>=14 switches in 60s should emit rapid_switch');
+
+  // Rule 3: Media fullscreen 3-way check
+  clock += 5_000;
+  const fsOn = tracker.ingest({ category: 'media', process: 'potplayermini64.exe', is_window_fullscreen: true, is_video_player: true });
+  assert.ok(fsOn.some((e) => e.type === 'media_fullscreen' && e.active === true));
+  clock += 5_000;
+  const fsOff = tracker.ingest({ category: 'desktop', process: 'explorer.exe', is_window_fullscreen: false });
+  assert.ok(fsOff.some((e) => e.type === 'media_fullscreen' && e.active === false));
+
+  // Rule 4a: Low battery (desktop null auto-skips; laptop <20% speaks once per discharge cycle)
+  clock += 5_000;
+  assert.equal(tracker.ingest({ category: 'desktop', process: 'explorer.exe', battery_pct: null, power_plugged: null }).filter((e) => e.type === 'low_battery').length, 0);
+  clock += 5_000;
+  const low1 = tracker.ingest({ category: 'desktop', process: 'explorer.exe', battery_pct: 17, power_plugged: false });
+  assert.ok(low1.some((e) => e.type === 'low_battery' && e.active === true && e.shouldSpeak === true));
+  clock += 5_000;
+  const plugged = tracker.ingest({ category: 'desktop', process: 'explorer.exe', battery_pct: 19, power_plugged: true });
+  assert.ok(plugged.some((e) => e.type === 'low_battery' && e.active === false && e.plugged === true));
+
+  // Rule 5: Sedentary 90m active accumulated in 5s polls (resets on >=3m idle!)
+  let sedHit = false;
+  tracker.ingest({ category: 'office', process: 'wps.exe', idle_seconds: 200 }); // reset timer via >3m idle
+  for (let i = 0; i < 365; i += 1) {
+    clock += 15_000; // 365 * 15s = 91.25 min
+    const evs = tracker.ingest({ category: 'leisure', process: 'chrome.exe', idle_seconds: 10 });
+    if (evs.some((e) => e.type === 'sedentary_90m')) sedHit = true;
+  }
+  assert.equal(sedHit, true, '90m continuous activity without 3m break should emit sedentary_90m');
+
+  // Rule 6: Window hidden >= 2h emits offline_traces
+  tracker.onWindowHidden(clock);
+  clock += 2.5 * 3_600_000;
+  const backEvs = tracker.onWindowVisible(clock);
+  assert.ok(backEvs.some((e) => e.type === 'offline_traces' && e.count === 1));
+
+  // 2. Ambient audio media ducking preserves enabled=true while ducking & restores after delay
+  const memStore = new Map();
+  const fakeStorage = {
+    getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => memStore.set(k, String(v)),
+  };
+  let ctxState = 'running';
+  class FakeAudioCtx {
+    constructor() {
+      this.currentTime = 0;
+      this.sampleRate = 44100;
+      this.destination = {};
+    }
+    get state() { return ctxState; }
+    createBuffer(_ch, len) { return { getChannelData: () => new Float32Array(len) }; }
+    createBufferSource() { return { buffer: null, loop: false, connect() {}, start() {}, stop() {} }; }
+    createBiquadFilter() {
+      const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+      return { type: '', frequency: param(), gain: param(), Q: param(), connect() {} };
+    }
+    createGain() { return { gain: { value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+    createOscillator() { return { type: '', frequency: { value: 0, setTargetAtTime() {}, setValueAtTime() {} }, connect() {}, start() {}, stop() {} }; }
+    suspend() { ctxState = 'suspended'; return Promise.resolve(); }
+    resume() { ctxState = 'running'; return Promise.resolve(); }
+    close() { ctxState = 'closed'; return Promise.resolve(); }
+  }
+  const amb = ambientMod.createAmbientAudio({
+    AudioContext: FakeAudioCtx,
+    storage: fakeStorage,
+    document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+    mediaDuckFadeMs: 50,
+    mediaRestoreDelayMs: 60,
+  });
+  amb.setEnabled(true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(amb.getState().enabled, true);
+  assert.equal(amb.getState().mediaDucked, false);
+  amb.setMediaDucking(true);
+  assert.equal(amb.getState().mediaDucked, true);
+  assert.equal(amb.getState().enabled, true, 'media ducking must NOT disable persisted ambient enabled flag');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(amb.getState().ctxState, 'suspended');
+  amb.setMediaDucking(false);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(amb.getState().mediaDucked, false);
+  assert.equal(amb.getState().ctxState, 'running');
+  amb.dispose();
+
+  // 3. Frontend desktop-reactions.js controller: quiet speed scale, toggle, snack & max-2 offline traces
+  const bubbles = [];
+  const emotes = [];
+  const toasts = [];
+  const duckCalls = [];
+  const walks = [];
+  const ctrl = reactionsMod.createDesktopReactionsController({
+    storage: fakeStorage,
+    document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+    ambientAudioCtrl: { setMediaDucking: (d) => duckCalls.push(d) },
+    getViewScene: () => 'home',
+    walkNpcToSpot: (s, loc, facing) => walks.push([s, loc, facing]),
+    showNpcBubble: (t) => bubbles.push(t),
+    showNpcEmote: (e) => emotes.push(e),
+    showToast: (t) => toasts.push(t),
+    now: () => clock,
+  });
+
+  ctrl.handleEvent({ type: 'game_exit', gameName: '艾尔登法环' });
+  assert.ok(bubbles.some((b) => b.includes('《艾尔登法环》')));
+
+  ctrl.handleEvent({ type: 'deep_flow_start' });
+  assert.equal(ctrl.isQuietMode(), true);
+  assert.equal(ctrl.getSpeedScale(), 0.65);
+  ctrl.handleEvent({ type: 'deep_flow_end', shouldGreet: true });
+  assert.equal(ctrl.isQuietMode(), false);
+  assert.equal(ctrl.getSpeedScale(), 1.0);
+
+  ctrl.setRapidSwitchEnabled(false);
+  assert.equal(ctrl.handleEvent({ type: 'rapid_switch', count: 15 }), false);
+  ctrl.setRapidSwitchEnabled(true);
+  assert.equal(ctrl.handleEvent({ type: 'rapid_switch', count: 15 }), true);
+  assert.ok(emotes.includes('💭'));
+
+  ctrl.handleEvent({ type: 'media_fullscreen', active: true });
+  assert.deepEqual(duckCalls, [true]);
+  assert.equal(ctrl.getVisualState().watchingMedia, true);
+  assert.ok(walks.some((w) => w[1] === 'home:sofa'));
+
+  ctrl.handleEvent({ type: 'low_battery', active: true, shouldSpeak: true });
+  assert.ok(ctrl.getVisualState().dimLevel > 0);
+  ctrl.handleEvent({ type: 'low_battery', active: false, plugged: true });
+  assert.equal(ctrl.getVisualState().dimLevel, 0);
+
+  ctrl.handleEvent({ type: 'sedentary_90m', minutes: 90 });
+  assert.ok(walks.some((w) => w[1] === 'home:window'));
+  assert.ok(emotes.includes('☕'));
+
+  ctrl.handleEvent({ type: 'offline_traces', count: 2 });
+  const traces = ctrl.getVisualState().offlineTraces;
+  assert.equal(traces.length, 2, 'must spawn up to max 2 offline traces');
+  const homeTrace = traces.find((t) => t.scene === 'home');
+  assert.ok(homeTrace, 'first offline trace should favor current scene (home)');
+  assert.equal(ctrl.hitTestOfflineTrace('home', homeTrace.x, homeTrace.y)?.id, homeTrace.id);
+  const collected = ctrl.collectOfflineTrace(homeTrace.id);
+  assert.equal(collected.id, homeTrace.id);
+  assert.equal(ctrl.getVisualState().offlineTraces.length, 1);
+  assert.ok(toasts.some((t) => t.includes(homeTrace.label)));
+  ctrl.dispose();
+});
+
 
